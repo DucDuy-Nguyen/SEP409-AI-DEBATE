@@ -70,5 +70,36 @@ namespace SystemService.Services
                 _logger.LogWarning(ex, "Failed to send SignalR CreditTransactionCreated for User {UserId}", userId);
             }
         }
+
+        public async Task NotifyEntitlementUpdatedAsync(
+            int userId,
+            string entitlementType,
+            int usesChanged,
+            long? paymentId = null,
+            string? competitionScale = null,
+            string? reason = null,
+            CancellationToken cancellationToken = default)
+        {
+            try
+            {
+                var payload = new
+                {
+                    userId = userId,
+                    entitlementType = entitlementType,
+                    usesChanged = usesChanged,
+                    paymentId = paymentId,
+                    competitionScale = competitionScale,
+                    reason = reason ?? "ENTITLEMENT_UPDATED",
+                    occurredAt = DateTime.UtcNow.ToString("o")
+                };
+
+                await _hubContext.Clients.User(userId.ToString()).SendAsync("EntitlementUpdated", payload, cancellationToken);
+                await _hubContext.Clients.Group($"user_{userId}").SendAsync("EntitlementUpdated", payload, cancellationToken);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Failed to send SignalR EntitlementUpdated for User {UserId}", userId);
+            }
+        }
     }
 }

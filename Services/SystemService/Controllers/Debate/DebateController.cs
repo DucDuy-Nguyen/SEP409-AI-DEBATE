@@ -303,6 +303,22 @@ namespace SystemService.Controllers.Debate
             var result = await _debateService.StartDebateSessionAsync(userId.Value, sessionId, cancellationToken);
             if (!result.Success)
             {
+                if (result.Errors is InsufficientDebatePassesErrorDetail insufficientPasses)
+                {
+                    return BadRequest(new ApiResponse<InsufficientDebatePassesData>
+                    {
+                        Success = false,
+                        Code = InsufficientDebatePassesErrorDetail.ErrorCode,
+                        Message = result.Message,
+                        Data = new InsufficientDebatePassesData
+                        {
+                            RequiredPasses = insufficientPasses.RequiredPasses,
+                            CurrentPasses = insufficientPasses.CurrentPasses,
+                            MissingPasses = insufficientPasses.MissingPasses
+                        },
+                        Errors = insufficientPasses
+                    });
+                }
                 if (result.Errors is InsufficientCreditsErrorDetail insufficient)
                 {
                     return BadRequest(new ApiResponse<InsufficientCreditsData>
