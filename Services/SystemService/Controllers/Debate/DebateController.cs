@@ -392,6 +392,26 @@ namespace SystemService.Controllers.Debate
             return Ok(result);
         }
 
+        [HttpPost("{sessionId:int}/kick")]
+        public async Task<IActionResult> KickParticipant(
+            int sessionId,
+            [FromBody] KickParticipantRequest request,
+            CancellationToken cancellationToken)
+        {
+            var userId = GetCurrentUserId();
+            if (userId == null)
+            {
+                return Unauthorized(ApiResponse<object>.FailureResponse("Unauthorized access."));
+            }
+
+            var result = await _debateService.KickParticipantAsync(userId.Value, sessionId, request, cancellationToken);
+            if (!result.Success)
+            {
+                return BadRequest(result);
+            }
+            return Ok(result);
+        }
+
         [HttpPost("{sessionId:int}/evaluate")]
         public async Task<IActionResult> EvaluateSession(int sessionId, CancellationToken cancellationToken)
         {

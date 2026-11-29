@@ -16,6 +16,7 @@ namespace SystemService.BLL.Services.Debate.Interfaces
         Task<ApiResponse<DebateSessionResponse>> SubmitArgumentAsync(int userId, int sessionId, SubmitArgumentRequest request, CancellationToken cancellationToken = default);
         Task<ApiResponse<SubmitAiArgumentResponse>> SubmitAiArgumentAsync(int userId, int sessionId, SubmitAiArgumentRequest request, CancellationToken cancellationToken = default);
         Task<ApiResponse<DebateSessionResponse>> LeaveSessionAsync(int userId, int sessionId, CancellationToken cancellationToken = default);
+        Task<ApiResponse<DebateSessionResponse>> KickParticipantAsync(int hostUserId, int sessionId, KickParticipantRequest request, CancellationToken cancellationToken = default);
         Task<ApiResponse<DebateSessionResponse>> Create2v2SessionAsync(int userId, Create2v2SessionRequest request, CancellationToken cancellationToken = default);
         Task<ApiResponse<DebateSessionResponse>> Join2v2SessionAsync(int userId, int sessionId, Join2v2SessionRequest request, CancellationToken cancellationToken = default);
         Task<ApiResponse<DebateSessionResponse>> Join2v2SessionByCodeAsync(int userId, string roomCode, Join2v2SessionRequest request, CancellationToken cancellationToken = default);

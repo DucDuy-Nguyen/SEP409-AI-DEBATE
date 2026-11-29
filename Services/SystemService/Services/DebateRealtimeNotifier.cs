@@ -58,6 +58,35 @@ namespace SystemService.Services
             }
         }
 
+        public async Task NotifyParticipantKickedAsync(
+            int sessionId,
+            int targetUserId,
+            string targetFullName,
+            int hostUserId,
+            string hostFullName,
+            string reason,
+            CancellationToken cancellationToken = default)
+        {
+            try
+            {
+                var groupName = DebateHub.GetGroupName(sessionId);
+                await _hubContext.Clients.Group(groupName).SendAsync("ParticipantKicked", new
+                {
+                    SessionId = sessionId,
+                    TargetUserId = targetUserId,
+                    TargetFullName = targetFullName,
+                    HostUserId = hostUserId,
+                    HostFullName = hostFullName,
+                    Reason = reason,
+                    Timestamp = DateTime.UtcNow
+                }, cancellationToken);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Failed to broadcast NotifyParticipantKickedAsync for session {SessionId}", sessionId);
+            }
+        }
+
         public async Task NotifyArgumentSubmittedAsync(int sessionId, object argumentData, object? turnData, CancellationToken cancellationToken = default)
         {
             try

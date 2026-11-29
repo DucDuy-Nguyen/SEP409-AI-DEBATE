@@ -118,6 +118,26 @@ namespace SystemService.Hubs
             });
         }
 
+        public async Task SendTypingStatus(int sessionId, bool isTyping)
+        {
+            if (!await IsDebaterInAsync(sessionId))
+            {
+                return;
+            }
+            var groupName = GetGroupName(sessionId);
+            var userId = GetUserId();
+            var fullName = GetUserFullName();
+
+            // Broadcast typing indicator so opponents / teammates / judges know who is currently typing
+            await Clients.OthersInGroup(groupName).SendAsync("UserTypingStatusChanged", new
+            {
+                SessionId = sessionId,
+                UserId = userId,
+                FullName = fullName,
+                IsTyping = isTyping
+            });
+        }
+
         public async Task SendLiveTranscript(int sessionId, string text, bool isFinal, bool speechFinal = false, int sequence = 0)
         {
             if (string.IsNullOrWhiteSpace(text) && !isFinal)

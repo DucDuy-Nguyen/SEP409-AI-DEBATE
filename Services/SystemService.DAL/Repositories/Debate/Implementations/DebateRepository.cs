@@ -113,6 +113,12 @@ namespace SystemService.DAL.Repositories.Debate.Implementations
             await _context.SaveChangesAsync(cancellationToken);
         }
 
+        public async Task RemoveParticipantAsync(DebateParticipant participant, CancellationToken cancellationToken = default)
+        {
+            _context.DebateParticipants.Remove(participant);
+            await _context.SaveChangesAsync(cancellationToken);
+        }
+
         public async Task<DebateParticipant?> GetParticipantByUserAsync(int debateSessionId, int userId, CancellationToken cancellationToken = default)
         {
             return await _context.DebateParticipants

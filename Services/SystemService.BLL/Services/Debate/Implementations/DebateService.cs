@@ -36,6 +36,10 @@ namespace SystemService.BLL.Services.Debate.Implementations
         // User arguments have no length limit today; this caps AI speeches (~500 words) with generous headroom.
         private const int MaxAiArgumentLength = 10000;
 
+        // DebateSession.TurnTimeLimitSeconds is [NotMapped], so persist the per-session round duration in memory
+        // so 2p / 3p / 4p / 5p rooms keep their chosen duration across subsequent GET /api/debate/{id} calls.
+        internal static readonly ConcurrentDictionary<int, int> SessionRoundDurationSeconds = new();
+
         private readonly IDebateRepository _debateRepository;
         private readonly IUserRepository _userRepository;
         private readonly IAiEvaluatorClient? _aiEvaluatorClient;
@@ -159,6 +163,7 @@ namespace SystemService.BLL.Services.Debate.Implementations
                 CreateStandardRounds(session);
 
                 await _debateRepository.AddSessionAsync(session, cancellationToken);
+                SessionRoundDurationSeconds[session.DebateSessionId] = timeLimit;
                 await transaction.CommitAsync(cancellationToken);
 
                 var fullSession = await _debateRepository.GetSessionWithDetailsAsync(session.DebateSessionId, cancellationToken);
@@ -309,6 +314,7 @@ namespace SystemService.BLL.Services.Debate.Implementations
             CreateStandardRounds(session);
 
             await _debateRepository.AddSessionAsync(session, cancellationToken);
+            SessionRoundDurationSeconds[session.DebateSessionId] = timeLimit;
 
             var fullSession = await _debateRepository.GetSessionWithDetailsAsync(session.DebateSessionId, cancellationToken);
             var message = isAi ? "Debate session created with AI opponent. Waiting to start." : "P2P debate session created. Waiting for opponent to join.";
@@ -650,6 +656,78 @@ namespace SystemService.BLL.Services.Debate.Implementations
         }
 
         // Any participant leaving cancels the session for everyone, 2v2 and a host leaving a waiting room included.
+        public async Task<ApiResponse<DebateSessionResponse>> KickParticipantAsync(
+            int hostUserId,
+            int sessionId,
+            KickParticipantRequest request,
+            CancellationToken cancellationToken = default)
+        {
+            if (request == null || request.TargetUserId <= 0)
+            {
+                return ApiResponse<DebateSessionResponse>.FailureResponse("Người tham gia cần kick không hợp lệ.");
+            }
+
+            var trimmedReason = request.Reason?.Trim();
+            if (string.IsNullOrWhiteSpace(trimmedReason))
+            {
+                return ApiResponse<DebateSessionResponse>.FailureResponse("Vui lòng nhập lý do trước khi kick người tham gia.");
+            }
+
+            if (trimmedReason.Length > 500)
+            {
+                trimmedReason = trimmedReason.Substring(0, 500);
+            }
+
+            var session = await _debateRepository.GetSessionWithDetailsAsync(sessionId, cancellationToken);
+            if (session == null)
+            {
+                return ApiResponse<DebateSessionResponse>.FailureResponse("Không tìm thấy phòng tranh biện.");
+            }
+
+            if (session.Status != SessionStatus.Waiting)
+            {
+                return ApiResponse<DebateSessionResponse>.FailureResponse("Chỉ có thể kick người tham gia khi trận đấu chưa bắt đầu.");
+            }
+
+            if (session.CreatedBy != hostUserId)
+            {
+                return ApiResponse<DebateSessionResponse>.FailureResponse("Chỉ chủ phòng mới có quyền kick người tham gia.");
+            }
+
+            if (request.TargetUserId == hostUserId)
+            {
+                return ApiResponse<DebateSessionResponse>.FailureResponse("Chủ phòng không thể tự kick chính mình.");
+            }
+
+            var targetParticipant = session.Participants.FirstOrDefault(
+                p => p.UserId == request.TargetUserId && p.ParticipantType != ParticipantType.AI);
+            if (targetParticipant == null)
+            {
+                return ApiResponse<DebateSessionResponse>.FailureResponse("Không tìm thấy người tham gia này trong phòng.");
+            }
+
+            var hostParticipant = session.Participants.FirstOrDefault(p => p.UserId == hostUserId);
+            var hostFullName = hostParticipant?.User?.FullName ?? "Chủ phòng";
+            var targetFullName = targetParticipant.User?.FullName ?? "Người tham gia";
+
+            await _debateRepository.RemoveParticipantAsync(targetParticipant, cancellationToken);
+            session.Participants.Remove(targetParticipant);
+            session.UpdatedAt = DateTime.UtcNow;
+            await _debateRepository.UpdateSessionAsync(session, cancellationToken);
+
+            await _realtimeNotifier.NotifyParticipantKickedAsync(
+                sessionId,
+                request.TargetUserId,
+                targetFullName,
+                hostUserId,
+                hostFullName,
+                trimmedReason,
+                cancellationToken);
+
+            var response = MapToSessionResponse(session, hostUserId);
+            return ApiResponse<DebateSessionResponse>.SuccessResponse(response, $"Đã mời {targetFullName} ra khỏi phòng.");
+        }
+
         public async Task<ApiResponse<DebateSessionResponse>> LeaveSessionAsync(
             int userId, int sessionId, CancellationToken cancellationToken = default)
         {
@@ -677,6 +755,31 @@ namespace SystemService.BLL.Services.Debate.Implementations
             if (session.Status == SessionStatus.Cancelled)
             {
                 return ApiResponse<DebateSessionResponse>.SuccessResponse(MapToSessionResponse(session, userId), "Debate session was already cancelled.");
+            }
+
+            // If a non-host participant leaves while the room is still in Waiting lobby,
+            // remove only that participant and keep the host's waiting room open for another opponent.
+            if (session.Status == SessionStatus.Waiting && session.CreatedBy != userId)
+            {
+                var leavingParticipant = session.Participants.FirstOrDefault(p => p.UserId == userId);
+                if (leavingParticipant != null)
+                {
+                    await _debateRepository.RemoveParticipantAsync(leavingParticipant, cancellationToken);
+                    session.Participants.Remove(leavingParticipant);
+                    session.UpdatedAt = DateTime.UtcNow;
+                    await _debateRepository.UpdateSessionAsync(session, cancellationToken);
+                }
+                await transaction.CommitAsync(cancellationToken);
+
+                if (_realtimeNotifier != null)
+                {
+                    var leavingUser = await _userRepository.GetByIdAsync(userId, cancellationToken);
+                    _ = _realtimeNotifier.NotifyUserLeftAsync(sessionId, userId, leavingUser?.FullName ?? "Thí sinh", CancellationToken.None);
+                }
+
+                return ApiResponse<DebateSessionResponse>.SuccessResponse(
+                    MapToSessionResponse(session, userId),
+                    "Đã rời khỏi phòng chờ. Chủ phòng vẫn đang chờ đối thủ khác.");
             }
 
             // Refund Debate Pass if cancelled before any speech turn was submitted
@@ -976,6 +1079,7 @@ namespace SystemService.BLL.Services.Debate.Implementations
             CreateStandardRounds(session);
 
             await _debateRepository.AddSessionAsync(session, cancellationToken);
+            SessionRoundDurationSeconds[session.DebateSessionId] = timeLimit;
 
             var fullSession = await _debateRepository.GetSessionWithDetailsAsync(session.DebateSessionId, cancellationToken);
             var message = isAi ? "2v2 AI debate session created. Waiting for human teammate to join or start." : "2v2 P2P debate session created. Waiting for other participants to join.";
@@ -1352,6 +1456,25 @@ namespace SystemService.BLL.Services.Debate.Implementations
             var now = DateTime.UtcNow;
             bool isPreparing = DebatePreparation.IsPreparing(session, now);
             var debateType = InferDebateType(session);
+            int maxArgsPerRound = GetMaxArgsPerRound(session);
+            int roundDurationSeconds = SessionRoundDurationSeconds.TryGetValue(session.DebateSessionId, out var configuredSeconds) && configuredSeconds > 0
+                ? configuredSeconds
+                : (session.Format?.RoundDurationSeconds ?? (session.TurnTimeLimitSeconds > 0 ? session.TurnTimeLimitSeconds : 180));
+            // Split each round 50/50 between the two sides (PRO and CON) in all modes (1v1, 2v2, AI):
+            // e.g. 4-minute round (240s) => 2m00s (120s), 5-minute round (300s) => 2m30s (150s) per side turn.
+            int perTurnTimeLimitSeconds = Math.Max(15, roundDurationSeconds / 2);
+
+            DateTime? currentTurnStartedAt = null;
+            if (currentRound != null)
+            {
+                var roundStartUtc = DebatePreparation.AsUtc(currentRound.StartTime);
+                var lastArgInRoundUtc = currentRound.Arguments.Any()
+                    ? DebatePreparation.AsUtc(currentRound.Arguments.Max(a => a.SubmittedAt))
+                    : null;
+                currentTurnStartedAt = lastArgInRoundUtc.HasValue && (!roundStartUtc.HasValue || lastArgInRoundUtc.Value > roundStartUtc.Value)
+                    ? lastArgInRoundUtc
+                    : roundStartUtc;
+            }
 
             return new DebateSessionResponse
             {
@@ -1364,8 +1487,8 @@ namespace SystemService.BLL.Services.Debate.Implementations
                 ProGuide = DebateSideGuide.For(session.Topic, DebateSide.PRO),
                 ConGuide = DebateSideGuide.For(session.Topic, DebateSide.CON),
                 DebateType = debateType,
-                MaxParticipants = GetMaxArgsPerRound(session),
-                IsTeamDebate = GetMaxArgsPerRound(session) > 2,
+                MaxParticipants = maxArgsPerRound,
+                IsTeamDebate = maxArgsPerRound > 2,
                 Difficulty = session.Difficulty ?? session.Topic?.Difficulty,
                 EnableRag = session.EnableRag ?? true,
                 CurrentStage = currentRound != null ? MapRoundTypeToStage(currentRound.RoundType) : DebateStage.Closing,
@@ -1398,9 +1521,9 @@ namespace SystemService.BLL.Services.Debate.Implementations
                     TurnOrder = currentRound.RoundNumber,
                     TurnIndex = currentTurnIndex,
                     RoundLabel = DebatePreparation.RoundLabel(currentRound.RoundNumber),
-                    TimeLimitSeconds = session.TurnTimeLimitSeconds > 0 ? session.TurnTimeLimitSeconds : (session.Format?.RoundDurationSeconds ?? 180),
+                    TimeLimitSeconds = perTurnTimeLimitSeconds,
                     Status = session.Status == SessionStatus.InProgress && !isPreparing ? TurnStatus.Active : TurnStatus.Pending,
-                    StartedAt = DebatePreparation.AsUtc(currentRound.StartTime)
+                    StartedAt = currentTurnStartedAt
                 }
             };
         }

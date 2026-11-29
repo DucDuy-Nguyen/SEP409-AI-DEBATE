@@ -22,6 +22,7 @@ namespace SystemService.DAL.Repositories.Debate.Interfaces
         Task LockSessionForUpdateAsync(int debateSessionId, CancellationToken cancellationToken = default);
         Task AddParticipantAsync(DebateParticipant participant, CancellationToken cancellationToken = default);
         Task UpdateParticipantAsync(DebateParticipant participant, CancellationToken cancellationToken = default);
+        Task RemoveParticipantAsync(DebateParticipant participant, CancellationToken cancellationToken = default);
         Task<DebateParticipant?> GetParticipantByUserAsync(int debateSessionId, int userId, CancellationToken cancellationToken = default);
         Task<DebateParticipant?> GetParticipantBySideAsync(int debateSessionId, DebateSide side, CancellationToken cancellationToken = default);
         Task AddArgumentAsync(Argument argument, CancellationToken cancellationToken = default);
