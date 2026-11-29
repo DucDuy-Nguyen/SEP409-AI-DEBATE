@@ -8,6 +8,21 @@ namespace SystemService.Controllers.Competition
     {
         internal static IActionResult Map<T>(ControllerBase controller, ApiResponse<T> response)
         {
+            if (response.Errors is InsufficientOrganizerEntitlementErrorDetail insufficientOrganizer)
+            {
+                return controller.BadRequest(new ApiResponse<InsufficientOrganizerEntitlementData>
+                {
+                    Success = false,
+                    Code = InsufficientOrganizerEntitlementErrorDetail.ErrorCode,
+                    Message = response.Message,
+                    Data = new InsufficientOrganizerEntitlementData
+                    {
+                        RequiredScale = insufficientOrganizer.RequiredScale
+                    },
+                    Errors = insufficientOrganizer
+                });
+            }
+
             if (response.Errors is InsufficientCreditsErrorDetail insufficient)
             {
                 return controller.BadRequest(new ApiResponse<InsufficientCreditsData>

@@ -45,6 +45,7 @@ namespace SystemService.BLL.Services.Debate.Implementations
         private readonly IWalletRepository? _walletRepository;
         private readonly ICreditService? _creditService;
         private readonly ICreditRealtimeNotifier? _creditNotifier;
+        private readonly IEntitlementService? _entitlementService;
 
         public DebateService(
             IDebateRepository debateRepository,
@@ -55,7 +56,8 @@ namespace SystemService.BLL.Services.Debate.Implementations
             IDebateRealtimeNotifier? realtimeNotifier = null,
             IWalletRepository? walletRepository = null,
             ICreditService? creditService = null,
-            ICreditRealtimeNotifier? creditNotifier = null)
+            ICreditRealtimeNotifier? creditNotifier = null,
+            IEntitlementService? entitlementService = null)
         {
             _debateRepository = debateRepository;
             _userRepository = userRepository;
@@ -65,6 +67,7 @@ namespace SystemService.BLL.Services.Debate.Implementations
             _walletRepository = walletRepository;
             _creditService = creditService;
             _creditNotifier = creditNotifier;
+            _entitlementService = entitlementService;
             // The API registers one singleton; without it the per-session lock only covers this service's own calls
             if (evaluationCoordinator == null && aiEvaluatorClient != null)
             {
@@ -117,37 +120,9 @@ namespace SystemService.BLL.Services.Debate.Implementations
                 timeLimit = 180;
             }
 
-            long aiPracticeCost = 0;
-            string aiPracticeRuleCode = (request.EnableRag ?? true)
-                ? CreditRuleCodes.AiPracticeMatch
-                : CreditRuleCodes.AiPracticeNoRag;
-
-            if (isAi && _walletRepository != null)
-            {
-                aiPracticeCost = _creditService != null
-                    ? await _creditService.GetRulePriceAsync(aiPracticeRuleCode, cancellationToken)
-                    : CreditRuleCodes.GetDefaultPrice(aiPracticeRuleCode);
-            }
-
             using var transaction = await _debateRepository.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
             try
             {
-                Wallet? wallet = null;
-
-                if (isAi && _walletRepository != null)
-                {
-                    wallet = await _walletRepository.GetByUserIdAsync(userId, cancellationToken)
-                        ?? await _walletRepository.GetOrCreateWalletByUserIdAsync(userId, cancellationToken);
-
-                    // Check balance to warn early, but DO NOT debit here.
-                    // Debit ONLY happens when user enters the room and starts the match in StartDebateSessionAsync.
-                    if (wallet.Balance < aiPracticeCost)
-                    {
-                        await transaction.RollbackAsync(cancellationToken);
-                        return ApiResponse<DebateSessionResponse>.InsufficientCreditsResponse(aiPracticeCost, wallet.Balance);
-                    }
-                }
-
                 var session = new DebateSession
                 {
                     TopicId = topic.TopicId,
@@ -189,10 +164,6 @@ namespace SystemService.BLL.Services.Debate.Implementations
                 var fullSession = await _debateRepository.GetSessionWithDetailsAsync(session.DebateSessionId, cancellationToken);
                 var message = isAi ? "AI practice debate session created. Waiting to start." : "P2P debate session created. Waiting for opponent to join.";
                 var responseDto = MapToSessionResponse(fullSession!, userId);
-                if (isAi && wallet != null)
-                {
-                    responseDto.CurrentUserBalance = wallet.Balance;
-                }
                 return ApiResponse<DebateSessionResponse>.SuccessResponse(responseDto, message);
             }
             catch (Exception ex)
@@ -708,8 +679,13 @@ namespace SystemService.BLL.Services.Debate.Implementations
                 return ApiResponse<DebateSessionResponse>.SuccessResponse(MapToSessionResponse(session, userId), "Debate session was already cancelled.");
             }
 
-            // Refund if cancelled before any speech turn was submitted
+            // Refund Debate Pass if cancelled before any speech turn was submitted
             bool noArgumentsSubmitted = session.DebateRounds.All(r => r.Arguments == null || r.Arguments.Count == 0);
+            if (noArgumentsSubmitted && _entitlementService != null)
+            {
+                await _entitlementService.RefundDebatePassAsync(userId, sessionId, cancellationToken);
+            }
+
             (long newBalance, long oldBalance, long refundAmt, WalletTransaction refundTx)? refundInfo = null;
 
             if (noArgumentsSubmitted && _walletRepository != null)
@@ -1932,35 +1908,13 @@ namespace SystemService.BLL.Services.Debate.Implementations
                     && IsOneVsOne(session)
                     && session.Participants.Any(p => p.ParticipantType == ParticipantType.AI);
 
-                long aiPracticeCost = 0;
-                string aiPracticeRuleCode = CreditRuleCodes.AiPracticeMatch;
-                bool shouldChargeAiPractice = false;
-
-                if (isAiPractice && _walletRepository != null)
+                if (isAiPractice && _entitlementService != null)
                 {
-                    aiPracticeRuleCode = (session.EnableRag ?? true)
-                        ? CreditRuleCodes.AiPracticeMatch
-                        : CreditRuleCodes.AiPracticeNoRag;
-
-                    aiPracticeCost = _creditService != null
-                        ? await _creditService.GetRulePriceAsync(aiPracticeRuleCode, cancellationToken)
-                        : CreditRuleCodes.GetDefaultPrice(aiPracticeRuleCode);
-
-                    var wallet = await _walletRepository.GetByUserIdForUpdateAsync(userId, cancellationToken)
-                        ?? await _walletRepository.GetOrCreateWalletByUserIdAsync(userId, cancellationToken);
-
-                    var alreadyCharged = await _walletRepository.GetTransactionByReferenceAsync(
-                        wallet.WalletId, "Debit", "AiUsage", "DebateSession", sessionId, cancellationToken);
-
-                    if (alreadyCharged == null)
+                    int availablePasses = await _entitlementService.GetAvailableDebatePassCountAsync(userId, cancellationToken);
+                    if (availablePasses <= 0)
                     {
-                        if (wallet.Balance < aiPracticeCost)
-                        {
-                            await transaction.RollbackAsync(cancellationToken);
-                            return ApiResponse<DebateSessionResponse>.InsufficientCreditsResponse(aiPracticeCost, wallet.Balance);
-                        }
-
-                        shouldChargeAiPractice = true;
+                        await transaction.RollbackAsync(cancellationToken);
+                        return ApiResponse<DebateSessionResponse>.InsufficientDebatePassesResponse(1, 0);
                     }
                 }
 
@@ -1979,69 +1933,30 @@ namespace SystemService.BLL.Services.Debate.Implementations
                             : "Cuộc tranh biện đã được bắt đầu bởi một tiến trình khác.");
                 }
 
-                WalletTransaction? chargedTx = null;
-                long finalChargedBalance = 0;
-                long prevBalance = 0;
-
-                if (shouldChargeAiPractice && _walletRepository != null)
+                EntitlementConsumptionResult? passConsumption = null;
+                if (isAiPractice && _entitlementService != null)
                 {
-                    var wallet = await _walletRepository.GetByUserIdForUpdateAsync(userId, cancellationToken)
-                        ?? await _walletRepository.GetOrCreateWalletByUserIdAsync(userId, cancellationToken);
-
-                    var alreadyCharged = await _walletRepository.GetTransactionByReferenceAsync(
-                        wallet.WalletId, "Debit", "AiUsage", "DebateSession", sessionId, cancellationToken);
-
-                    if (alreadyCharged == null)
+                    var consumeResult = await _entitlementService.ConsumeDebatePassAsync(userId, sessionId, cancellationToken);
+                    if (!consumeResult.Success)
                     {
-                        if (wallet.Balance < aiPracticeCost)
-                        {
-                            await transaction.RollbackAsync(cancellationToken);
-                            _debateRepository.ClearChangeTracker();
-                            return ApiResponse<DebateSessionResponse>.InsufficientCreditsResponse(aiPracticeCost, wallet.Balance);
-                        }
-
-                        prevBalance = wallet.Balance;
-                        finalChargedBalance = prevBalance - aiPracticeCost;
-                        wallet.Balance = finalChargedBalance;
-                        wallet.UpdatedAt = DateTime.UtcNow;
-                        await _walletRepository.UpdateWalletAsync(wallet, cancellationToken);
-
-                        chargedTx = new WalletTransaction
-                        {
-                            WalletId = wallet.WalletId,
-                            TransactionType = "Debit",
-                            SourceType = "AiUsage",
-                            Amount = aiPracticeCost,
-                            BalanceBefore = prevBalance,
-                            BalanceAfter = finalChargedBalance,
-                            ReferenceType = "DebateSession",
-                            ReferenceId = sessionId,
-                            Description = $"Start AI Practice debate session #{sessionId} ({aiPracticeRuleCode}) user #{userId}",
-                            CreatedAt = DateTime.UtcNow
-                        };
-                        await _walletRepository.AddTransactionAsync(chargedTx, cancellationToken);
+                        await transaction.RollbackAsync(cancellationToken);
+                        _debateRepository.ClearChangeTracker();
+                        return ApiResponse<DebateSessionResponse>.InsufficientDebatePassesResponse(1, 0);
                     }
+                    passConsumption = consumeResult.Data;
                 }
 
                 await transaction.CommitAsync(cancellationToken);
 
-                if (chargedTx != null && _creditNotifier != null)
+                if (passConsumption != null && !passConsumption.AlreadyConsumed && _creditNotifier != null)
                 {
-                    _ = _creditNotifier.NotifyCreditBalanceUpdatedAsync(
-                        userId, finalChargedBalance, prevBalance, -aiPracticeCost, chargedTx.WalletTransactionId, sessionId.ToString(), aiPracticeRuleCode, CancellationToken.None);
-                    _ = _creditNotifier.NotifyCreditTransactionCreatedAsync(
+                    _ = _creditNotifier.NotifyEntitlementUpdatedAsync(
                         userId,
-                        new
-                        {
-                            transactionId = chargedTx.WalletTransactionId,
-                            walletId = chargedTx.WalletId,
-                            amount = aiPracticeCost,
-                            type = "Debit",
-                            sourceType = "AiUsage",
-                            balanceAfter = finalChargedBalance,
-                            description = chargedTx.Description,
-                            createdAt = chargedTx.CreatedAt
-                        },
+                        PackageConstants.EntitlementTypeDebatePass,
+                        -1,
+                        null,
+                        null,
+                        "START_AI_DEBATE",
                         CancellationToken.None);
                 }
 
