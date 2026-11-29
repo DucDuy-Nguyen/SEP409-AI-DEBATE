@@ -19,5 +19,14 @@ namespace SystemService.BLL.Services.Payment.Interfaces
             int userId,
             object transactionData,
             CancellationToken cancellationToken = default);
+
+        Task NotifyEntitlementUpdatedAsync(
+            int userId,
+            string entitlementType,
+            int usesChanged,
+            long? paymentId = null,
+            string? competitionScale = null,
+            string? reason = null,
+            CancellationToken cancellationToken = default) => Task.CompletedTask;
     }
 }

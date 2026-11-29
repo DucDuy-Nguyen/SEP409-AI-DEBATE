@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace SystemService.BLL.DTOs.Payment
 {
@@ -160,8 +161,15 @@ namespace SystemService.BLL.DTOs.Payment
         public long PaymentId { get; set; }
         public long ProviderOrderCode { get; set; }
         public decimal Amount { get; set; }
+        public decimal? PriceVndSnapshot { get; set; }
         public string Currency { get; set; } = "VND";
         public long CreditAmount { get; set; }
+        public int? PurchasedUses { get; set; }
+        public string? PaymentPurpose { get; set; }
+        public string? EntitlementType { get; set; }
+        public string? PackageCode { get; set; }
+        public string? PackageName { get; set; }
+        public string? CompetitionScale { get; set; }
         public string Provider { get; set; } = "PayOS";
         public string TopUpType { get; set; } = "Package";
         public decimal? UnitPriceVnd { get; set; }
@@ -175,11 +183,16 @@ namespace SystemService.BLL.DTOs.Payment
     {
         public long PaymentId { get; set; }
         public string TopUpType { get; set; } = "Package";
+        public string? PaymentPurpose { get; set; }
         public string? PackageCode { get; set; }
         public string? PackageName { get; set; }
         public decimal Amount { get; set; }
+        public decimal? PriceVndSnapshot { get; set; }
         public string Currency { get; set; } = "VND";
         public long CreditAmount { get; set; }
+        public int? PurchasedUses { get; set; }
+        public string? EntitlementType { get; set; }
+        public string? CompetitionScale { get; set; }
         public string Provider { get; set; } = "PayOS";
         public long ProviderOrderCode { get; set; }
         public string Status { get; set; } = "Pending";
@@ -187,8 +200,45 @@ namespace SystemService.BLL.DTOs.Payment
         public bool IsCancelled => string.Equals(Status, "Cancelled", StringComparison.OrdinalIgnoreCase);
         public DateTime CreatedAt { get; set; }
         public DateTime? PaidAt { get; set; }
+        public DateTime? GrantedAt { get; set; }
         public DateTime? CancelledAt { get; set; }
         public DateTime? ExpiredAt { get; set; }
+    }
+
+    public class PaymentHistoryItemDto
+    {
+        public long PaymentId { get; set; }
+        public long ProviderOrderCode { get; set; }
+        public string? ProviderTransactionId { get; set; }
+        public string Provider { get; set; } = "PayOS";
+        public string Status { get; set; } = "Pending";
+        public string? PaymentPurpose { get; set; }
+        public string? PackageCode { get; set; }
+        public string? PackageName { get; set; }
+        public string? EntitlementType { get; set; }
+        public string? CompetitionScale { get; set; }
+        public int? PurchasedUses { get; set; }
+        public long CreditAmount { get; set; }
+        public decimal Amount { get; set; }
+        public decimal? PriceVndSnapshot { get; set; }
+        public string Currency { get; set; } = "VND";
+        public long? EntitlementId { get; set; }
+        public int? GrantedUses { get; set; }
+        public int? RemainingUses { get; set; }
+        public DateTime CreatedAt { get; set; }
+        public DateTime? PaidAt { get; set; }
+        public DateTime? GrantedAt { get; set; }
+        public DateTime? CancelledAt { get; set; }
+        public DateTime? ExpiredAt { get; set; }
+    }
+
+    public class PagedPaymentHistoryResponse
+    {
+        public List<PaymentHistoryItemDto> Items { get; set; } = new();
+        public int Page { get; set; }
+        public int PageSize { get; set; }
+        public int TotalCount { get; set; }
+        public int TotalPages { get; set; }
     }
 
     public class RewardStatusResponse

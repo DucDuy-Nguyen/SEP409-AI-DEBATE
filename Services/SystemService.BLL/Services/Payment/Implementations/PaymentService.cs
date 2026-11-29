@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using PayOS.Models.Webhooks;
@@ -28,6 +30,8 @@ namespace SystemService.BLL.Services.Payment.Implementations
         private readonly ILogger<PaymentService> _logger;
         private readonly IRewardRepository? _rewardRepository;
         private readonly ICreditRealtimeNotifier? _creditNotifier;
+        private readonly IServicePackageRepository? _servicePackageRepository;
+        private readonly IEntitlementRepository? _entitlementRepository;
 
         public PaymentService(
             SystemDbContext context,
@@ -38,7 +42,9 @@ namespace SystemService.BLL.Services.Payment.Implementations
             IConfiguration configuration,
             ILogger<PaymentService> logger,
             IRewardRepository? rewardRepository = null,
-            ICreditRealtimeNotifier? creditNotifier = null)
+            ICreditRealtimeNotifier? creditNotifier = null,
+            IServicePackageRepository? servicePackageRepository = null,
+            IEntitlementRepository? entitlementRepository = null)
         {
             _context = context;
             _walletRepository = walletRepository;
@@ -49,34 +55,137 @@ namespace SystemService.BLL.Services.Payment.Implementations
             _logger = logger;
             _rewardRepository = rewardRepository;
             _creditNotifier = creditNotifier;
+            _servicePackageRepository = servicePackageRepository;
+            _entitlementRepository = entitlementRepository;
         }
 
-        public async Task<ApiResponse<CustomTopUpQuoteResponse>> GetCustomTopUpQuoteAsync(
-            long creditAmount,
+        public Task<ApiResponse<CustomDebatePassesQuoteResponse>> GetCustomDebatePassesQuoteAsync(
+            decimal amountVnd,
             CancellationToken cancellationToken = default)
         {
-            var (unitPriceVnd, minCredits, maxCredits) = await ResolveCustomTopUpPricingAsync(cancellationToken);
-
-            var validationError = ValidateCustomTopUpAmount(creditAmount, unitPriceVnd, minCredits, maxCredits, out var totalAmountVnd);
+            var validationError = ValidateCustomDebatePassesAmount(amountVnd, out int grantedPasses);
             if (validationError != null)
             {
-                return ApiResponse<CustomTopUpQuoteResponse>.FailureResponse(validationError);
+                return Task.FromResult(ApiResponse<CustomDebatePassesQuoteResponse>.FailureResponse(validationError));
             }
 
-            return ApiResponse<CustomTopUpQuoteResponse>.SuccessResponse(new CustomTopUpQuoteResponse
-            {
-                CreditAmount = creditAmount,
-                UnitPriceVnd = unitPriceVnd,
-                TotalAmountVnd = totalAmountVnd,
-                Currency = "VND",
-                MinCredits = minCredits,
-                MaxCredits = maxCredits
-            }, "Tính báo giá mua Credit tự do thành công.");
+            return Task.FromResult(ApiResponse<CustomDebatePassesQuoteResponse>.SuccessResponse(
+                new CustomDebatePassesQuoteResponse
+                {
+                    AmountVnd = amountVnd,
+                    UnitPriceVnd = PackageConstants.CustomPassUnitPriceVnd,
+                    GrantedPasses = grantedPasses,
+                    Currency = "VND",
+                    MinAmountVnd = PackageConstants.CustomPassMinAmountVnd,
+                    MaxAmountVnd = PackageConstants.CustomPassMaxAmountVnd,
+                    StepAmountVnd = PackageConstants.CustomPassUnitPriceVnd,
+                    MinPasses = PackageConstants.CustomPassMinUses,
+                    MaxPasses = PackageConstants.CustomPassMaxUses
+                },
+                "Tính báo giá mua lượt AI Debate tự do thành công."));
         }
 
-        public async Task<ApiResponse<PaymentLinkResponse>> CreateCustomTopUpPaymentAsync(
+        public async Task<ApiResponse<PaymentLinkResponse>> CreatePackagePurchasePaymentAsync(
             int userId,
-            CustomTopUpRequest request,
+            PackagePurchaseRequest request,
+            CancellationToken cancellationToken = default)
+        {
+            if (request == null || string.IsNullOrWhiteSpace(request.PackageCode))
+            {
+                return ApiResponse<PaymentLinkResponse>.FailureResponse("PackageCode is required.");
+            }
+
+            if (_servicePackageRepository == null)
+            {
+                return ApiResponse<PaymentLinkResponse>.FailureResponse("ServicePackage repository is not configured.");
+            }
+
+            var package = await _servicePackageRepository.GetActiveByCodeAsync(request.PackageCode, cancellationToken);
+            if (package == null)
+            {
+                return ApiResponse<PaymentLinkResponse>.FailureResponse("Service package not found or is currently inactive.");
+            }
+
+            if (!TryResolveRedirectUrls(request.FrontendOrigin, out var returnUrl, out var cancelUrl, out var originError))
+            {
+                return ApiResponse<PaymentLinkResponse>.FailureResponse(originError!);
+            }
+
+            bool isOrganizer = string.Equals(package.PackageType, PackageConstants.PackageTypeOrganizer, StringComparison.OrdinalIgnoreCase);
+            string purpose = isOrganizer ? PackageConstants.PurposeOrganizerPackage : PackageConstants.PurposeDebaterPackage;
+            string entitlementType = isOrganizer ? PackageConstants.EntitlementTypeOrganizerRight : PackageConstants.EntitlementTypeDebatePass;
+
+            long orderCode = GenerateUniqueOrderCode();
+            var payment = new PaymentTransaction
+            {
+                UserId = userId,
+                WalletId = null,
+                PackageId = null,
+                ServicePackageId = package.PackageId,
+                PaymentPurpose = purpose,
+                PurchasedUses = package.GrantedUses,
+                EntitlementType = entitlementType,
+                CompetitionScale = package.CompetitionScale,
+                PriceVndSnapshot = package.PriceVnd,
+                Amount = package.PriceVnd,
+                Currency = "VND",
+                CreditAmount = 0,
+                Provider = _paymentGateway.ProviderName,
+                ProviderOrderCode = orderCode,
+                Status = "Pending",
+                CreatedAt = DateTime.UtcNow
+            };
+
+            await _paymentRepository.CreateAsync(payment, cancellationToken);
+
+            var desc = $"ADPP {package.PackageCode}";
+            if (desc.Length > 25)
+            {
+                desc = desc[..25];
+            }
+
+            var gatewayResult = await _paymentGateway.CreatePaymentLinkAsync(new PaymentLinkArgs
+            {
+                OrderCode = orderCode,
+                Amount = package.PriceVnd,
+                Description = desc,
+                ReturnUrl = returnUrl,
+                CancelUrl = cancelUrl
+            }, cancellationToken);
+
+            var response = new PaymentLinkResponse
+            {
+                PaymentId = payment.PaymentId,
+                ProviderOrderCode = payment.ProviderOrderCode,
+                Amount = payment.Amount,
+                PriceVndSnapshot = payment.PriceVndSnapshot,
+                Currency = payment.Currency,
+                CreditAmount = 0,
+                PurchasedUses = payment.PurchasedUses,
+                PaymentPurpose = payment.PaymentPurpose,
+                EntitlementType = payment.EntitlementType,
+                PackageCode = package.PackageCode,
+                PackageName = package.PackageName,
+                CompetitionScale = payment.CompetitionScale,
+                Provider = payment.Provider,
+                TopUpType = isOrganizer ? "OrganizerPackage" : "DebaterPackage",
+                Status = payment.Status,
+                CheckoutUrl = gatewayResult.CheckoutUrl,
+                QrCode = gatewayResult.QrCode
+            };
+
+            if (!gatewayResult.Success)
+            {
+                _logger.LogWarning("Package payment link creation returned warning/error: {Error}", gatewayResult.ErrorMessage);
+                return ApiResponse<PaymentLinkResponse>.SuccessResponse(response, $"Payment created pending gateway confirmation: {gatewayResult.ErrorMessage}");
+            }
+
+            return ApiResponse<PaymentLinkResponse>.SuccessResponse(response, "Package payment link created successfully.");
+        }
+
+        public async Task<ApiResponse<PaymentLinkResponse>> CreateCustomDebatePassesPaymentAsync(
+            int userId,
+            CustomDebatePassesRequest request,
             CancellationToken cancellationToken = default)
         {
             if (request == null)
@@ -84,8 +193,7 @@ namespace SystemService.BLL.Services.Payment.Implementations
                 return ApiResponse<PaymentLinkResponse>.FailureResponse("Request body is required.");
             }
 
-            var (unitPriceVnd, minCredits, maxCredits) = await ResolveCustomTopUpPricingAsync(cancellationToken);
-            var validationError = ValidateCustomTopUpAmount(request.CreditAmount, unitPriceVnd, minCredits, maxCredits, out var totalAmountVnd);
+            var validationError = ValidateCustomDebatePassesAmount(request.AmountVnd, out int grantedPasses);
             if (validationError != null)
             {
                 return ApiResponse<PaymentLinkResponse>.FailureResponse(validationError);
@@ -96,17 +204,21 @@ namespace SystemService.BLL.Services.Payment.Implementations
                 return ApiResponse<PaymentLinkResponse>.FailureResponse(originError!);
             }
 
-            var wallet = await _walletRepository.GetOrCreateWalletByUserIdAsync(userId, cancellationToken);
             long orderCode = GenerateUniqueOrderCode();
-
             var payment = new PaymentTransaction
             {
                 UserId = userId,
-                WalletId = wallet.WalletId,
+                WalletId = null,
                 PackageId = null,
-                Amount = totalAmountVnd,
+                ServicePackageId = null,
+                PaymentPurpose = PackageConstants.PurposeCustomDebatePasses,
+                PurchasedUses = grantedPasses,
+                EntitlementType = PackageConstants.EntitlementTypeDebatePass,
+                CompetitionScale = null,
+                PriceVndSnapshot = request.AmountVnd,
+                Amount = request.AmountVnd,
                 Currency = "VND",
-                CreditAmount = request.CreditAmount,
+                CreditAmount = 0,
                 Provider = _paymentGateway.ProviderName,
                 ProviderOrderCode = orderCode,
                 Status = "Pending",
@@ -118,8 +230,8 @@ namespace SystemService.BLL.Services.Payment.Implementations
             var gatewayResult = await _paymentGateway.CreatePaymentLinkAsync(new PaymentLinkArgs
             {
                 OrderCode = orderCode,
-                Amount = totalAmountVnd,
-                Description = $"TopUp {request.CreditAmount} CR",
+                Amount = request.AmountVnd,
+                Description = $"ADPP {grantedPasses} DebatePass",
                 ReturnUrl = returnUrl,
                 CancelUrl = cancelUrl
             }, cancellationToken);
@@ -129,11 +241,17 @@ namespace SystemService.BLL.Services.Payment.Implementations
                 PaymentId = payment.PaymentId,
                 ProviderOrderCode = payment.ProviderOrderCode,
                 Amount = payment.Amount,
+                PriceVndSnapshot = payment.PriceVndSnapshot,
                 Currency = payment.Currency,
-                CreditAmount = payment.CreditAmount,
+                CreditAmount = 0,
+                PurchasedUses = grantedPasses,
+                PaymentPurpose = payment.PaymentPurpose,
+                EntitlementType = payment.EntitlementType,
+                PackageCode = "CUSTOM_DEBATE_PASSES",
+                PackageName = $"Mua {grantedPasses} lượt AI Debate tự do",
                 Provider = payment.Provider,
-                TopUpType = "Custom",
-                UnitPriceVnd = unitPriceVnd,
+                TopUpType = "CustomDebatePasses",
+                UnitPriceVnd = PackageConstants.CustomPassUnitPriceVnd,
                 Status = payment.Status,
                 CheckoutUrl = gatewayResult.CheckoutUrl,
                 QrCode = gatewayResult.QrCode
@@ -141,81 +259,41 @@ namespace SystemService.BLL.Services.Payment.Implementations
 
             if (!gatewayResult.Success)
             {
-                _logger.LogWarning("Custom top-up payment link creation returned warning/error: {Error}", gatewayResult.ErrorMessage);
+                _logger.LogWarning("Custom debate passes payment link creation returned warning/error: {Error}", gatewayResult.ErrorMessage);
                 return ApiResponse<PaymentLinkResponse>.SuccessResponse(response, $"Payment created pending gateway confirmation: {gatewayResult.ErrorMessage}");
             }
 
-            return ApiResponse<PaymentLinkResponse>.SuccessResponse(response, "Custom credit payment link created successfully.");
+            return ApiResponse<PaymentLinkResponse>.SuccessResponse(response, "Custom debate passes payment link created successfully.");
         }
 
-        public async Task<ApiResponse<PaymentLinkResponse>> CreateTopUpPaymentAsync(int userId, TopUpRequest request, CancellationToken cancellationToken = default)
+        // Legacy Credit top-up endpoints are disabled
+        public Task<ApiResponse<CustomTopUpQuoteResponse>> GetCustomTopUpQuoteAsync(
+            long creditAmount,
+            CancellationToken cancellationToken = default)
         {
-            var package = await _packageRepository.GetActiveByIdAsync(request.PackageId, cancellationToken);
-            if (package == null)
-            {
-                return ApiResponse<PaymentLinkResponse>.FailureResponse("Credit package not found or is currently inactive.");
-            }
+            return Task.FromResult(ApiResponse<CustomTopUpQuoteResponse>.FailureWithCode(
+                "Chức năng mua Credit đã ngừng hoạt động. Vui lòng sử dụng gói Debater hoặc mua lượt AI Debate tự do.",
+                PackageConstants.ErrorLegacyTopupDisabled));
+        }
 
-            if (!TryResolveRedirectUrls(request.FrontendOrigin, out var returnUrl, out var cancelUrl, out var originError))
-            {
-                return ApiResponse<PaymentLinkResponse>.FailureResponse(originError!);
-            }
+        public Task<ApiResponse<PaymentLinkResponse>> CreateCustomTopUpPaymentAsync(
+            int userId,
+            CustomTopUpRequest request,
+            CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult(ApiResponse<PaymentLinkResponse>.FailureWithCode(
+                "Chức năng mua Credit tự do đã ngừng hoạt động. Vui lòng sử dụng /api/payments/custom-debate-passes.",
+                PackageConstants.ErrorLegacyTopupDisabled));
+        }
 
-            var wallet = await _walletRepository.GetOrCreateWalletByUserIdAsync(userId, cancellationToken);
-
-            // Snapshot price and credit amounts
-            decimal priceSnapshot = package.Price;
-            long creditAmountSnapshot = package.CreditAmount + package.BonusCredit;
-
-            // Generate unique OrderCode for PayOS (safe integer/long)
-            long orderCode = GenerateUniqueOrderCode();
-
-            var payment = new PaymentTransaction
-            {
-                UserId = userId,
-                WalletId = wallet.WalletId,
-                PackageId = package.PackageId,
-                Amount = priceSnapshot,
-                Currency = package.Currency,
-                CreditAmount = creditAmountSnapshot,
-                Provider = _paymentGateway.ProviderName,
-                ProviderOrderCode = orderCode,
-                Status = "Pending",
-                CreatedAt = DateTime.UtcNow
-            };
-
-            await _paymentRepository.CreateAsync(payment, cancellationToken);
-
-            var gatewayResult = await _paymentGateway.CreatePaymentLinkAsync(new PaymentLinkArgs
-            {
-                OrderCode = orderCode,
-                Amount = priceSnapshot,
-                Description = $"TopUp {package.PackageCode}",
-                ReturnUrl = returnUrl,
-                CancelUrl = cancelUrl
-            }, cancellationToken);
-
-            var response = new PaymentLinkResponse
-            {
-                PaymentId = payment.PaymentId,
-                ProviderOrderCode = payment.ProviderOrderCode,
-                Amount = payment.Amount,
-                Currency = payment.Currency,
-                CreditAmount = payment.CreditAmount,
-                Provider = payment.Provider,
-                TopUpType = "Package",
-                Status = payment.Status,
-                CheckoutUrl = gatewayResult.CheckoutUrl,
-                QrCode = gatewayResult.QrCode
-            };
-
-            if (!gatewayResult.Success)
-            {
-                _logger.LogWarning("Payment link creation returned warning/error: {Error}", gatewayResult.ErrorMessage);
-                return ApiResponse<PaymentLinkResponse>.SuccessResponse(response, $"Payment created pending gateway confirmation: {gatewayResult.ErrorMessage}");
-            }
-
-            return ApiResponse<PaymentLinkResponse>.SuccessResponse(response, "Payment link created successfully.");
+        public Task<ApiResponse<PaymentLinkResponse>> CreateTopUpPaymentAsync(
+            int userId,
+            TopUpRequest request,
+            CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult(ApiResponse<PaymentLinkResponse>.FailureWithCode(
+                "Chức năng mua gói Credit đã ngừng hoạt động. Vui lòng sử dụng /api/payments/package-purchase.",
+                PackageConstants.ErrorLegacyTopupDisabled));
         }
 
         public async Task<ApiResponse<PaymentStatusResponse>> GetPaymentStatusAsync(int userId, long paymentId, CancellationToken cancellationToken = default)
@@ -231,34 +309,7 @@ namespace SystemService.BLL.Services.Payment.Implementations
                 return ApiResponse<PaymentStatusResponse>.FailureResponse("Access denied.");
             }
 
-            if (payment.Status == "Pending")
-            {
-                try
-                {
-                    var gatewayInfo = await _paymentGateway.GetPaymentLinkInformationAsync(payment.ProviderOrderCode, cancellationToken);
-                    if (gatewayInfo.Success && !string.IsNullOrWhiteSpace(gatewayInfo.Status))
-                    {
-                        var upperStatus = gatewayInfo.Status.ToUpperInvariant();
-                        if (upperStatus == "PAID")
-                        {
-                            payment = await SettlePaymentInternalAsync(payment, gatewayInfo.Reference, cancellationToken);
-                        }
-                        else if (upperStatus is "CANCELLED" or "CANCELED")
-                        {
-                            payment = await CancelPaymentInternalAsync(payment, cancellationToken);
-                        }
-                        else if (upperStatus == "EXPIRED")
-                        {
-                            payment = await ExpirePaymentInternalAsync(payment, cancellationToken);
-                        }
-                    }
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogWarning(ex, "Failed to query PayOS payment link status for PaymentId {PaymentId}. Returning current DB status.", paymentId);
-                }
-            }
-
+            payment = await SyncPendingPaymentWithGatewayAsync(payment, cancellationToken);
             var response = await MapToStatusResponseAsync(payment, cancellationToken);
             return ApiResponse<PaymentStatusResponse>.SuccessResponse(response);
         }
@@ -276,37 +327,53 @@ namespace SystemService.BLL.Services.Payment.Implementations
                 return ApiResponse<PaymentStatusResponse>.FailureResponse("Access denied.");
             }
 
-            if (payment.Status == "Pending")
+            payment = await SyncPendingPaymentWithGatewayAsync(payment, cancellationToken);
+            var response = await MapToStatusResponseAsync(payment, cancellationToken);
+            return ApiResponse<PaymentStatusResponse>.SuccessResponse(response);
+        }
+
+        private async Task<PaymentTransaction> SyncPendingPaymentWithGatewayAsync(PaymentTransaction payment, CancellationToken cancellationToken)
+        {
+            if (payment.Status != "Pending")
             {
-                try
+                return payment;
+            }
+
+            try
+            {
+                var gatewayInfo = await _paymentGateway.GetPaymentLinkInformationAsync(payment.ProviderOrderCode, cancellationToken);
+                if (gatewayInfo.Success && !string.IsNullOrWhiteSpace(gatewayInfo.Status))
                 {
-                    var gatewayInfo = await _paymentGateway.GetPaymentLinkInformationAsync(orderCode, cancellationToken);
-                    if (gatewayInfo.Success && !string.IsNullOrWhiteSpace(gatewayInfo.Status))
+                    var upperStatus = gatewayInfo.Status.ToUpperInvariant();
+                    if (upperStatus == "PAID")
                     {
-                        var upperStatus = gatewayInfo.Status.ToUpperInvariant();
-                        if (upperStatus == "PAID")
+                        if (gatewayInfo.AmountPaid >= payment.Amount || gatewayInfo.Amount == payment.Amount)
                         {
                             payment = await SettlePaymentInternalAsync(payment, gatewayInfo.Reference, cancellationToken);
                         }
-                        else if (upperStatus is "CANCELLED" or "CANCELED")
+                        else
                         {
-                            payment = await CancelPaymentInternalAsync(payment, cancellationToken);
-                        }
-                        else if (upperStatus == "EXPIRED")
-                        {
-                            payment = await ExpirePaymentInternalAsync(payment, cancellationToken);
+                            _logger.LogWarning("Gateway PAID status for OrderCode {OrderCode} has mismatched amount: paid={Paid}, expected={Expected}.",
+                                payment.ProviderOrderCode, gatewayInfo.AmountPaid, payment.Amount);
                         }
                     }
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogWarning(ex, "Failed to query PayOS payment link status for OrderCode {OrderCode}. Returning current DB status {Status}.",
-                        orderCode, payment.Status);
+                    else if (upperStatus is "CANCELLED" or "CANCELED")
+                    {
+                        payment = await CancelPaymentInternalAsync(payment, cancellationToken);
+                    }
+                    else if (upperStatus == "EXPIRED")
+                    {
+                        payment = await ExpirePaymentInternalAsync(payment, cancellationToken);
+                    }
                 }
             }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Failed to query PayOS payment link status for OrderCode {OrderCode}. Returning current DB status {Status}.",
+                    payment.ProviderOrderCode, payment.Status);
+            }
 
-            var response = await MapToStatusResponseAsync(payment, cancellationToken);
-            return ApiResponse<PaymentStatusResponse>.SuccessResponse(response);
+            return payment;
         }
 
         public async Task<ApiResponse<PaymentStatusResponse>> CancelPaymentByOrderCodeAsync(int userId, long orderCode, CancellationToken cancellationToken = default)
@@ -352,14 +419,14 @@ namespace SystemService.BLL.Services.Payment.Implementations
                 return ApiResponse<object>.FailureResponse($"Payment transaction not found for order code {verification.OrderCode}.");
             }
 
-            // Idempotency check: if already Paid, acknowledge without duplicate credit
+            // Idempotency check: if already Paid, acknowledge without duplicate grant
             if (payment.Status == "Paid")
             {
                 _logger.LogInformation("PaymentTransaction {PaymentId} is already Paid. Idempotent return.", payment.PaymentId);
                 return ApiResponse<object>.SuccessResponse(new { }, "Payment already settled.");
             }
 
-            // Do not credit cancelled/expired/failed transactions
+            // Do not grant cancelled/expired/failed transactions
             if (payment.Status is "Cancelled" or "Expired" or "Failed")
             {
                 _logger.LogWarning("PaymentTransaction {PaymentId} has terminal status {Status}. Ignoring settlement.", payment.PaymentId, payment.Status);
@@ -371,18 +438,22 @@ namespace SystemService.BLL.Services.Payment.Implementations
             {
                 using var failTx = await _context.Database.BeginTransactionAsync(cancellationToken);
                 var lockedPayment = await _paymentRepository.GetByProviderOrderCodeForUpdateAsync(_paymentGateway.ProviderName, verification.OrderCode, cancellationToken) ?? payment;
-                lockedPayment.Status = "Failed";
-                await _paymentRepository.UpdateAsync(lockedPayment, cancellationToken);
+                if (lockedPayment.Status == "Pending")
+                {
+                    lockedPayment.Status = "Failed";
+                    await _paymentRepository.UpdateAsync(lockedPayment, cancellationToken);
+                }
                 await failTx.CommitAsync(cancellationToken);
                 _logger.LogWarning("PayOS webhook for OrderCode {OrderCode} returned non-success code {Code}.", verification.OrderCode, verification.Code);
                 return ApiResponse<object>.FailureResponse($"Payment was not successful (Code: {verification.Code}).");
             }
 
             // Server-side amount verification against snapshot
-            if (verification.Amount != payment.Amount)
+            decimal expectedAmount = payment.PriceVndSnapshot ?? payment.Amount;
+            if (verification.Amount != expectedAmount)
             {
                 _logger.LogWarning("PayOS webhook amount mismatch for OrderCode {OrderCode}: expected {Expected}, got {Actual}.",
-                    verification.OrderCode, payment.Amount, verification.Amount);
+                    verification.OrderCode, expectedAmount, verification.Amount);
                 return ApiResponse<object>.FailureResponse("Webhook payment amount does not match expected payment amount.");
             }
 
@@ -408,15 +479,89 @@ namespace SystemService.BLL.Services.Payment.Implementations
                     return lockedPayment;
                 }
 
+                if (lockedPayment.Status is "Cancelled" or "Expired" or "Failed")
+                {
+                    await transaction.CommitAsync(cancellationToken);
+                    return lockedPayment;
+                }
+
+                var nowUtc = DateTime.UtcNow;
                 lockedPayment.Status = "Paid";
-                lockedPayment.PaidAt = DateTime.UtcNow;
+                lockedPayment.PaidAt = nowUtc;
                 if (!string.IsNullOrWhiteSpace(providerTransactionId))
                 {
                     lockedPayment.ProviderTransactionId = providerTransactionId;
                 }
-                await _paymentRepository.UpdateAsync(lockedPayment, cancellationToken);
 
-                var wallet = await _walletRepository.GetByIdForUpdateAsync(lockedPayment.WalletId, cancellationToken);
+                bool isPackageOrPassPayment = lockedPayment.PaymentPurpose is
+                    PackageConstants.PurposeDebaterPackage or
+                    PackageConstants.PurposeCustomDebatePasses or
+                    PackageConstants.PurposeOrganizerPackage;
+
+                if (isPackageOrPassPayment)
+                {
+                    if (_entitlementRepository == null)
+                    {
+                        throw new InvalidOperationException("EntitlementRepository is not configured.");
+                    }
+
+                    var existingEntitlement = await _entitlementRepository.GetByPaymentIdAsync(lockedPayment.PaymentId, cancellationToken);
+                    if (existingEntitlement == null)
+                    {
+                        int uses = lockedPayment.PurchasedUses ?? 0;
+                        if (uses <= 0)
+                        {
+                            throw new InvalidOperationException($"PaymentTransaction {lockedPayment.PaymentId} has invalid PurchasedUses ({uses}).");
+                        }
+
+                        var entitlement = new UserPackageEntitlement
+                        {
+                            UserId = lockedPayment.UserId,
+                            PackageId = lockedPayment.ServicePackageId,
+                            PaymentId = lockedPayment.PaymentId,
+                            EntitlementType = lockedPayment.EntitlementType ?? PackageConstants.EntitlementTypeDebatePass,
+                            GrantedUses = uses,
+                            RemainingUses = uses,
+                            CompetitionScale = lockedPayment.CompetitionScale,
+                            PurchasedAt = nowUtc,
+                            ExpiresAt = null
+                        };
+
+                        await _entitlementRepository.AddEntitlementAsync(entitlement, cancellationToken);
+                    }
+
+                    lockedPayment.GrantedAt ??= nowUtc;
+                    await _paymentRepository.UpdateAsync(lockedPayment, cancellationToken);
+                    await transaction.CommitAsync(cancellationToken);
+
+                    if (_creditNotifier != null)
+                    {
+                        _ = _creditNotifier.NotifyEntitlementUpdatedAsync(
+                            lockedPayment.UserId,
+                            lockedPayment.EntitlementType ?? PackageConstants.EntitlementTypeDebatePass,
+                            lockedPayment.PurchasedUses ?? 0,
+                            lockedPayment.PaymentId,
+                            lockedPayment.CompetitionScale,
+                            lockedPayment.PaymentPurpose,
+                            CancellationToken.None);
+                    }
+
+                    _logger.LogInformation(
+                        "PaymentTransaction {PaymentId} settled as {Purpose}. Granted {Uses} {EntitlementType} to User {UserId}.",
+                        lockedPayment.PaymentId, lockedPayment.PaymentPurpose, lockedPayment.PurchasedUses, lockedPayment.EntitlementType, lockedPayment.UserId);
+
+                    return lockedPayment;
+                }
+
+                // Legacy Credit top-up settlement (only if an existing legacy pending row settles)
+                await _paymentRepository.UpdateAsync(lockedPayment, cancellationToken);
+                if (!lockedPayment.WalletId.HasValue)
+                {
+                    await transaction.CommitAsync(cancellationToken);
+                    return lockedPayment;
+                }
+
+                var wallet = await _walletRepository.GetByIdForUpdateAsync(lockedPayment.WalletId.Value, cancellationToken);
                 if (wallet == null)
                 {
                     throw new InvalidOperationException($"Wallet {lockedPayment.WalletId} not found for payment {lockedPayment.PaymentId}.");
@@ -427,7 +572,6 @@ namespace SystemService.BLL.Services.Payment.Implementations
 
                 if (existingLedger != null)
                 {
-                    _logger.LogInformation("WalletTransaction already exists for PaymentTransaction {PaymentId}. Skipping duplicate credit.", lockedPayment.PaymentId);
                     await transaction.CommitAsync(cancellationToken);
                     return lockedPayment;
                 }
@@ -436,7 +580,7 @@ namespace SystemService.BLL.Services.Payment.Implementations
                 long balanceAfter = balanceBefore + lockedPayment.CreditAmount;
 
                 wallet.Balance = balanceAfter;
-                wallet.UpdatedAt = DateTime.UtcNow;
+                wallet.UpdatedAt = nowUtc;
                 await _walletRepository.UpdateWalletAsync(wallet, cancellationToken);
 
                 var walletTx = new WalletTransaction
@@ -452,36 +596,19 @@ namespace SystemService.BLL.Services.Payment.Implementations
                     Description = lockedPayment.PackageId.HasValue
                         ? $"Top up via PayOS - Order #{lockedPayment.ProviderOrderCode}"
                         : $"Custom top up {lockedPayment.CreditAmount} credits via PayOS - Order #{lockedPayment.ProviderOrderCode}",
-                    CreatedAt = DateTime.UtcNow
+                    CreatedAt = nowUtc
                 };
 
                 await _walletRepository.AddTransactionAsync(walletTx, cancellationToken);
                 await transaction.CommitAsync(cancellationToken);
 
-                if (_creditNotifier != null)
-                {
-                    _ = _creditNotifier.NotifyCreditBalanceUpdatedAsync(
-                        wallet.UserId, balanceAfter, balanceBefore, lockedPayment.CreditAmount, walletTx.WalletTransactionId, lockedPayment.PaymentId.ToString(), "PAYOS_TOPUP", CancellationToken.None);
-                    _ = _creditNotifier.NotifyCreditTransactionCreatedAsync(
-                        wallet.UserId,
-                        new
-                        {
-                            transactionId = walletTx.WalletTransactionId,
-                            walletId = wallet.WalletId,
-                            amount = lockedPayment.CreditAmount,
-                            type = "Credit",
-                            sourceType = "TopUp",
-                            balanceAfter = balanceAfter,
-                            description = walletTx.Description,
-                            createdAt = walletTx.CreatedAt
-                        },
-                        CancellationToken.None);
-                }
-
-                _logger.LogInformation("PaymentTransaction {PaymentId} successfully settled. Wallet {WalletId} credited {Credits} credits.",
-                    lockedPayment.PaymentId, wallet.WalletId, lockedPayment.CreditAmount);
-
                 return lockedPayment;
+            }
+            catch (DbUpdateException ex)
+            {
+                await transaction.RollbackAsync(cancellationToken);
+                _logger.LogWarning(ex, "Concurrency conflict during payment settlement for PaymentId {PaymentId}.", payment.PaymentId);
+                throw;
             }
             catch (Exception ex)
             {
@@ -503,7 +630,6 @@ namespace SystemService.BLL.Services.Payment.Implementations
 
                 if (lockedPayment.Status == "Paid")
                 {
-                    _logger.LogWarning("Attempted to cancel payment {PaymentId} which is already Paid. Keeping Paid status.", lockedPayment.PaymentId);
                     await transaction.CommitAsync(cancellationToken);
                     return lockedPayment;
                 }
@@ -513,8 +639,6 @@ namespace SystemService.BLL.Services.Payment.Implementations
                     lockedPayment.Status = "Cancelled";
                     lockedPayment.CancelledAt = DateTime.UtcNow;
                     await _paymentRepository.UpdateAsync(lockedPayment, cancellationToken);
-                    _logger.LogInformation("PaymentTransaction {PaymentId} (OrderCode {OrderCode}) marked as Cancelled.",
-                        lockedPayment.PaymentId, lockedPayment.ProviderOrderCode);
                 }
 
                 await transaction.CommitAsync(cancellationToken);
@@ -566,104 +690,148 @@ namespace SystemService.BLL.Services.Payment.Implementations
             PaymentTransaction payment,
             CancellationToken cancellationToken)
         {
-            bool isPackage = payment.PackageId.HasValue;
-            if (isPackage && payment.Package == null)
+            if (payment.ServicePackageId.HasValue && payment.ServicePackage == null && _servicePackageRepository != null)
+            {
+                payment.ServicePackage = await _servicePackageRepository.GetByIdAsync(payment.ServicePackageId.Value, cancellationToken);
+            }
+
+            if (payment.PackageId.HasValue && payment.Package == null)
             {
                 payment.Package = await _packageRepository.GetByIdAsync(payment.PackageId.Value, cancellationToken);
             }
 
+            string topUpType = payment.PaymentPurpose switch
+            {
+                PackageConstants.PurposeDebaterPackage => "DebaterPackage",
+                PackageConstants.PurposeCustomDebatePasses => "CustomDebatePasses",
+                PackageConstants.PurposeOrganizerPackage => "OrganizerPackage",
+                _ => payment.PackageId.HasValue ? "Package" : "Custom"
+            };
+
+            string? packageCode = payment.ServicePackage?.PackageCode
+                ?? (payment.PaymentPurpose == PackageConstants.PurposeCustomDebatePasses ? "CUSTOM_DEBATE_PASSES" : null)
+                ?? (payment.PackageId.HasValue ? payment.Package?.PackageCode : "CUSTOM");
+
+            string? packageName = payment.ServicePackage?.PackageName
+                ?? (payment.PaymentPurpose == PackageConstants.PurposeCustomDebatePasses ? $"Mua {payment.PurchasedUses ?? 0} lượt AI Debate tự do" : null)
+                ?? (payment.PackageId.HasValue ? payment.Package?.PackageName : "Nạp Credit tự do");
+
             return new PaymentStatusResponse
             {
                 PaymentId = payment.PaymentId,
-                TopUpType = isPackage ? "Package" : "Custom",
-                PackageCode = isPackage ? payment.Package?.PackageCode : "CUSTOM",
-                PackageName = isPackage ? payment.Package?.PackageName : "Nạp Credit tự do",
+                TopUpType = topUpType,
+                PaymentPurpose = payment.PaymentPurpose,
+                PackageCode = packageCode,
+                PackageName = packageName,
                 Amount = payment.Amount,
+                PriceVndSnapshot = payment.PriceVndSnapshot ?? payment.Amount,
                 Currency = payment.Currency,
                 CreditAmount = payment.CreditAmount,
+                PurchasedUses = payment.PurchasedUses,
+                EntitlementType = payment.EntitlementType,
+                CompetitionScale = payment.CompetitionScale,
                 Provider = payment.Provider,
                 ProviderOrderCode = payment.ProviderOrderCode,
                 Status = payment.Status,
                 CreatedAt = payment.CreatedAt,
                 PaidAt = payment.PaidAt,
+                GrantedAt = payment.GrantedAt,
                 CancelledAt = payment.CancelledAt,
                 ExpiredAt = payment.ExpiredAt
             };
         }
 
-        private async Task<(decimal UnitPriceVnd, long MinCredits, long MaxCredits)> ResolveCustomTopUpPricingAsync(
-            CancellationToken cancellationToken)
+        public async Task<ApiResponse<PagedPaymentHistoryResponse>> GetMyPaymentsAsync(
+            int userId,
+            string? status = null,
+            string? purpose = null,
+            string? search = null,
+            DateTime? fromDate = null,
+            DateTime? toDate = null,
+            int page = 1,
+            int pageSize = 20,
+            CancellationToken cancellationToken = default)
         {
-            decimal unitPriceVnd = 0;
+            if (page < 1) page = 1;
+            if (pageSize < 1) pageSize = 20;
+            if (pageSize > 100) pageSize = 100;
 
-            if (_rewardRepository != null)
+            var (items, totalCount) = await _paymentRepository.GetUserPaymentsAsync(
+                userId, status, purpose, search, fromDate, toDate, page, pageSize, cancellationToken);
+
+            var dtoItems = items.Select(pt => new PaymentHistoryItemDto
             {
-                var dbRule = await _rewardRepository.GetActiveRuleByCodeAsync(
-                    CreditRuleCodes.CustomTopUpUnitPriceVnd,
-                    cancellationToken);
-                if (dbRule != null && dbRule.CreditAmount > 0)
-                {
-                    unitPriceVnd = dbRule.CreditAmount;
-                }
-            }
+                PaymentId = pt.PaymentId,
+                ProviderOrderCode = pt.ProviderOrderCode,
+                ProviderTransactionId = pt.ProviderTransactionId,
+                Provider = pt.Provider,
+                Status = pt.Status,
+                PaymentPurpose = pt.PaymentPurpose,
+                PackageCode = pt.ServicePackage?.PackageCode ?? pt.Package?.PackageCode
+                    ?? (pt.PaymentPurpose == PackageConstants.PurposeCustomDebatePasses ? "CUSTOM_DEBATE_PASSES" : null),
+                PackageName = pt.ServicePackage?.PackageName ?? pt.Package?.PackageName
+                    ?? (pt.PaymentPurpose == PackageConstants.PurposeCustomDebatePasses
+                        ? $"Mua {pt.PurchasedUses ?? 0} lượt AI Debate tự do"
+                        : pt.CreditAmount > 0 ? $"Nạp {pt.CreditAmount:N0} Credit (Cũ)" : "Thanh toán dịch vụ"),
+                EntitlementType = pt.EntitlementType,
+                CompetitionScale = pt.CompetitionScale,
+                PurchasedUses = pt.PurchasedUses,
+                CreditAmount = pt.CreditAmount,
+                Amount = pt.Amount,
+                PriceVndSnapshot = pt.PriceVndSnapshot,
+                Currency = pt.Currency,
+                EntitlementId = pt.Entitlement?.EntitlementId,
+                GrantedUses = pt.Entitlement?.GrantedUses,
+                RemainingUses = pt.Entitlement?.RemainingUses,
+                CreatedAt = pt.CreatedAt,
+                PaidAt = pt.PaidAt,
+                GrantedAt = pt.GrantedAt,
+                CancelledAt = pt.CancelledAt,
+                ExpiredAt = pt.ExpiredAt
+            }).ToList();
 
-            if (unitPriceVnd <= 0)
+            int totalPages = totalCount == 0 ? 0 : (int)Math.Ceiling(totalCount / (double)pageSize);
+
+            return ApiResponse<PagedPaymentHistoryResponse>.SuccessResponse(new PagedPaymentHistoryResponse
             {
-                var configuredPrice = _configuration.GetValue<decimal?>("CustomTopUp:UnitPriceVnd");
-                if (configuredPrice.HasValue && configuredPrice.Value > 0)
-                {
-                    unitPriceVnd = configuredPrice.Value;
-                }
-            }
-
-            if (unitPriceVnd <= 0)
-            {
-                unitPriceVnd = CreditRuleCodes.DefaultCustomTopUpUnitPriceVnd;
-            }
-
-            var configuredMin = _configuration.GetValue<long?>("CustomTopUp:MinCredits");
-            long minCredits = configuredMin.HasValue && configuredMin.Value > 0
-                ? configuredMin.Value
-                : CreditRuleCodes.DefaultCustomTopUpMinCredits;
-
-            var configuredMax = _configuration.GetValue<long?>("CustomTopUp:MaxCredits");
-            long maxCredits = configuredMax.HasValue && configuredMax.Value >= minCredits
-                ? configuredMax.Value
-                : Math.Max(minCredits, CreditRuleCodes.DefaultCustomTopUpMaxCredits);
-
-            return (unitPriceVnd, minCredits, maxCredits);
+                Items = dtoItems,
+                Page = page,
+                PageSize = pageSize,
+                TotalCount = totalCount,
+                TotalPages = totalPages
+            });
         }
 
-        private static string? ValidateCustomTopUpAmount(
-            long creditAmount,
-            decimal unitPriceVnd,
-            long minCredits,
-            long maxCredits,
-            out decimal totalAmountVnd)
+        private static string? ValidateCustomDebatePassesAmount(decimal amountVnd, out int grantedPasses)
         {
-            totalAmountVnd = 0;
+            grantedPasses = 0;
 
-            if (creditAmount <= 0)
+            if (amountVnd <= 0)
             {
-                return "CreditAmount must be a positive integer.";
+                return "Số tiền phải lớn hơn 0 VNĐ.";
             }
 
-            if (creditAmount < minCredits)
+            if (decimal.Truncate(amountVnd) != amountVnd)
             {
-                return $"Minimum custom credit purchase is {minCredits} credits.";
+                return "Số tiền VNĐ phải là số nguyên.";
             }
 
-            if (creditAmount > maxCredits)
+            if (amountVnd < PackageConstants.CustomPassMinAmountVnd)
             {
-                return $"Maximum custom credit purchase is {maxCredits} credits per transaction.";
+                return $"Số tiền tối thiểu là {PackageConstants.CustomPassMinAmountVnd:N0} VNĐ ({PackageConstants.CustomPassMinUses} lượt).";
             }
 
-            totalAmountVnd = creditAmount * unitPriceVnd;
-            if (totalAmountVnd <= 0 || totalAmountVnd > int.MaxValue || decimal.Truncate(totalAmountVnd) != totalAmountVnd)
+            if (amountVnd > PackageConstants.CustomPassMaxAmountVnd)
             {
-                return "Calculated payment amount is outside supported PayOS VND limits.";
+                return $"Số tiền tối đa là {PackageConstants.CustomPassMaxAmountVnd:N0} VNĐ ({PackageConstants.CustomPassMaxUses} lượt).";
             }
 
+            if (amountVnd % PackageConstants.CustomPassUnitPriceVnd != 0)
+            {
+                return $"Số tiền phải chia hết cho {PackageConstants.CustomPassUnitPriceVnd:N0} VNĐ.";
+            }
+
+            grantedPasses = (int)(amountVnd / PackageConstants.CustomPassUnitPriceVnd);
             return null;
         }
 

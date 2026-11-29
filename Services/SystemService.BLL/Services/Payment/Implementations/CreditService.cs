@@ -83,24 +83,14 @@ namespace SystemService.BLL.Services.Payment.Implementations
 
         public async Task<ApiResponse<CreditPricesResponse>> GetPricesAsync(CancellationToken cancellationToken = default)
         {
-            var aiPracticeRag = await GetRulePriceAsync(CreditRuleCodes.AiPracticeMatch, cancellationToken);
-            var aiPracticeNoRag = await GetRulePriceAsync(CreditRuleCodes.AiPracticeNoRag, cancellationToken);
             var aiHint = await GetRulePriceAsync(CreditRuleCodes.AiHint, cancellationToken);
-            var compSmall = await GetRulePriceAsync(CreditRuleCodes.CompetitionSmall, cancellationToken);
-            var compMedium = await GetRulePriceAsync(CreditRuleCodes.CompetitionMedium, cancellationToken);
-            var compLarge = await GetRulePriceAsync(CreditRuleCodes.CompetitionLarge, cancellationToken);
 
             var dbRules = await _rewardRepository.GetAllRulesAsync(cancellationToken);
             var ruleLookup = dbRules.ToDictionary(r => r.RuleCode, StringComparer.OrdinalIgnoreCase);
 
             var items = new List<CreditPriceRuleItemDto>
             {
-                BuildRuleItem(ruleLookup, CreditRuleCodes.AiPracticeMatch, aiPracticeRag, "AI Practice có RAG (mỗi trận)", true, "Usage"),
-                BuildRuleItem(ruleLookup, CreditRuleCodes.AiPracticeNoRag, aiPracticeNoRag, "AI Practice không RAG (mỗi trận)", true, "Usage"),
                 BuildRuleItem(ruleLookup, CreditRuleCodes.AiHint, aiHint, "AI Hint / Hướng dẫn lập luận (mỗi lần)", true, "Usage"),
-                BuildRuleItem(ruleLookup, CreditRuleCodes.CompetitionSmall, compSmall, "Tạo Competition nhỏ (tối đa 8 cá nhân hoặc 4 đội)", true, "Usage"),
-                BuildRuleItem(ruleLookup, CreditRuleCodes.CompetitionMedium, compMedium, "Tạo Competition vừa (tối đa 16 cá nhân hoặc 8 đội)", true, "Usage"),
-                BuildRuleItem(ruleLookup, CreditRuleCodes.CompetitionLarge, compLarge, "Tạo Competition lớn (tối đa 32 cá nhân hoặc 16 đội)", true, "Usage"),
                 new()
                 {
                     RuleCode = "P2P_1V1",
@@ -150,44 +140,26 @@ namespace SystemService.BLL.Services.Payment.Implementations
                 }
             }
 
-            var customUnitPrice = ResolveCustomTopUpUnitPrice(ruleLookup);
-            var configuredMin = _configuration?.GetValue<long?>("CustomTopUp:MinCredits");
-            long customMin = configuredMin.HasValue && configuredMin.Value > 0
-                ? configuredMin.Value
-                : CreditRuleCodes.DefaultCustomTopUpMinCredits;
-            var configuredMax = _configuration?.GetValue<long?>("CustomTopUp:MaxCredits");
-            long customMax = configuredMax.HasValue && configuredMax.Value >= customMin
-                ? configuredMax.Value
-                : Math.Max(customMin, CreditRuleCodes.DefaultCustomTopUpMaxCredits);
-
-            items.Add(BuildRuleItem(
-                ruleLookup,
-                CreditRuleCodes.CustomTopUpUnitPriceVnd,
-                (long)customUnitPrice,
-                $"Đơn giá mua Credit tự do ({customUnitPrice:0} VNĐ / 1 Credit)",
-                true,
-                "TopUp"));
-
             var response = new CreditPricesResponse
             {
-                AiPracticeRag = aiPracticeRag,
-                AiPracticeNoRag = aiPracticeNoRag,
-                IsAiPracticeNoRagSupported = true,
+                AiPracticeRag = 0,
+                AiPracticeNoRag = 0,
+                IsAiPracticeNoRagSupported = false,
                 AiHint = aiHint,
-                CompetitionSmall = compSmall,
-                CompetitionMedium = compMedium,
-                CompetitionLarge = compLarge,
+                CompetitionSmall = 0,
+                CompetitionMedium = 0,
+                CompetitionLarge = 0,
                 P2p1v1 = 0,
                 P2p2v2 = 0,
                 CompetitionJoin = 0,
                 AiEvaluatorP2p = 0,
-                CustomTopUpUnitPriceVnd = customUnitPrice,
-                CustomTopUpMinCredits = customMin,
-                CustomTopUpMaxCredits = customMax,
+                CustomTopUpUnitPriceVnd = 0,
+                CustomTopUpMinCredits = 0,
+                CustomTopUpMaxCredits = 0,
                 Rules = items
             };
 
-            return ApiResponse<CreditPricesResponse>.SuccessResponse(response, "Lấy bảng giá Credit thành công.");
+            return ApiResponse<CreditPricesResponse>.SuccessResponse(response, "Lấy bảng điểm thưởng (Reward Points) thành công.");
         }
 
         private decimal ResolveCustomTopUpUnitPrice(IReadOnlyDictionary<string, CreditRule> ruleLookup)
