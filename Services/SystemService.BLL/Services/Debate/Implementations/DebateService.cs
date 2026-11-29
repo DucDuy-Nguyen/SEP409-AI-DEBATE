@@ -1672,6 +1672,41 @@ namespace SystemService.BLL.Services.Debate.Implementations
             return ApiResponse<DebateSessionResponse>.SuccessResponse(mapped, $"Đã bỏ qua thời gian chuẩn bị, bắt đầu Vòng {round.RoundNumber}.");
         }
 
+        // Ends the current preparation phase early when all human debaters in a P2P/2v2 room have marked themselves ready.
+        public async Task<ApiResponse<DebateSessionResponse>> CompletePreparationEarlyAsync(
+            int sessionId, CancellationToken cancellationToken = default)
+        {
+            using var transaction = await _debateRepository.BeginTransactionAsync(cancellationToken);
+            await _debateRepository.LockSessionForUpdateAsync(sessionId, cancellationToken);
+
+            var session = await _debateRepository.GetSessionWithDetailsAsync(sessionId, cancellationToken);
+            if (session == null)
+            {
+                return ApiResponse<DebateSessionResponse>.FailureResponse("Debate session not found.", new ApiErrorDetail(DebateErrorCodes.SessionNotFound));
+            }
+            if (session.Status != SessionStatus.InProgress)
+            {
+                return ApiResponse<DebateSessionResponse>.FailureResponse("Debate session is not currently in progress.", new ApiErrorDetail(DebateErrorCodes.SessionNotInProgress));
+            }
+
+            var now = DateTime.UtcNow;
+            var fallbackUserId = session.Participants.FirstOrDefault(p => p.UserId.HasValue)?.UserId ?? 0;
+            if (!DebatePreparation.IsPreparing(session, now))
+            {
+                return ApiResponse<DebateSessionResponse>.SuccessResponse(MapToSessionResponse(session, fallbackUserId), "Vòng đấu đã bắt đầu.");
+            }
+
+            var round = DebatePreparation.CurrentRound(session)!;
+            round.StartTime = now;
+            await _debateRepository.UpdateRoundAsync(round, cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+
+            var updatedSession = await _debateRepository.GetSessionWithDetailsAsync(sessionId, cancellationToken);
+            var mapped = MapToSessionResponse(updatedSession!, fallbackUserId);
+            NotifyRoundStarted(mapped);
+            return ApiResponse<DebateSessionResponse>.SuccessResponse(mapped, $"Tất cả thí sinh đã sẵn sàng, bắt đầu Vòng {round.RoundNumber}.");
+        }
+
         // The next round's StartTime is written a moment after the AI's argument (same request): margin for that gap
         private const int RestartToleranceSeconds = 5;
 
