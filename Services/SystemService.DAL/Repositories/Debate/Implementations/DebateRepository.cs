@@ -80,6 +80,20 @@ namespace SystemService.DAL.Repositories.Debate.Implementations
                 .ToListAsync(cancellationToken);
         }
 
+        public async Task<List<DebateSession>> GetWaitingP2pSessionsAsync(CancellationToken cancellationToken = default)
+        {
+            return await _context.DebateSessions
+                .AsSplitQuery()
+                .Include(s => s.Topic)
+                .Include(s => s.Format)
+                .Include(s => s.CreatedByUser)
+                .Include(s => s.Participants)
+                    .ThenInclude(p => p.User)
+                .Where(s => s.Status == SessionStatus.Waiting)
+                .OrderByDescending(s => s.CreatedAt)
+                .ToListAsync(cancellationToken);
+        }
+
         public async Task UpdateSessionAsync(DebateSession session, CancellationToken cancellationToken = default)
         {
             _context.DebateSessions.Update(session);

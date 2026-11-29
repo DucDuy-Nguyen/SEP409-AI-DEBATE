@@ -13,6 +13,7 @@ namespace SystemService.BLL.Services.Debate.Interfaces
         Task NotifySessionStartedAsync(int sessionId, object sessionData, CancellationToken cancellationToken = default);
         Task NotifySessionStatusChangedAsync(int sessionId, string status, string? reason = null, CancellationToken cancellationToken = default);
         Task NotifyRoundStartedAsync(int sessionId, object roundData, CancellationToken cancellationToken = default);
+        Task NotifyPublicRoomsChangedAsync(int sessionId, string action, CancellationToken cancellationToken = default);
 
         /// <summary>
         /// At <paramref name="endsAtUtc"/> (the end of this round's preparation minute) tells the room "TeamCallEnded",

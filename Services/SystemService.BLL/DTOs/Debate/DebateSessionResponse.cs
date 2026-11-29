@@ -8,6 +8,7 @@ namespace SystemService.BLL.DTOs.Debate
     {
         public int SessionId { get; set; }
         public string? RoomCode { get; set; }
+        public bool IsPublic { get; set; }
         public string Title { get; set; } = null!;
         public string Topic { get; set; } = null!;
         public string Motion { get; set; } = string.Empty;

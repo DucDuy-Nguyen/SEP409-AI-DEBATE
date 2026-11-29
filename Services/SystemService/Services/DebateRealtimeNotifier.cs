@@ -136,6 +136,23 @@ namespace SystemService.Services
             }
         }
 
+        public async Task NotifyPublicRoomsChangedAsync(int sessionId, string action, CancellationToken cancellationToken = default)
+        {
+            try
+            {
+                await _hubContext.Clients.Group(DebateHub.PublicRoomsGroup).SendAsync("PublicRoomsChanged", new
+                {
+                    SessionId = sessionId,
+                    Action = action,
+                    Timestamp = DateTime.UtcNow
+                }, cancellationToken);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Failed to broadcast NotifyPublicRoomsChangedAsync for session {SessionId}", sessionId);
+            }
+        }
+
         public void ScheduleTeamCallEnd(int sessionId, int roundNumber, DateTime endsAtUtc)
         {
             // IHubContext and the logger outlive this scoped notifier; a restart loses the timer, and then the

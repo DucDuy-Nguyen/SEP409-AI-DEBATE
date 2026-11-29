@@ -225,6 +225,13 @@ namespace SystemService.Controllers.Debate
             return Ok(result);
         }
 
+        [HttpGet("public-rooms")]
+        public async Task<IActionResult> GetPublicRooms([FromQuery] string? mode = null, CancellationToken cancellationToken = default)
+        {
+            var result = await _debateService.GetPublicRoomsAsync(mode, cancellationToken);
+            return Ok(result);
+        }
+
         [HttpPost("{sessionId:int}/switch-side")]
         public async Task<IActionResult> SwitchSide(int sessionId, CancellationToken cancellationToken)
         {

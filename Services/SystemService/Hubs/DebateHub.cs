@@ -23,6 +23,8 @@ namespace SystemService.Hubs
     {
         private static readonly TimeSpan DisconnectGracePeriod = TimeSpan.FromSeconds(15);
 
+        public const string PublicRoomsGroup = "public_debate_rooms";
+
         private static readonly ConcurrentDictionary<string, (int SessionId, int? UserId, string FullName)> _connectionRooms = new();
         private static readonly ConcurrentDictionary<(int SessionId, int UserId), CancellationTokenSource> _pendingDisconnects = new();
         private static readonly ConcurrentDictionary<(int SessionId, int RoundNumber), ConcurrentDictionary<int, byte>> _preparationReadyUsers = new();
@@ -42,6 +44,16 @@ namespace SystemService.Hubs
             _scopeFactory = scopeFactory;
             _debateRepository = debateRepository;
             _teamCallService = teamCallService;
+        }
+
+        public async Task JoinPublicRoomsLobby()
+        {
+            await Groups.AddToGroupAsync(Context.ConnectionId, PublicRoomsGroup);
+        }
+
+        public async Task LeavePublicRoomsLobby()
+        {
+            await Groups.RemoveFromGroupAsync(Context.ConnectionId, PublicRoomsGroup);
         }
 
         public async Task JoinRoom(int sessionId)
@@ -96,6 +108,27 @@ namespace SystemService.Hubs
                 FullName = fullName,
                 Timestamp = DateTime.UtcNow
             });
+
+            // If this user has no other active tab in this room, ensure LeaveSessionAsync runs immediately
+            // so host leaving (in Private or Public rooms) always cancels the session and notifies remaining players.
+            if (userId.HasValue)
+            {
+                bool stillConnected = _connectionRooms.Values.Any(
+                    v => v.SessionId == sessionId && v.UserId == userId.Value);
+                if (!stillConnected)
+                {
+                    try
+                    {
+                        using var scope = _scopeFactory.CreateScope();
+                        var debateService = scope.ServiceProvider.GetRequiredService<IDebateService>();
+                        await debateService.LeaveSessionAsync(userId.Value, sessionId);
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogWarning(ex, "LeaveSessionAsync fallback inside LeaveRoom failed for session {SessionId}, user {UserId}", sessionId, userId.Value);
+                    }
+                }
+            }
         }
 
         public async Task SendSpeakingStatus(int sessionId, bool isSpeaking)

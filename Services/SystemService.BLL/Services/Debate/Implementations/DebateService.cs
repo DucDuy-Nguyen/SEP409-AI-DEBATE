@@ -40,6 +40,17 @@ namespace SystemService.BLL.Services.Debate.Implementations
         // so 2p / 3p / 4p / 5p rooms keep their chosen duration across subsequent GET /api/debate/{id} calls.
         internal static readonly ConcurrentDictionary<int, int> SessionRoundDurationSeconds = new();
 
+        // Public vs Private visibility per P2P (1v1 / 2v2) session.
+        internal static readonly ConcurrentDictionary<int, bool> SessionIsPublicMap = new();
+
+        private void NotifyPublicRoomsIfApplicable(int sessionId, string action)
+        {
+            if (_realtimeNotifier != null && SessionIsPublicMap.TryGetValue(sessionId, out var isPublic) && isPublic)
+            {
+                _ = _realtimeNotifier.NotifyPublicRoomsChangedAsync(sessionId, action, CancellationToken.None);
+            }
+        }
+
         private readonly IDebateRepository _debateRepository;
         private readonly IUserRepository _userRepository;
         private readonly IAiEvaluatorClient? _aiEvaluatorClient;
@@ -315,6 +326,8 @@ namespace SystemService.BLL.Services.Debate.Implementations
 
             await _debateRepository.AddSessionAsync(session, cancellationToken);
             SessionRoundDurationSeconds[session.DebateSessionId] = timeLimit;
+            SessionIsPublicMap[session.DebateSessionId] = !isAi && request.IsPublic;
+            NotifyPublicRoomsIfApplicable(session.DebateSessionId, "created");
 
             var fullSession = await _debateRepository.GetSessionWithDetailsAsync(session.DebateSessionId, cancellationToken);
             var message = isAi ? "Debate session created with AI opponent. Waiting to start." : "P2P debate session created. Waiting for opponent to join.";
@@ -388,6 +401,7 @@ namespace SystemService.BLL.Services.Debate.Implementations
             if (_realtimeNotifier != null)
             {
                 _ = _realtimeNotifier.NotifyUserJoinedAsync(sessionId, userId, user.FullName, assignedSide.ToString(), CancellationToken.None);
+                NotifyPublicRoomsIfApplicable(sessionId, "joined");
             }
             return ApiResponse<DebateSessionResponse>.SuccessResponse(MapToSessionResponse(updatedSession!, userId), "Joined P2P debate session successfully.");
         }
@@ -723,6 +737,7 @@ namespace SystemService.BLL.Services.Debate.Implementations
                 hostFullName,
                 trimmedReason,
                 cancellationToken);
+            NotifyPublicRoomsIfApplicable(sessionId, "kicked");
 
             var response = MapToSessionResponse(session, hostUserId);
             return ApiResponse<DebateSessionResponse>.SuccessResponse(response, $"Đã mời {targetFullName} ra khỏi phòng.");
@@ -775,6 +790,7 @@ namespace SystemService.BLL.Services.Debate.Implementations
                 {
                     var leavingUser = await _userRepository.GetByIdAsync(userId, cancellationToken);
                     _ = _realtimeNotifier.NotifyUserLeftAsync(sessionId, userId, leavingUser?.FullName ?? "Thí sinh", CancellationToken.None);
+                    NotifyPublicRoomsIfApplicable(sessionId, "left");
                 }
 
                 return ApiResponse<DebateSessionResponse>.SuccessResponse(
@@ -782,50 +798,53 @@ namespace SystemService.BLL.Services.Debate.Implementations
                     "Đã rời khỏi phòng chờ. Chủ phòng vẫn đang chờ đối thủ khác.");
             }
 
-            // Refund Debate Pass if cancelled before any speech turn was submitted
+            // Determine if any speech turn was submitted (used for post-commit pass/credit refund)
             bool noArgumentsSubmitted = session.DebateRounds.All(r => r.Arguments == null || r.Arguments.Count == 0);
-            if (noArgumentsSubmitted && _entitlementService != null)
-            {
-                await _entitlementService.RefundDebatePassAsync(userId, sessionId, cancellationToken);
-            }
 
             (long newBalance, long oldBalance, long refundAmt, WalletTransaction refundTx)? refundInfo = null;
 
             if (noArgumentsSubmitted && _walletRepository != null)
             {
-                var wallet = await _walletRepository.GetByUserIdForUpdateAsync(userId, cancellationToken);
-                if (wallet != null)
+                try
                 {
-                    var debitTx = await _walletRepository.GetTransactionByReferenceAsync(
-                        wallet.WalletId, "Debit", "AiUsage", "DebateSession", sessionId, cancellationToken);
-                    var alreadyRefunded = await _walletRepository.GetTransactionByReferenceAsync(
-                        wallet.WalletId, "Credit", "Refund", "DebateSession", sessionId, cancellationToken);
-
-                    if (debitTx != null && alreadyRefunded == null && debitTx.Amount > 0)
+                    var wallet = await _walletRepository.GetByUserIdForUpdateAsync(userId, cancellationToken);
+                    if (wallet != null)
                     {
-                        long refundAmount = debitTx.Amount;
-                        long balanceBefore = wallet.Balance;
-                        long balanceAfter = balanceBefore + refundAmount;
-                        wallet.Balance = balanceAfter;
-                        wallet.UpdatedAt = DateTime.UtcNow;
-                        await _walletRepository.UpdateWalletAsync(wallet, cancellationToken);
+                        var debitTx = await _walletRepository.GetTransactionByReferenceAsync(
+                            wallet.WalletId, "Debit", "AiUsage", "DebateSession", sessionId, cancellationToken);
+                        var alreadyRefunded = await _walletRepository.GetTransactionByReferenceAsync(
+                            wallet.WalletId, "Credit", "Refund", "DebateSession", sessionId, cancellationToken);
 
-                        var refundTx = new WalletTransaction
+                        if (debitTx != null && alreadyRefunded == null && debitTx.Amount > 0)
                         {
-                            WalletId = wallet.WalletId,
-                            TransactionType = "Credit",
-                            SourceType = "Refund",
-                            Amount = refundAmount,
-                            BalanceBefore = balanceBefore,
-                            BalanceAfter = balanceAfter,
-                            ReferenceType = "DebateSession",
-                            ReferenceId = sessionId,
-                            Description = $"Refund AI Practice debate session #{sessionId} due to cancellation before turn",
-                            CreatedAt = DateTime.UtcNow
-                        };
-                        await _walletRepository.AddTransactionAsync(refundTx, cancellationToken);
-                        refundInfo = (balanceAfter, balanceBefore, refundAmount, refundTx);
+                            long refundAmount = debitTx.Amount;
+                            long balanceBefore = wallet.Balance;
+                            long balanceAfter = balanceBefore + refundAmount;
+                            wallet.Balance = balanceAfter;
+                            wallet.UpdatedAt = DateTime.UtcNow;
+                            await _walletRepository.UpdateWalletAsync(wallet, cancellationToken);
+
+                            var refundTx = new WalletTransaction
+                            {
+                                WalletId = wallet.WalletId,
+                                TransactionType = "Credit",
+                                SourceType = "Refund",
+                                Amount = refundAmount,
+                                BalanceBefore = balanceBefore,
+                                BalanceAfter = balanceAfter,
+                                ReferenceType = "DebateSession",
+                                ReferenceId = sessionId,
+                                Description = $"Refund AI Practice debate session #{sessionId} due to cancellation before turn",
+                                CreatedAt = DateTime.UtcNow
+                            };
+                            await _walletRepository.AddTransactionAsync(refundTx, cancellationToken);
+                            refundInfo = (balanceAfter, balanceBefore, refundAmount, refundTx);
+                        }
                     }
+                }
+                catch (Exception ex)
+                {
+                    _logger?.LogWarning(ex, "Non-fatal wallet refund error while cancelling session {SessionId}", sessionId);
                 }
             }
 
@@ -835,6 +854,20 @@ namespace SystemService.BLL.Services.Debate.Implementations
             await _debateRepository.UpdateSessionAsync(session, cancellationToken);
             await _debateRepository.ResetLinkedMatchOnSessionCancelAsync(sessionId, session.EndTime.Value, cancellationToken);
             await transaction.CommitAsync(cancellationToken);
+
+            // Best-effort Debate Pass refund after cancellation is safely committed so a missing/failed entitlement
+            // table can never roll back session cancellation.
+            if (noArgumentsSubmitted && _entitlementService != null)
+            {
+                try
+                {
+                    await _entitlementService.RefundDebatePassAsync(userId, sessionId, cancellationToken);
+                }
+                catch (Exception ex)
+                {
+                    _logger?.LogWarning(ex, "Non-fatal entitlement pass refund error after cancelling session {SessionId}", sessionId);
+                }
+            }
 
             if (refundInfo.HasValue && _creditNotifier != null)
             {
@@ -862,6 +895,8 @@ namespace SystemService.BLL.Services.Debate.Implementations
                 var leavingUser = await _userRepository.GetByIdAsync(userId, cancellationToken);
                 _ = _realtimeNotifier.NotifyUserLeftAsync(sessionId, userId, leavingUser?.FullName ?? "Thí sinh", CancellationToken.None);
                 _ = _realtimeNotifier.NotifySessionStatusChangedAsync(sessionId, "Cancelled", "A participant left the session.", CancellationToken.None);
+                NotifyPublicRoomsIfApplicable(sessionId, "cancelled");
+                SessionIsPublicMap.TryRemove(sessionId, out _);
             }
 
             var resp = MapToSessionResponse(session, userId);
@@ -1080,6 +1115,8 @@ namespace SystemService.BLL.Services.Debate.Implementations
 
             await _debateRepository.AddSessionAsync(session, cancellationToken);
             SessionRoundDurationSeconds[session.DebateSessionId] = timeLimit;
+            SessionIsPublicMap[session.DebateSessionId] = !isAi && request.IsPublic;
+            NotifyPublicRoomsIfApplicable(session.DebateSessionId, "created");
 
             var fullSession = await _debateRepository.GetSessionWithDetailsAsync(session.DebateSessionId, cancellationToken);
             var message = isAi ? "2v2 AI debate session created. Waiting for human teammate to join or start." : "2v2 P2P debate session created. Waiting for other participants to join.";
@@ -1205,6 +1242,75 @@ namespace SystemService.BLL.Services.Debate.Implementations
             };
 
             return ApiResponse<DebateTranscriptResponse>.SuccessResponse(transcript, "Transcript retrieved successfully.");
+        }
+
+        public async Task<ApiResponse<List<PublicDebateRoomDto>>> GetPublicRoomsAsync(
+            string? mode = null,
+            CancellationToken cancellationToken = default)
+        {
+            var waitingSessions = await _debateRepository.GetWaitingP2pSessionsAsync(cancellationToken);
+            var normalizedMode = mode?.Trim().ToLowerInvariant();
+
+            var rooms = new List<PublicDebateRoomDto>();
+            foreach (var session in waitingSessions)
+            {
+                if (!SessionIsPublicMap.TryGetValue(session.DebateSessionId, out var isPublic) || !isPublic)
+                {
+                    continue;
+                }
+
+                if (session.Participants.Any(p => p.ParticipantType == ParticipantType.AI))
+                {
+                    continue;
+                }
+
+                int maxParticipants = GetMaxArgsPerRound(session);
+                bool isTeamDebate = maxParticipants > 2;
+                string roomMode = isTeamDebate ? "2v2" : "1v1";
+
+                if (!string.IsNullOrEmpty(normalizedMode) && normalizedMode != "all" && normalizedMode != roomMode)
+                {
+                    continue;
+                }
+
+                int proCount = session.Participants.Count(p => p.Side == DebateSide.PRO);
+                int conCount = session.Participants.Count(p => p.Side == DebateSide.CON);
+                int roundDurationSeconds = SessionRoundDurationSeconds.TryGetValue(session.DebateSessionId, out var configuredSeconds) && configuredSeconds > 0
+                    ? configuredSeconds
+                    : (session.Format?.RoundDurationSeconds ?? 180);
+                int perTurnSeconds = Math.Max(15, roundDurationSeconds / 2);
+
+                var hostParticipant = session.Participants.FirstOrDefault(p => p.UserId == session.CreatedBy);
+                var hostName = hostParticipant?.User?.FullName
+                    ?? session.CreatedByUser?.FullName
+                    ?? "Chủ phòng";
+
+                rooms.Add(new PublicDebateRoomDto
+                {
+                    SessionId = session.DebateSessionId,
+                    RoomCode = session.RoomCode,
+                    Title = session.Topic?.Title ?? $"Phòng tranh biện #{session.DebateSessionId}",
+                    Topic = session.Topic?.Description ?? session.Topic?.Title ?? string.Empty,
+                    Category = session.Topic?.Category,
+                    Difficulty = session.Difficulty ?? session.Topic?.Difficulty,
+                    Mode = roomMode,
+                    IsTeamDebate = isTeamDebate,
+                    IsPublic = true,
+                    MaxParticipants = maxParticipants,
+                    ParticipantCount = session.Participants.Count,
+                    ProCount = proCount,
+                    ConCount = conCount,
+                    SeatsPerSide = Math.Max(1, maxParticipants / 2),
+                    RoundDurationSeconds = roundDurationSeconds,
+                    TurnTimeLimitSeconds = perTurnSeconds,
+                    Status = session.Status.ToString(),
+                    HostUserId = session.CreatedBy,
+                    HostName = hostName,
+                    CreatedAt = session.CreatedAt
+                });
+            }
+
+            return ApiResponse<List<PublicDebateRoomDto>>.SuccessResponse(rooms);
         }
 
         public async Task<ApiResponse<List<DebateHistoryItemDto>>> GetUserHistoryAsync(int userId, CancellationToken cancellationToken = default)
@@ -1480,6 +1586,7 @@ namespace SystemService.BLL.Services.Debate.Implementations
             {
                 SessionId = session.DebateSessionId,
                 RoomCode = session.RoomCode,
+                IsPublic = SessionIsPublicMap.TryGetValue(session.DebateSessionId, out var isPublicRoom) && isPublicRoom,
                 Title = session.Topic?.Title ?? "Debate Session",
                 Topic = session.Topic?.Description ?? session.Topic?.Title ?? string.Empty,
                 Motion = DebateSideGuide.ResolveMotion(session.Topic),
@@ -2133,6 +2240,7 @@ namespace SystemService.BLL.Services.Debate.Implementations
                 if (_realtimeNotifier != null)
                 {
                     _ = _realtimeNotifier.NotifySessionStartedAsync(sessionId, mapped, CancellationToken.None);
+                    NotifyPublicRoomsIfApplicable(sessionId, "started");
                 }
                 ScheduleTeamCallEnd(mapped); // Round 1's preparation minute
                 return ApiResponse<DebateSessionResponse>.SuccessResponse(mapped, "Bắt đầu cuộc tranh biện thành công.");

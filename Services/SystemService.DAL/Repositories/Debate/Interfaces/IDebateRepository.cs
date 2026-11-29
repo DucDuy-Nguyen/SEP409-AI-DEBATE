@@ -18,6 +18,7 @@ namespace SystemService.DAL.Repositories.Debate.Interfaces
         Task<bool> RoomCodeExistsAsync(string roomCode, CancellationToken cancellationToken = default);
         Task<DebateSession?> GetSessionWithDetailsAsync(int debateSessionId, CancellationToken cancellationToken = default);
         Task<List<DebateSession>> GetUserSessionsAsync(int userId, CancellationToken cancellationToken = default);
+        Task<List<DebateSession>> GetWaitingP2pSessionsAsync(CancellationToken cancellationToken = default);
         Task UpdateSessionAsync(DebateSession session, CancellationToken cancellationToken = default);
         Task LockSessionForUpdateAsync(int debateSessionId, CancellationToken cancellationToken = default);
         Task AddParticipantAsync(DebateParticipant participant, CancellationToken cancellationToken = default);

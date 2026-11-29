@@ -269,6 +269,7 @@ namespace SystemService.Tests.Debate
         public Task NotifySessionStartedAsync(int sessionId, object sessionData, CancellationToken cancellationToken = default) => Record("SessionStarted", sessionId, sessionData);
         public Task NotifySessionStatusChangedAsync(int sessionId, string status, string? reason = null, CancellationToken cancellationToken = default) => Record("SessionStatusChanged", sessionId, status);
         public Task NotifyRoundStartedAsync(int sessionId, object roundData, CancellationToken cancellationToken = default) => Record("RoundStarted", sessionId, roundData);
+        public Task NotifyPublicRoomsChangedAsync(int sessionId, string action, CancellationToken cancellationToken = default) => Record("PublicRoomsChanged", sessionId, action);
 
         /// <summary>Every ScheduleTeamCallEnd call: (session, round, when the call ends).</summary>
         public List<(int SessionId, int RoundNumber, DateTime EndsAt)> TeamCallEnds { get; } = new();
