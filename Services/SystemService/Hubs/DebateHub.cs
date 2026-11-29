@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Linq;
 using System.Security.Claims;
 using System.Threading;
@@ -10,12 +11,14 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using SystemService.BLL.Common.Debate;
 using SystemService.BLL.Common.Responses;
+using SystemService.BLL.Services.Competition.Interfaces;
 using SystemService.BLL.Services.Debate.Interfaces;
 using SystemService.DAL.Repositories.Debate.Interfaces;
 
 namespace SystemService.Hubs
 {
-    // Signed-in users only. Anyone signed in may watch a room (spectators, judges: the session details are public too),
+    // Signed-in users only. Anyone signed in may watch a practice room; a competition match room follows the
+    // competition's AllowSpectators option (IDebateRepository.CanWatchSessionAsync). Spectators and judges watch,
     // but only its debaters may speak into it (speaking status, live transcript), and a team call reaches the
     // caller's teammate only.
     [Authorize]
@@ -43,12 +46,37 @@ namespace SystemService.Hubs
             _teamCallService = teamCallService;
         }
 
+        /// <summary>Users with this room open now (any tab), for the organiser's session view.</summary>
+        public static IReadOnlyCollection<int> OnlineUserIds(int sessionId)
+            => _connectionRooms.Values.Where(v => v.SessionId == sessionId && v.UserId.HasValue)
+                .Select(v => v.UserId!.Value).Distinct().ToList();
+
+        /// <summary>A competition room: tell the organiser, the judges and the players who is in it now.</summary>
+        private async Task NotifyCompetitionPresenceAsync(int sessionId)
+        {
+            try
+            {
+                using var scope = _scopeFactory.CreateScope();
+                await scope.ServiceProvider.GetRequiredService<ICompetitionOrganizerService>().NotifyRoomPresenceAsync(sessionId);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Failed to send competition presence for room {SessionId}", sessionId);
+            }
+        }
+
         public async Task JoinRoom(int sessionId)
         {
             var groupName = GetGroupName(sessionId);
+            var userId = GetUserId();
+            // Competition rooms: players, organizer, judges, and spectators only if the competition allows them
+            if (!await _debateRepository.CanWatchSessionAsync(sessionId, userId ?? 0))
+                throw new HubException("Bạn không có quyền xem trận đấu này.");
+            // A competition match that is over: its players only see the result (GET .../matches/{id}/result)
+            if (await _debateRepository.GetEndedMatchForPlayerAsync(sessionId, userId ?? 0) != null)
+                throw new HubException(SystemService.BLL.Services.Debate.Implementations.DebateService.CompetitionMatchEndedMessage);
             await Groups.AddToGroupAsync(Context.ConnectionId, groupName);
 
-            var userId = GetUserId();
             var fullName = GetUserFullName();
 
             _connectionRooms[Context.ConnectionId] = (sessionId, userId, fullName);
@@ -73,6 +101,7 @@ namespace SystemService.Hubs
                 ConnectionId = Context.ConnectionId,
                 JoinedAt = DateTime.UtcNow
             });
+            await NotifyCompetitionPresenceAsync(sessionId);
         }
 
         public async Task LeaveRoom(int sessionId)
@@ -95,6 +124,7 @@ namespace SystemService.Hubs
                 FullName = fullName,
                 Timestamp = DateTime.UtcNow
             });
+            await NotifyCompetitionPresenceAsync(sessionId);
         }
 
         public async Task SendSpeakingStatus(int sessionId, bool isSpeaking)
@@ -150,6 +180,37 @@ namespace SystemService.Hubs
         /// JSON text), relayed as "TeamCallSignal" to the caller's human teammate only, during the preparation minute
         /// (a hangup at any time). Returns { ok, code } so the caller knows when it was refused.
         /// </summary>
+        /// <summary>
+        /// Room video signalling (see RoomVideo): relays one WebRTC message to one user of the same room.
+        /// Returns { ok, code }; the receiver gets "RoomVideoSignal" { sessionId, fromUserId, fromName, fromIsDebater, type, payload }.
+        /// </summary>
+        public async Task<object> RoomVideoSignal(int sessionId, int toUserId, string type, string? payload)
+        {
+            int? userId = int.TryParse(Context.User?.FindFirst(ClaimTypes.NameIdentifier)?.Value, out var id) ? id : null;
+            if (!userId.HasValue)
+                return new { ok = false, code = DebateErrorCodes.NotParticipant };
+
+            bool callerInRoom = _connectionRooms.TryGetValue(Context.ConnectionId, out var room) && room.SessionId == sessionId;
+            var online = OnlineUserIds(sessionId);
+            var debaters = await _debateRepository.GetDebaterUserIdsAsync(sessionId);
+            var code = RoomVideo.Authorize(type, payload?.Length ?? 0, userId.Value, toUserId,
+                callerInRoom, online.Contains(toUserId), debaters.Contains(userId.Value), debaters.Contains(toUserId));
+            if (code != null)
+                return new { ok = false, code };
+
+            await Clients.User(toUserId.ToString()).SendAsync("RoomVideoSignal", new
+            {
+                SessionId = sessionId,
+                FromUserId = userId.Value,
+                FromName = GetUserFullName(),
+                FromIsDebater = debaters.Contains(userId.Value),
+                Type = type,
+                Payload = payload,
+                Timestamp = DateTime.UtcNow
+            });
+            return new { ok = true, code = (string?)null };
+        }
+
         public async Task<object> TeamCallSignal(int sessionId, string type, string? payload)
         {
             // NameIdentifier only: it is also what Clients.Users routes by (the default IUserIdProvider), so a caller is
@@ -214,6 +275,7 @@ namespace SystemService.Hubs
                     FullName = roomInfo.FullName,
                     Timestamp = DateTime.UtcNow
                 });
+                await NotifyCompetitionPresenceAsync(roomInfo.SessionId);
 
                 if (roomInfo.UserId.HasValue)
                 {

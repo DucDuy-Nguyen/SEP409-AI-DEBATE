@@ -20,5 +20,9 @@ namespace SystemService.BLL.Common.Debate
         // Team call (2v2): the caller has no human teammate / the preparation minute (the only time to call) is over
         public const string NoTeammate = "NO_TEAMMATE";
         public const string TeamCallClosed = "TEAM_CALL_CLOSED";
+        // Competition match: the AI evaluation is for the organiser and judges only; players get a thank-you
+        public const string CompetitionResultHidden = "COMPETITION_RESULT_HIDDEN";
+        // Competition match: the debate is over (judging or decided); a player can no longer enter the room, only see the result
+        public const string CompetitionMatchEnded = "COMPETITION_MATCH_ENDED";
     }
 }

@@ -50,6 +50,9 @@ namespace SystemService.BLL.Services.Competition.Implementations
             if ((await _competitionRepository.GetRoundsWithMatchesAsync(competitionId, cancellationToken)).Count > 0)
                 return ApiResponse<CompetitionRegistrationResponse>.FailureResponse("Registration is closed after bracket creation.", CompetitionErrorCodes.Conflict);
 
+            if (await _competitionRepository.IsStaffAsync(competitionId, currentUserId, cancellationToken))
+                return ApiResponse<CompetitionRegistrationResponse>.FailureResponse("The organizer and the judges of a competition cannot take part in it.", CompetitionErrorCodes.Conflict);
+
             var existing = await _registrationRepository.GetByCompetitionAndUserAsync(competitionId, currentUserId, cancellationToken);
             if (existing != null && existing.Status != "Rejected" && existing.Status != "Cancelled")
             {
@@ -236,15 +239,15 @@ namespace SystemService.BLL.Services.Competition.Implementations
                 return ApiResponse<CompetitionRegistrationResponse>.FailureResponse("Competition not found.", CompetitionErrorCodes.NotFound);
             if (competition.CreatedBy != operatorUserId)
                 return ApiResponse<CompetitionRegistrationResponse>.FailureResponse("Only the competition creator may remove participants.", CompetitionErrorCodes.Forbidden);
-            if (DateTime.UtcNow >= competition.RegistrationEnd
-                || (competition.Status != "OpenRegistration" && competition.Status != "RegistrationClosed"))
-                return ApiResponse<CompetitionRegistrationResponse>.FailureResponse("Registration changes are closed.", CompetitionErrorCodes.Conflict);
+            // Same window as adding a participant by hand: any time before the bracket exists and the competition starts
+            if (competition.Status is not ("Draft" or "OpenRegistration" or "RegistrationClosed"))
+                return ApiResponse<CompetitionRegistrationResponse>.FailureResponse("Participants cannot be removed once the competition has started or ended.", CompetitionErrorCodes.Conflict);
             if ((await _competitionRepository.GetRoundsWithMatchesAsync(competitionId, cancellationToken)).Count > 0)
-                return ApiResponse<CompetitionRegistrationResponse>.FailureResponse("Registrations cannot change after bracket creation.", CompetitionErrorCodes.Conflict);
+                return ApiResponse<CompetitionRegistrationResponse>.FailureResponse("Participants cannot change after bracket creation. Reset the bracket first.", CompetitionErrorCodes.Conflict);
 
             if (registration.Status != "Approved")
             {
-                return ApiResponse<CompetitionRegistrationResponse>.FailureResponse("Only Approved registrations can be removed.");
+                return ApiResponse<CompetitionRegistrationResponse>.FailureResponse("Only Approved registrations can be removed.", CompetitionErrorCodes.Conflict);
             }
 
             registration.Status = "Cancelled";

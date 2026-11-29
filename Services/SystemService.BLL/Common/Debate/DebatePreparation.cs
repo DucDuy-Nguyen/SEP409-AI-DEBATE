@@ -6,9 +6,10 @@ using SystemService.DAL.Entities.Debate.Enums;
 namespace SystemService.BLL.Common.Debate
 {
     /// <summary>
-    /// Every round opens with a preparation minute: before Round 1 (the session is InProgress from the start) and
-    /// between rounds. A round's DebateRound.StartTime is set 60 s ahead when it becomes the current round, and no
-    /// argument is accepted before it. No column of its own: the preparation end is the start of the current round.
+    /// Every speaker gets a preparation minute before each of their turns (after hearing the previous speaker): before
+    /// Round 1, between rounds and between the turns of a round. The AI speaks at once (no minute for its turns).
+    /// DebateRound.StartTime is the start of the current turn of the round: set 60 s ahead whenever the turn passes to
+    /// a person, and no argument is accepted before it. No column of its own: the preparation end is that StartTime.
     /// An AI practice may skip it (POST /debate/{id}/skip-preparation).
     /// </summary>
     public static class DebatePreparation

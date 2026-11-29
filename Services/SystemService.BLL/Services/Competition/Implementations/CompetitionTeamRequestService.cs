@@ -80,6 +80,9 @@ namespace SystemService.BLL.Services.Competition.Implementations
                 return ApiResponse<CompetitionTeamRequestResponse>.FailureResponse("Captain cannot invite themselves.");
             }
 
+            if (await _competitionRepository.IsStaffAsync(competitionId, request.UserId, cancellationToken))
+                return ApiResponse<CompetitionTeamRequestResponse>.FailureResponse("The organizer and the judges of a competition cannot take part in it.", CompetitionErrorCodes.Conflict);
+
             bool alreadyInAnyTeam = await _teamRepository.IsUserCaptainOrMemberInCompetitionAsync(competitionId, request.UserId, cancellationToken);
             if (alreadyInAnyTeam)
             {
@@ -152,6 +155,9 @@ namespace SystemService.BLL.Services.Competition.Implementations
             {
                 return ApiResponse<object>.FailureResponse("Cannot join a non-active team.");
             }
+
+            if (await _competitionRepository.IsStaffAsync(competitionId, currentUserId, cancellationToken))
+                return ApiResponse<object>.FailureResponse("The organizer and the judges of a competition cannot take part in it.", CompetitionErrorCodes.Conflict);
 
             bool alreadyInAnyTeam = await _teamRepository.IsUserCaptainOrMemberInCompetitionAsync(competitionId, currentUserId, cancellationToken);
             if (alreadyInAnyTeam)
@@ -243,6 +249,9 @@ namespace SystemService.BLL.Services.Competition.Implementations
                 return ApiResponse<CompetitionTeamRequestResponse>.FailureResponse("Team captain cannot request to join their own team.");
             }
 
+            if (await _competitionRepository.IsStaffAsync(competitionId, currentUserId, cancellationToken))
+                return ApiResponse<CompetitionTeamRequestResponse>.FailureResponse("The organizer and the judges of a competition cannot take part in it.", CompetitionErrorCodes.Conflict);
+
             bool alreadyInAnyTeam = await _teamRepository.IsUserCaptainOrMemberInCompetitionAsync(competitionId, currentUserId, cancellationToken);
             if (alreadyInAnyTeam)
             {
@@ -321,6 +330,9 @@ namespace SystemService.BLL.Services.Competition.Implementations
             {
                 return ApiResponse<object>.FailureResponse("Only Pending join requests can be approved.");
             }
+
+            if (await _competitionRepository.IsStaffAsync(competitionId, request.UserId, cancellationToken))
+                return ApiResponse<object>.FailureResponse("The organizer and the judges of a competition cannot take part in it.", CompetitionErrorCodes.Conflict);
 
             bool alreadyInAnyTeam = await _teamRepository.IsUserCaptainOrMemberInCompetitionAsync(competitionId, request.UserId, cancellationToken);
             if (alreadyInAnyTeam)

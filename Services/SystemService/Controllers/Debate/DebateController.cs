@@ -158,7 +158,13 @@ namespace SystemService.Controllers.Debate
             var result = await _debateService.GetSessionDetailsAsync(userId, sessionId, cancellationToken);
             if (!result.Success)
             {
-                return NotFound(result);
+                return (result.Errors as ApiErrorDetail)?.Code switch
+                {
+                    DebateErrorCodes.NotParticipant => StatusCode(StatusCodes.Status403Forbidden, result),
+                    // Body: Errors = { code, competitionId, matchId, matchStatus, hasResult } for the "Xem kết quả" button
+                    DebateErrorCodes.CompetitionMatchEnded => Conflict(result),
+                    _ => NotFound(result)
+                };
             }
             return Ok(result);
         }
@@ -206,7 +212,7 @@ namespace SystemService.Controllers.Debate
             var result = await _debateService.GetTranscriptAsync(userId, sessionId, cancellationToken);
             if (!result.Success)
             {
-                return NotFound(result);
+                return (result.Errors as ApiErrorDetail)?.Code == DebateErrorCodes.NotParticipant ? StatusCode(StatusCodes.Status403Forbidden, result) : NotFound(result);
             }
             return Ok(result);
         }
@@ -388,7 +394,7 @@ namespace SystemService.Controllers.Debate
             var result = await _debateService.EvaluateSessionAsync(userId.Value, sessionId, cancellationToken);
             if (!result.Success)
             {
-                return BadRequest(result);
+                return IsResultHidden(result) ? StatusCode(StatusCodes.Status403Forbidden, result) : BadRequest(result);
             }
             return Ok(result);
         }
@@ -400,7 +406,7 @@ namespace SystemService.Controllers.Debate
             var result = await _debateService.GetSessionEvaluationAsync(userId, sessionId, cancellationToken);
             if (!result.Success)
             {
-                return NotFound(result);
+                return IsResultHidden(result) ? StatusCode(StatusCodes.Status403Forbidden, result) : NotFound(result);
             }
             return Ok(result);
         }
@@ -417,7 +423,7 @@ namespace SystemService.Controllers.Debate
             var result = await _debateService.EvaluateArgumentAsync(userId.Value, sessionId, argumentId, cancellationToken);
             if (!result.Success)
             {
-                return BadRequest(result);
+                return IsResultHidden(result) ? StatusCode(StatusCodes.Status403Forbidden, result) : BadRequest(result);
             }
             return Ok(result);
         }
@@ -433,6 +439,9 @@ namespace SystemService.Controllers.Debate
             }
             return null;
         }
+
+        private static bool IsResultHidden<T>(ApiResponse<T> result)
+            => (result.Errors as ApiErrorDetail)?.Code == DebateErrorCodes.CompetitionResultHidden;
 
         private IActionResult MapTurnFailure<T>(ApiResponse<T> result)
         {

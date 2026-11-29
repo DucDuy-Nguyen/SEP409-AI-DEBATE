@@ -43,5 +43,6 @@ namespace SystemService.DAL.Entities.Competition
 
         public ICollection<MatchParticipant> Participants { get; set; } = new List<MatchParticipant>();
         public ICollection<JudgeScore> JudgeScores { get; set; } = new List<JudgeScore>();
+        public ICollection<CompetitionMatchCheckIn> CheckIns { get; set; } = new List<CompetitionMatchCheckIn>();
     }
 }

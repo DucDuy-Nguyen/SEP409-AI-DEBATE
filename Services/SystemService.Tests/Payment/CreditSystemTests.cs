@@ -478,6 +478,12 @@ namespace SystemService.Tests.Payment
                 var prep = await bridge.PrepareMatchDebateAsync(LecturerId, match.CompetitionMatchId, 1);
                 Assert.True(prep.Success, prep.Message);
 
+                // both players are here (a competition match only starts once both sides checked in)
+                ctx.CompetitionMatchCheckIns.AddRange(
+                    new SystemService.DAL.Entities.Competition.CompetitionMatchCheckIn { CompetitionMatchId = match.CompetitionMatchId, UserId = Member1Id },
+                    new SystemService.DAL.Entities.Competition.CompetitionMatchCheckIn { CompetitionMatchId = match.CompetitionMatchId, UserId = Member2Id });
+                await ctx.SaveChangesAsync();
+
                 var debateService = NewDebateService(ctx);
                 var started = await debateService.StartDebateSessionAsync(LecturerId, prep.Data!.SessionId);
                 Assert.True(started.Success, started.Message);
@@ -1054,7 +1060,7 @@ namespace SystemService.Tests.Payment
         }
 
         [Fact]
-        public async Task Competition_MemberWithEnoughCredits_CreatesCompetitionSuccessfully()
+        public async Task Competition_Member_CannotCreate_AndIsNotCharged()
         {
             SetBalance(Member1Id, 1500);
 
@@ -1072,22 +1078,21 @@ namespace SystemService.Tests.Payment
                     StartDate = now.AddDays(3)
                 });
 
-                Assert.True(created.Success, created.Message);
-                Assert.Equal(500, created.Data!.CreditsCharged);
-                Assert.Equal(1000, created.Data.RemainingCredits);
-                Assert.Equal(1000, GetBalance(Member1Id));
-                Assert.Equal(Member1Id, created.Data.CreatedBy);
+                Assert.False(created.Success);
+                Assert.Equal(SystemService.BLL.Services.Competition.CompetitionErrorCodes.Forbidden, created.Errors);
+                Assert.Equal(1500, GetBalance(Member1Id));
+                Assert.False(ctx.Competitions.Any(c => c.CreatedBy == Member1Id));
             }
         }
 
         [Fact]
-        public async Task Competition_MemberWithInsufficientCredits_ReturnsInsufficientCredits()
+        public async Task Competition_OrganizerWithInsufficientCredits_ReturnsInsufficientCredits()
         {
-            SetBalance(Member1Id, 100);
+            SetBalance(LecturerId, 100);
 
             using (var ctx = CreateContext())
             {
-                var controller = CreateCompetitionsController(NewCompetitionService(ctx), Member1Id);
+                var controller = CreateCompetitionsController(NewCompetitionService(ctx), LecturerId);
                 var now = DateTime.UtcNow;
                 var action = await controller.Create(new CreateCompetitionRequest
                 {
@@ -1173,6 +1178,77 @@ namespace SystemService.Tests.Payment
                 Assert.True(cancelled.Success, cancelled.Message);
             }
             Assert.Equal(1800, GetBalance(LecturerId));
+        }
+
+        [Fact]
+        public async Task Competition_ForfeitAfterMinutes_DefaultsTo10_IsValidated_AndCanBeChanged()
+        {
+            SetBalance(LecturerId, 5000);
+            var now = DateTime.UtcNow;
+            CreateCompetitionRequest Request(int? minutes) => new()
+            {
+                Title = $"No-show {minutes}", CompetitionType = "INDIVIDUAL", MaxParticipants = 8, ForfeitAfterMinutes = minutes,
+                RegistrationStart = now.AddDays(1), RegistrationEnd = now.AddDays(2), StartDate = now.AddDays(3)
+            };
+            using (var ctx = CreateContext())
+            {
+                Assert.False((await NewCompetitionService(ctx).CreateAsync(LecturerId, Request(0))).Success);
+                Assert.False((await NewCompetitionService(ctx).CreateAsync(LecturerId, Request(121))).Success);
+                Assert.Equal(5000, GetBalance(LecturerId)); // refused before any charge
+            }
+            int compId;
+            using (var ctx = CreateContext())
+            {
+                var created = await NewCompetitionService(ctx).CreateAsync(LecturerId, Request(null));
+                Assert.True(created.Success, created.Message);
+                Assert.Equal(10, created.Data!.ForfeitAfterMinutes);
+                compId = created.Data.CompetitionId;
+            }
+            using (var ctx = CreateContext())
+            {
+                Assert.False((await NewCompetitionService(ctx).PatchAsync(compId, LecturerId, new PatchCompetitionRequest { ForfeitAfterMinutes = 500 })).Success);
+                var patched = await NewCompetitionService(ctx).PatchAsync(compId, LecturerId, new PatchCompetitionRequest { ForfeitAfterMinutes = 15 });
+                Assert.True(patched.Success, patched.Message);
+                Assert.Equal(15, patched.Data!.ForfeitAfterMinutes);
+            }
+        }
+
+        [Fact]
+        public async Task Competition_MaxParticipants_CannotDropBelowApprovedParticipants()
+        {
+            SetBalance(LecturerId, 5000);
+            int compId;
+            using (var ctx = CreateContext())
+            {
+                var now = DateTime.UtcNow;
+                var created = await NewCompetitionService(ctx).CreateAsync(LecturerId, new CreateCompetitionRequest
+                {
+                    Title = "Capacity Comp", CompetitionType = "INDIVIDUAL", MaxParticipants = 16,
+                    RegistrationStart = now.AddDays(1), RegistrationEnd = now.AddDays(2), StartDate = now.AddDays(3)
+                });
+                Assert.True(created.Success, created.Message);
+                compId = created.Data!.CompetitionId;
+                foreach (var member in new[] { Member1Id, Member2Id, Member3Id, Member4Id })
+                    ctx.CompetitionRegistrations.Add(new SystemService.DAL.Entities.Competition.CompetitionRegistration { CompetitionId = compId, UserId = member, Status = "Approved" });
+                ctx.CompetitionRegistrations.Add(new SystemService.DAL.Entities.Competition.CompetitionRegistration { CompetitionId = compId, UserId = LecturerId, Status = "Pending" });
+                ctx.SaveChanges();
+            }
+
+            using (var ctx = CreateContext())
+            {
+                var tooSmall = await NewCompetitionService(ctx).PatchAsync(compId, LecturerId, new PatchCompetitionRequest { MaxParticipants = 3 });
+                Assert.False(tooSmall.Success);
+                Assert.Equal(SystemService.BLL.Services.Competition.CompetitionErrorCodes.Conflict, tooSmall.Errors);
+                Assert.Contains("4 approved", tooSmall.Message);
+                Assert.Equal(16, ctx.Competitions.Single(c => c.CompetitionId == compId).MaxParticipants);
+            }
+
+            using (var ctx = CreateContext())
+            {
+                // Exactly the approved count is fine (pending ones do not count)
+                var fits = await NewCompetitionService(ctx).PatchAsync(compId, LecturerId, new PatchCompetitionRequest { MaxParticipants = 4 });
+                Assert.True(fits.Success, fits.Message);
+            }
         }
 
         // ============================================================

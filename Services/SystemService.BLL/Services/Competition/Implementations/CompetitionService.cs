@@ -31,6 +31,7 @@ namespace SystemService.BLL.Services.Competition.Implementations
         private readonly ICreditService? _creditService;
         private readonly SystemDbContext? _dbContext;
         private readonly ICreditRealtimeNotifier? _creditNotifier;
+        private readonly ICompetitionRealtimeNotifier? _competitionNotifier;
 
         public CompetitionService(
             ICompetitionRepository competitionRepository,
@@ -41,8 +42,10 @@ namespace SystemService.BLL.Services.Competition.Implementations
             IWalletRepository? walletRepository = null,
             ICreditService? creditService = null,
             SystemDbContext? dbContext = null,
-            ICreditRealtimeNotifier? creditNotifier = null)
+            ICreditRealtimeNotifier? creditNotifier = null,
+            ICompetitionRealtimeNotifier? competitionNotifier = null)
         {
+            _competitionNotifier = competitionNotifier;
             _competitionRepository = competitionRepository;
             _debateFormatRepository = debateFormatRepository;
             _userRepository = userRepository;
@@ -67,6 +70,12 @@ namespace SystemService.BLL.Services.Competition.Implementations
                 return ApiResponse<CompetitionResponse>.FailureResponse("User account is inactive.", CompetitionErrorCodes.Forbidden);
             }
 
+            // Only organisers run competitions (role Organizer or Lecturer); learners and admins do not
+            if (!creator.UserRoles.Any(ur => ur.Role != null && CompetitionStaff.OrganizerRoles.Contains(ur.Role.RoleName)))
+            {
+                return ApiResponse<CompetitionResponse>.FailureResponse("Only organizers can create competitions.", CompetitionErrorCodes.Forbidden);
+            }
+
             if (string.IsNullOrWhiteSpace(request.Title))
             {
                 return ApiResponse<CompetitionResponse>.FailureResponse("Title is required.");
@@ -76,6 +85,12 @@ namespace SystemService.BLL.Services.Competition.Implementations
             if (trimmedTitle.Length > 200)
             {
                 return ApiResponse<CompetitionResponse>.FailureResponse("Title must not exceed 200 characters.");
+            }
+
+            if (request.ForfeitAfterMinutes is < CompetitionStaff.MinForfeitMinutes or > CompetitionStaff.MaxForfeitMinutes)
+            {
+                return ApiResponse<CompetitionResponse>.FailureResponse(
+                    $"ForfeitAfterMinutes must be between {CompetitionStaff.MinForfeitMinutes} and {CompetitionStaff.MaxForfeitMinutes}.");
             }
 
             var type = request.CompetitionType?.ToUpperInvariant();
@@ -205,6 +220,8 @@ namespace SystemService.BLL.Services.Competition.Implementations
                         EndDate = request.EndDate,
                         Status = "Draft",
                         IsPublic = request.IsPublic,
+                        ForfeitAfterMinutes = request.ForfeitAfterMinutes ?? CompetitionStaff.DefaultForfeitMinutes,
+                        AllowSpectators = request.AllowSpectators,
                         CreatedAt = DateTime.UtcNow
                     };
 
@@ -288,6 +305,8 @@ namespace SystemService.BLL.Services.Competition.Implementations
                 EndDate = request.EndDate,
                 Status = "Draft",
                 IsPublic = request.IsPublic,
+                ForfeitAfterMinutes = request.ForfeitAfterMinutes ?? CompetitionStaff.DefaultForfeitMinutes,
+                        AllowSpectators = request.AllowSpectators,
                 CreatedAt = DateTime.UtcNow
             };
 
@@ -379,6 +398,23 @@ namespace SystemService.BLL.Services.Competition.Implementations
                 request.MaxParticipants = normalizedNewCapacity;
             }
 
+            // The new capacity must still hold everyone already accepted (approved players, or 2 per active team)
+            if (request.HasMaxParticipants && request.MaxParticipants.HasValue)
+            {
+                bool isTeam = competition.CompetitionType == "TEAM";
+                int taken = isTeam
+                    ? await _teamRepository.GetActiveTeamCountAsync(competitionId, cancellationToken) * 2
+                    : await _registrationRepository.GetApprovedCountAsync(competitionId, cancellationToken);
+                if (request.MaxParticipants.Value < taken)
+                {
+                    return ApiResponse<CompetitionResponse>.FailureResponse(
+                        isTeam
+                            ? $"MaxParticipants cannot be lower than the {taken} players of the {taken / 2} active teams."
+                            : $"MaxParticipants cannot be lower than the {taken} approved participants.",
+                        CompetitionErrorCodes.Conflict);
+                }
+            }
+
             if (existingRounds.Count > 0 && (request.HasFormatId || request.HasMaxParticipants || request.HasRegistrationStart || request.HasRegistrationEnd))
             {
                 return ApiResponse<CompetitionResponse>.FailureResponse("Bracket-dependent settings cannot change after bracket creation.", CompetitionErrorCodes.Conflict);
@@ -392,6 +428,18 @@ namespace SystemService.BLL.Services.Competition.Implementations
             if (request.HasRegistrationEnd && !request.RegistrationEnd.HasValue)
             {
                 return ApiResponse<CompetitionResponse>.FailureResponse("RegistrationEnd cannot be null.");
+            }
+
+            if (request.HasForfeitAfterMinutes
+                && request.ForfeitAfterMinutes is not (>= CompetitionStaff.MinForfeitMinutes and <= CompetitionStaff.MaxForfeitMinutes))
+            {
+                return ApiResponse<CompetitionResponse>.FailureResponse(
+                    $"ForfeitAfterMinutes must be between {CompetitionStaff.MinForfeitMinutes} and {CompetitionStaff.MaxForfeitMinutes}.");
+            }
+
+            if (request.HasAllowSpectators && !request.AllowSpectators.HasValue)
+            {
+                return ApiResponse<CompetitionResponse>.FailureResponse("AllowSpectators cannot be null.");
             }
 
             if (request.HasStartDate && !request.StartDate.HasValue)
@@ -597,6 +645,16 @@ namespace SystemService.BLL.Services.Competition.Implementations
                 competition.EndDate = request.EndDate;
             }
 
+            if (request.HasForfeitAfterMinutes)
+            {
+                competition.ForfeitAfterMinutes = request.ForfeitAfterMinutes!.Value;
+            }
+
+            if (request.HasAllowSpectators && request.AllowSpectators.HasValue)
+            {
+                competition.AllowSpectators = request.AllowSpectators.Value;
+            }
+
             if (request.HasIsPublic)
             {
                 competition.IsPublic = request.IsPublic!.Value;
@@ -631,7 +689,11 @@ namespace SystemService.BLL.Services.Competition.Implementations
                 Status = competition.Status,
                 IsPublic = competition.IsPublic,
                 CreatedAt = competition.CreatedAt,
-                UpdatedAt = competition.UpdatedAt
+                UpdatedAt = competition.UpdatedAt,
+                ForfeitAfterMinutes = competition.ForfeitAfterMinutes,
+                AllowSpectators = competition.AllowSpectators,
+                StartedAt = competition.StartedAt,
+                CompletedAt = competition.CompletedAt
             };
 
             return ApiResponse<CompetitionDetailResponse>.SuccessResponse(response);
@@ -655,7 +717,9 @@ namespace SystemService.BLL.Services.Competition.Implementations
                 RegistrationEnd = c.RegistrationEnd,
                 StartDate = c.StartDate,
                 Status = c.Status,
-                IsPublic = c.IsPublic
+                IsPublic = c.IsPublic,
+                StartedAt = c.StartedAt,
+                CompletedAt = c.CompletedAt
             }).ToList();
 
             return ApiResponse<List<CompetitionListItemResponse>>.SuccessResponse(result);
@@ -705,28 +769,46 @@ namespace SystemService.BLL.Services.Competition.Implementations
             }
 
             var now = DateTime.UtcNow;
+            // Registration dates and StartDate are the planned schedule: the organiser may open, close and start early.
             if (newStatus == "OpenRegistration")
             {
-                if (competition.Status != "Draft" || now < competition.RegistrationStart || now >= competition.RegistrationEnd)
-                    return ApiResponse<object>.FailureResponse("Registration can open only during its scheduled window from Draft.", CompetitionErrorCodes.Conflict);
+                if (competition.Status != "Draft")
+                    return ApiResponse<object>.FailureResponse("Registration can only be opened from Draft.", CompetitionErrorCodes.Conflict);
+                if (now >= competition.RegistrationEnd)
+                    return ApiResponse<object>.FailureResponse("The registration deadline has passed. Move RegistrationEnd later before opening registration.", CompetitionErrorCodes.Conflict);
+                if (now < competition.RegistrationStart) competition.RegistrationStart = now; // opened early
             }
             else if (newStatus == "RegistrationClosed")
             {
                 if (competition.Status != "OpenRegistration")
                     return ApiResponse<object>.FailureResponse("Only open registration can be closed.", CompetitionErrorCodes.Conflict);
+                if (now < competition.RegistrationEnd) competition.RegistrationEnd = now; // closed early
             }
             else if (newStatus == "Ongoing")
             {
-                if (competition.Status != "RegistrationClosed" || now < competition.StartDate)
-                    return ApiResponse<object>.FailureResponse("Competition can start only after registration closes and its start time arrives.", CompetitionErrorCodes.Conflict);
+                if (competition.Status != "RegistrationClosed")
+                    return ApiResponse<object>.FailureResponse("Competition can start only after registration closes.", CompetitionErrorCodes.Conflict);
 
                 var rounds = await _competitionRepository.GetRoundsWithMatchesAsync(competitionId, cancellationToken);
                 if (!await HasValidStartBracketAsync(competition, rounds, cancellationToken))
                     return ApiResponse<object>.FailureResponse("A valid bracket and eligible entrants are required before start.", CompetitionErrorCodes.Conflict);
 
-                if (!await _competitionRepository.StartWithReadyMatchesAsync(competitionId, cancellationToken))
+                if (!await _competitionRepository.StartWithReadyMatchesAsync(competitionId, cancellationToken, now))
                     return ApiResponse<object>.FailureResponse("Competition was already started or changed.", CompetitionErrorCodes.Conflict);
-                return ApiResponse<object>.SuccessResponse(new { }, "Competition status updated to Ongoing.");
+
+                var startedAt = now;
+                if (_competitionNotifier != null)
+                {
+                    var recipients = await _competitionRepository.GetMemberUserIdsAsync(competitionId, cancellationToken);
+                    await _competitionNotifier.NotifyCompetitionStartedAsync(
+                        competitionId, competition.Title, competition.StartDate, startedAt, recipients, cancellationToken);
+                }
+                return ApiResponse<object>.SuccessResponse(new
+                {
+                    startedAt,
+                    plannedStartDate = competition.StartDate,
+                    startedEarly = startedAt < competition.StartDate
+                }, "Competition status updated to Ongoing.");
             }
             else if (newStatus == "Completed")
             {
@@ -853,6 +935,10 @@ namespace SystemService.BLL.Services.Competition.Implementations
                 IsPublic = c.IsPublic,
                 CreatedAt = c.CreatedAt,
                 UpdatedAt = c.UpdatedAt,
+                ForfeitAfterMinutes = c.ForfeitAfterMinutes,
+                AllowSpectators = c.AllowSpectators,
+                StartedAt = c.StartedAt,
+                CompletedAt = c.CompletedAt,
                 Scale = scale,
                 CreditsCharged = creditsCharged,
                 RemainingCredits = remainingCredits

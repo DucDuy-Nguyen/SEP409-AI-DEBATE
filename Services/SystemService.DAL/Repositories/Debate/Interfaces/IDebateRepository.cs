@@ -43,7 +43,22 @@ namespace SystemService.DAL.Repositories.Debate.Interfaces
         Task UpdateLinkedMatchStatusOnSessionCompleteAsync(int debateSessionId, DateTime completedAt, CancellationToken cancellationToken = default);
         Task ResetLinkedMatchOnSessionCancelAsync(int debateSessionId, DateTime cancelledAt, CancellationToken cancellationToken = default);
         // firstRoundStartTime: Round 1 starts after the preparation (later than startTime).
-        Task<bool> ClaimAndStartSessionAsync(int debateSessionId, DateTime startTime, DateTime firstRoundStartTime, int? linkedMatchId = null, CancellationToken cancellationToken = default);
+        Task<bool> ClaimAndStartSessionAsync(int debateSessionId, DateTime startTime, DateTime firstRoundStartTime, int? linkedMatchId = null, CancellationToken cancellationToken = default, int? judgeUserId = null);
+        /// <summary>The user is on the judge panel of the competition.</summary>
+        Task<bool> IsCompetitionJudgeAsync(int competitionId, int userId, CancellationToken cancellationToken = default);
+        /// <summary>
+        /// A competition match room may be watched by its players, the organizer and the judges; others only when the
+        /// competition allows spectators (and is public, or they take part in it). Rooms outside competitions: true.
+        /// </summary>
+        /// <summary>The match of this debate when it is over (Evaluating or Completed) and userId plays in it (not as staff); otherwise null.</summary>
+        Task<CompetitionMatch?> GetEndedMatchForPlayerAsync(int debateSessionId, int userId, CancellationToken cancellationToken = default);
+        Task<bool> CanWatchSessionAsync(int debateSessionId, int userId, CancellationToken cancellationToken = default);
+        /// <summary>Human debaters of the session (users who speak in it).</summary>
+        Task<List<int>> GetDebaterUserIdsAsync(int debateSessionId, CancellationToken cancellationToken = default);
+        /// <summary>The competition match of a room, with who follows it (players, organizer, judges); null outside competitions.</summary>
+        Task<CompetitionMatchAudience?> GetCompetitionMatchAudienceAsync(int debateSessionId, CancellationToken cancellationToken = default);
+        /// <summary>Every player of both sides (players, or team captains and members) has checked in.</summary>
+        Task<bool> AreMatchPlayersCheckedInAsync(int competitionMatchId, CancellationToken cancellationToken = default);
 
         Task AddAIJudgementAsync(AIJudgement judgement, CancellationToken cancellationToken = default);
         Task<AIJudgement?> GetLatestAIJudgementAsync(int debateSessionId, CancellationToken cancellationToken = default);
