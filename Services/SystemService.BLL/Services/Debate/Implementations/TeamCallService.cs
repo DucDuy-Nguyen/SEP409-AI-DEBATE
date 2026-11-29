@@ -56,14 +56,24 @@ namespace SystemService.BLL.Services.Debate.Implementations
             int userId, int sessionId, CancellationToken cancellationToken = default)
         {
             var session = await _debateRepository.GetSessionWithDetailsAsync(sessionId, cancellationToken);
-            var (_, failure) = TeammatesOf(session, userId);
-            if (failure != null)
+            if (session == null)
             {
-                return Failure<IceServersResponse>(failure.Value.Message, failure.Value.Code);
+                return Failure<IceServersResponse>("Không tìm thấy phiên tranh biện.", DebateErrorCodes.SessionNotFound);
+            }
+            if (DebateTeamCall.HumanParticipant(session, userId) == null)
+            {
+                return Failure<IceServersResponse>("Bạn không phải người tranh biện trong phiên này.", DebateErrorCodes.NotParticipant);
+            }
+            bool hasOtherHuman = session.Participants != null && System.Linq.Enumerable.Any(
+                session.Participants,
+                p => p.ParticipantType == ParticipantType.USER && p.UserId.HasValue && p.UserId.Value != userId);
+            if (!hasOtherHuman)
+            {
+                return Failure<IceServersResponse>("Không có người chơi khác để kết nối trong phiên này.", DebateErrorCodes.NoTeammate);
             }
 
             // Fetched ahead (in the lobby or before a round): only a finished session has no call left
-            if (session!.Status is SessionStatus.Completed or SessionStatus.Cancelled)
+            if (session.Status is SessionStatus.Completed or SessionStatus.Cancelled)
             {
                 return Failure<IceServersResponse>("Phiên tranh biện đã kết thúc.", DebateErrorCodes.SessionNotInProgress);
             }

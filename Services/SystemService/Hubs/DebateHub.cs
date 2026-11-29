@@ -184,6 +184,48 @@ namespace SystemService.Hubs
             return new { ok = true, code = (string?)null };
         }
 
+        /// <summary>
+        /// WebRTC signalling for live P2P room video/audio between human participants (offer / answer / ice / hangup).
+        /// Relayed as "RoomVideoSignal" directly to the targeted participant in the same session.
+        /// </summary>
+        public async Task<object> RoomVideoSignal(int sessionId, int targetUserId, string type, string? payload)
+        {
+            int? userId = GetUserId();
+            if (!userId.HasValue)
+            {
+                return new { ok = false, code = DebateErrorCodes.NotParticipant };
+            }
+            if (targetUserId <= 0 || targetUserId == userId.Value || !DebateTeamCall.IsSignalType(type) || (payload?.Length ?? 0) > DebateTeamCall.MaxPayloadLength)
+            {
+                return new { ok = false, code = DebateErrorCodes.InvalidRequest };
+            }
+
+            var session = await _debateRepository.GetSessionWithDetailsAsync(sessionId);
+            if (session == null)
+            {
+                return new { ok = false, code = DebateErrorCodes.SessionNotFound };
+            }
+            if (DebateTeamCall.HumanParticipant(session, userId.Value) == null || DebateTeamCall.HumanParticipant(session, targetUserId) == null)
+            {
+                return new { ok = false, code = DebateErrorCodes.NotParticipant };
+            }
+            if (type != DebateTeamCall.Hangup && session.Status is SystemService.DAL.Entities.Debate.Enums.SessionStatus.Completed or SystemService.DAL.Entities.Debate.Enums.SessionStatus.Cancelled)
+            {
+                return new { ok = false, code = DebateErrorCodes.SessionNotInProgress };
+            }
+
+            await Clients.Group($"user_{targetUserId}").SendAsync("RoomVideoSignal", new
+            {
+                SessionId = sessionId,
+                FromUserId = userId.Value,
+                FromName = GetUserFullName(),
+                Type = type,
+                Payload = payload,
+                Timestamp = DateTime.UtcNow
+            });
+            return new { ok = true, code = (string?)null };
+        }
+
         public override async Task OnConnectedAsync()
         {
             var userId = GetUserId();
