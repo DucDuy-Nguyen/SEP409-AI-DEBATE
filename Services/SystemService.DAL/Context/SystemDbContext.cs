@@ -28,6 +28,10 @@ namespace SystemService.DAL.Context
         public DbSet<Entities.Payment.PaymentTransaction> PaymentTransactions { get; set; } = null!;
         public DbSet<Entities.Payment.CreditRule> CreditRules { get; set; } = null!;
         public DbSet<Entities.Payment.RewardClaim> RewardClaims { get; set; } = null!;
+        public DbSet<Entities.Payment.ServicePackage> ServicePackages { get; set; } = null!;
+        public DbSet<Entities.Payment.UserPackageEntitlement> UserPackageEntitlements { get; set; } = null!;
+        public DbSet<Entities.Payment.PackageUsageTransaction> PackageUsageTransactions { get; set; } = null!;
+        public DbSet<Entities.Payment.AdminEntitlementGrant> AdminEntitlementGrants { get; set; } = null!;
         
         public DbSet<Topic> Topics { get; set; } = null!;
         public DbSet<DebateFormat> DebateFormats { get; set; } = null!;

@@ -94,6 +94,8 @@ builder.Services.AddScoped<IWalletRepository, WalletRepository>();
 builder.Services.AddScoped<ICreditPackageRepository, CreditPackageRepository>();
 builder.Services.AddScoped<IPaymentRepository, PaymentRepository>();
 builder.Services.AddScoped<IRewardRepository, RewardRepository>();
+builder.Services.AddScoped<IServicePackageRepository, ServicePackageRepository>();
+builder.Services.AddScoped<IEntitlementRepository, EntitlementRepository>();
 
 builder.Services.AddScoped<IDebateRepository, DebateRepository>();
 builder.Services.AddScoped<IDebateChallengeRepository, DebateChallengeRepository>();
@@ -129,6 +131,8 @@ builder.Services.AddHostedService<SystemService.HostedServices.CompetitionNoShow
 builder.Services.AddScoped<IPaymentGateway, PayOSPaymentGateway>();
 builder.Services.AddScoped<IWalletService, WalletService>();
 builder.Services.AddScoped<ICreditPackageService, CreditPackageService>();
+builder.Services.AddScoped<IServicePackageService, ServicePackageService>();
+builder.Services.AddScoped<IEntitlementService, EntitlementService>();
 builder.Services.AddScoped<IPaymentService, PaymentService>();
 builder.Services.AddScoped<IRewardService, RewardService>();
 builder.Services.AddScoped<ICreditService, CreditService>();

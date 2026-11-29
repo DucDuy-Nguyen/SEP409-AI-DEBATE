@@ -31,6 +31,7 @@ namespace SystemService.BLL.Services.Competition.Implementations
         private readonly ICreditService? _creditService;
         private readonly SystemDbContext? _dbContext;
         private readonly ICreditRealtimeNotifier? _creditNotifier;
+        private readonly IEntitlementService? _entitlementService;
         private readonly ICompetitionRealtimeNotifier? _competitionNotifier;
 
         public CompetitionService(
@@ -43,6 +44,7 @@ namespace SystemService.BLL.Services.Competition.Implementations
             ICreditService? creditService = null,
             SystemDbContext? dbContext = null,
             ICreditRealtimeNotifier? creditNotifier = null,
+            IEntitlementService? entitlementService = null,
             ICompetitionRealtimeNotifier? competitionNotifier = null)
         {
             _competitionNotifier = competitionNotifier;
@@ -55,6 +57,7 @@ namespace SystemService.BLL.Services.Competition.Implementations
             _creditService = creditService;
             _dbContext = dbContext;
             _creditNotifier = creditNotifier;
+            _entitlementService = entitlementService;
         }
 
         public async Task<ApiResponse<CompetitionResponse>> CreateAsync(int createdByUserId, CreateCompetitionRequest request, CancellationToken cancellationToken = default)
@@ -70,12 +73,7 @@ namespace SystemService.BLL.Services.Competition.Implementations
                 return ApiResponse<CompetitionResponse>.FailureResponse("User account is inactive.", CompetitionErrorCodes.Forbidden);
             }
 
-            // Only organisers run competitions (role Organizer or Lecturer); learners and admins do not
-            if (!creator.UserRoles.Any(ur => ur.Role != null && CompetitionStaff.OrganizerRoles.Contains(ur.Role.RoleName)))
-            {
-                return ApiResponse<CompetitionResponse>.FailureResponse("Only organizers can create competitions.", CompetitionErrorCodes.Forbidden);
-            }
-
+            // Who may create one is decided by the Organizer package (entitlement check below), not by the role
             if (string.IsNullOrWhiteSpace(request.Title))
             {
                 return ApiResponse<CompetitionResponse>.FailureResponse("Title is required.");
@@ -142,43 +140,13 @@ namespace SystemService.BLL.Services.Competition.Implementations
             }
 
             var requestId = request.RequestId?.Trim();
-            long requiredCredits = _creditService != null
-                ? await _creditService.GetRulePriceAsync(ruleCode, cancellationToken)
-                : CreditRuleCodes.GetDefaultPrice(ruleCode);
 
-            if (_dbContext != null && _walletRepository != null)
+            if (_dbContext != null)
             {
-                await _walletRepository.GetOrCreateWalletByUserIdAsync(createdByUserId, cancellationToken);
-
                 await using var transaction = await _dbContext.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
                 try
                 {
-                    var wallet = await _walletRepository.GetByUserIdForUpdateAsync(createdByUserId, cancellationToken);
-                    if (wallet == null)
-                    {
-                        await transaction.RollbackAsync(cancellationToken);
-                        return ApiResponse<CompetitionResponse>.FailureResponse("Wallet not found.");
-                    }
-
-                    // Idempotency check on retry using RequestId
-                    if (!string.IsNullOrWhiteSpace(requestId))
-                    {
-                        var marker = $"[CompReq:{requestId}]";
-                        var existingTx = await _walletRepository.GetTransactionByIdempotencyAsync(
-                            wallet.WalletId, "Competition", marker, cancellationToken);
-                        if (existingTx?.ReferenceId != null)
-                        {
-                            var existingComp = await _competitionRepository.GetByIdAsync((int)existingTx.ReferenceId.Value, cancellationToken);
-                            if (existingComp != null)
-                            {
-                                await transaction.CommitAsync(cancellationToken);
-                                var replayResp = MapToResponse(existingComp, scale, existingTx.Amount, wallet.Balance);
-                                return ApiResponse<CompetitionResponse>.SuccessResponse(replayResp, "Competition already created (idempotent replay).");
-                            }
-                        }
-                    }
-
-                    // Duplicate submit protection without RequestId within short retry window
+                    // Duplicate submit protection within short retry window (idempotent replay)
                     var duplicateWindowStart = DateTime.UtcNow.AddSeconds(-30);
                     var recentDuplicate = await _dbContext.Competitions
                         .AsNoTracking()
@@ -193,17 +161,30 @@ namespace SystemService.BLL.Services.Competition.Implementations
                             && c.CreatedAt >= duplicateWindowStart,
                             cancellationToken);
 
-                    if (recentDuplicate != null && string.IsNullOrWhiteSpace(requestId))
+                    if (recentDuplicate != null)
                     {
                         await transaction.CommitAsync(cancellationToken);
-                        var dupResp = MapToResponse(recentDuplicate, scale, requiredCredits, wallet.Balance);
+                        var dupResp = MapToResponse(recentDuplicate, scale, 0, null);
                         return ApiResponse<CompetitionResponse>.SuccessResponse(dupResp, "Competition already created.");
                     }
 
-                    if (wallet.Balance < requiredCredits)
+                    // Pre-check Organizer entitlement before creating Competition row (prevents partial state on non-relational InMemory DB)
+                    if (_entitlementService != null)
                     {
-                        await transaction.RollbackAsync(cancellationToken);
-                        return ApiResponse<CompetitionResponse>.InsufficientCreditsResponse(requiredCredits, wallet.Balance);
+                        var entitlementsResp = await _entitlementService.GetMyOrganizerEntitlementsAsync(createdByUserId, cancellationToken);
+                        var eligibleScales = PackageConstants.GetEligibleOrganizerScalesInPriorityOrder(scale);
+                        bool hasEligible = entitlementsResp.Success
+                            && entitlementsResp.Data != null
+                            && entitlementsResp.Data.Entitlements.Any(e =>
+                                e.RemainingUses > 0
+                                && e.CompetitionScale != null
+                                && eligibleScales.Contains(e.CompetitionScale));
+
+                        if (!hasEligible)
+                        {
+                            await transaction.RollbackAsync(cancellationToken);
+                            return ApiResponse<CompetitionResponse>.InsufficientOrganizerEntitlementResponse(scale);
+                        }
                     }
 
                     var competition = new SystemService.DAL.Entities.Competition.Competition
@@ -228,60 +209,56 @@ namespace SystemService.BLL.Services.Competition.Implementations
                     await _dbContext.Competitions.AddAsync(competition, cancellationToken);
                     await _dbContext.SaveChangesAsync(cancellationToken);
 
-                    var judge = new CompetitionJudge
+                    // Only auto-assign creator as CompetitionJudge if creator already holds Lecturer or Admin role.
+                    // Regular Member/Debater organizers are not default-qualified as Judges.
+                    bool isQualifiedJudge = creator.UserRoles.Any(ur =>
+                        ur.Role != null && (ur.Role.RoleName == "Lecturer" || ur.Role.RoleName == "Admin"));
+                    if (isQualifiedJudge)
                     {
-                        CompetitionId = competition.CompetitionId,
-                        UserId = createdByUserId,
-                        AssignedAt = DateTime.UtcNow
-                    };
-                    await _dbContext.CompetitionJudges.AddAsync(judge, cancellationToken);
-                    await _dbContext.SaveChangesAsync(cancellationToken);
+                        var judge = new CompetitionJudge
+                        {
+                            CompetitionId = competition.CompetitionId,
+                            UserId = createdByUserId,
+                            AssignedAt = DateTime.UtcNow
+                        };
+                        await _dbContext.CompetitionJudges.AddAsync(judge, cancellationToken);
+                        await _dbContext.SaveChangesAsync(cancellationToken);
+                    }
 
-                    long balanceBefore = wallet.Balance;
-                    long balanceAfter = balanceBefore - requiredCredits;
-                    wallet.Balance = balanceAfter;
-                    wallet.UpdatedAt = DateTime.UtcNow;
-                    await _walletRepository.UpdateWalletAsync(wallet, cancellationToken);
-
-                    var markerSuffix = !string.IsNullOrWhiteSpace(requestId) ? $" [CompReq:{requestId}]" : string.Empty;
-                    var walletTx = new WalletTransaction
+                    EntitlementConsumptionResult? consumption = null;
+                    if (_entitlementService != null)
                     {
-                        WalletId = wallet.WalletId,
-                        TransactionType = "Debit",
-                        SourceType = "AiUsage",
-                        Amount = requiredCredits,
-                        BalanceBefore = balanceBefore,
-                        BalanceAfter = balanceAfter,
-                        ReferenceType = "Competition",
-                        ReferenceId = competition.CompetitionId,
-                        Description = $"Create {scale} {type} competition #{competition.CompetitionId} ({ruleCode}) user #{createdByUserId}{markerSuffix}",
-                        CreatedAt = DateTime.UtcNow
-                    };
-                    await _walletRepository.AddTransactionAsync(walletTx, cancellationToken);
+                        var consumeResult = await _entitlementService.ConsumeOrganizerRightAsync(
+                            createdByUserId, scale, competition.CompetitionId, cancellationToken);
+
+                        if (!consumeResult.Success)
+                        {
+                            await transaction.RollbackAsync(cancellationToken);
+                            if (!_dbContext.Database.IsRelational())
+                            {
+                                _dbContext.Competitions.Remove(competition);
+                                await _dbContext.SaveChangesAsync(cancellationToken);
+                            }
+                            return ApiResponse<CompetitionResponse>.InsufficientOrganizerEntitlementResponse(scale);
+                        }
+                        consumption = consumeResult.Data;
+                    }
 
                     await transaction.CommitAsync(cancellationToken);
 
-                    if (_creditNotifier != null)
+                    if (consumption != null && !consumption.AlreadyConsumed && _creditNotifier != null)
                     {
-                        _ = _creditNotifier.NotifyCreditBalanceUpdatedAsync(
-                            createdByUserId, balanceAfter, balanceBefore, -requiredCredits, walletTx.WalletTransactionId, competition.CompetitionId.ToString(), "CREATE_COMPETITION", CancellationToken.None);
-                        _ = _creditNotifier.NotifyCreditTransactionCreatedAsync(
+                        _ = _creditNotifier.NotifyEntitlementUpdatedAsync(
                             createdByUserId,
-                            new
-                            {
-                                transactionId = walletTx.WalletTransactionId,
-                                walletId = wallet.WalletId,
-                                amount = requiredCredits,
-                                type = "Debit",
-                                sourceType = "AiUsage",
-                                balanceAfter = balanceAfter,
-                                description = walletTx.Description,
-                                createdAt = walletTx.CreatedAt
-                            },
+                            PackageConstants.EntitlementTypeOrganizerRight,
+                            -1,
+                            null,
+                            consumption.ConsumedScale ?? scale,
+                            "CREATE_COMPETITION",
                             CancellationToken.None);
                     }
 
-                    var response = MapToResponse(competition, scale, requiredCredits, balanceAfter);
+                    var response = MapToResponse(competition, scale, 0, null);
                     return ApiResponse<CompetitionResponse>.SuccessResponse(response, "Competition created successfully.");
                 }
                 catch
@@ -376,7 +353,6 @@ namespace SystemService.BLL.Services.Competition.Implementations
 
             string? upgradedScale = null;
             string? upgradedRuleCode = null;
-            long upgradeDelta = 0;
 
             if (request.HasMaxParticipants)
             {
@@ -483,117 +459,47 @@ namespace SystemService.BLL.Services.Competition.Implementations
                 return ApiResponse<CompetitionResponse>.FailureResponse("EndDate must be on or after StartDate.");
             }
 
-            if (request.HasMaxParticipants && upgradedRuleCode != null && _dbContext != null && _walletRepository != null)
+            if (request.HasMaxParticipants && upgradedRuleCode != null && _dbContext != null)
             {
-                long newFee = _creditService != null
-                    ? await _creditService.GetRulePriceAsync(upgradedRuleCode, cancellationToken)
-                    : CreditRuleCodes.GetDefaultPrice(upgradedRuleCode);
-
-                long oldScaleFee = 0;
+                string? oldScale = null;
                 if (competition.MaxParticipants.HasValue
                     && CreditRuleCodes.TryResolveCompetitionScale(
                         competition.CompetitionType,
                         competition.MaxParticipants,
                         maxTeams: null,
+                        out var resolvedOldScale,
                         out _,
-                        out var oldRuleCode,
                         out _,
                         out _,
                         out _))
                 {
-                    oldScaleFee = _creditService != null
-                        ? await _creditService.GetRulePriceAsync(oldRuleCode, cancellationToken)
-                        : CreditRuleCodes.GetDefaultPrice(oldRuleCode);
+                    oldScale = resolvedOldScale;
                 }
 
-                await _walletRepository.GetOrCreateWalletByUserIdAsync(currentUserId, cancellationToken);
-
-                await using var tx = await _dbContext.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
-                try
+                bool isScaleUpgrade = PackageConstants.GetScaleRank(upgradedScale) > PackageConstants.GetScaleRank(oldScale);
+                if (isScaleUpgrade && _entitlementService != null)
                 {
-                    var wallet = await _walletRepository.GetByUserIdForUpdateAsync(currentUserId, cancellationToken);
-                    if (wallet == null)
+                    var entitlementsResp = await _entitlementService.GetMyOrganizerEntitlementsAsync(currentUserId, cancellationToken);
+                    var eligibleScales = PackageConstants.GetEligibleOrganizerScalesInPriorityOrder(upgradedScale!);
+                    bool hasEligible = entitlementsResp.Success
+                        && entitlementsResp.Data != null
+                        && entitlementsResp.Data.Entitlements.Any(e =>
+                            e.RemainingUses > 0
+                            && e.CompetitionScale != null
+                            && eligibleScales.Contains(e.CompetitionScale));
+
+                    if (!hasEligible)
                     {
-                        await tx.RollbackAsync(cancellationToken);
-                        return ApiResponse<CompetitionResponse>.FailureResponse("Wallet not found.");
+                        return ApiResponse<CompetitionResponse>.InsufficientOrganizerEntitlementResponse(upgradedScale!);
                     }
-
-                    var pastTxs = await _walletRepository.GetTransactionsByReferenceAsync(
-                        wallet.WalletId, "Competition", competition.CompetitionId, cancellationToken);
-                    long paidFromLedger = pastTxs
-                        .Where(t => t.TransactionType == "Debit" && t.SourceType == "AiUsage")
-                        .Sum(t => t.Amount);
-
-                    long coveredFee = Math.Max(paidFromLedger, oldScaleFee);
-                    upgradeDelta = newFee > coveredFee ? newFee - coveredFee : 0;
-
-                    WalletTransaction? upgradeTx = null;
-                    long balanceBefore = 0;
-                    long balanceAfter = 0;
-
-                    if (upgradeDelta > 0)
-                    {
-                        if (wallet.Balance < upgradeDelta)
-                        {
-                            await tx.RollbackAsync(cancellationToken);
-                            return ApiResponse<CompetitionResponse>.InsufficientCreditsResponse(upgradeDelta, wallet.Balance);
-                        }
-
-                        balanceBefore = wallet.Balance;
-                        balanceAfter = balanceBefore - upgradeDelta;
-                        wallet.Balance = balanceAfter;
-                        wallet.UpdatedAt = DateTime.UtcNow;
-                        await _walletRepository.UpdateWalletAsync(wallet, cancellationToken);
-
-                        upgradeTx = new WalletTransaction
-                        {
-                            WalletId = wallet.WalletId,
-                            TransactionType = "Debit",
-                            SourceType = "AiUsage",
-                            Amount = upgradeDelta,
-                            BalanceBefore = balanceBefore,
-                            BalanceAfter = balanceAfter,
-                            ReferenceType = "Competition",
-                            ReferenceId = competition.CompetitionId,
-                            Description = $"Upgrade competition #{competition.CompetitionId} scale to {upgradedScale} ({upgradedRuleCode}) user #{currentUserId}",
-                            CreatedAt = DateTime.UtcNow
-                        };
-                        await _walletRepository.AddTransactionAsync(upgradeTx, cancellationToken);
-                    }
-
-                    ApplyPatchFields(competition, request);
-                    await _competitionRepository.UpdateAsync(competition, cancellationToken);
-                    await tx.CommitAsync(cancellationToken);
-
-                    if (upgradeDelta > 0 && upgradeTx != null && _creditNotifier != null)
-                    {
-                        _ = _creditNotifier.NotifyCreditBalanceUpdatedAsync(
-                            currentUserId, balanceAfter, balanceBefore, -upgradeDelta, upgradeTx.WalletTransactionId, competition.CompetitionId.ToString(), "UPGRADE_COMPETITION", CancellationToken.None);
-                        _ = _creditNotifier.NotifyCreditTransactionCreatedAsync(
-                            currentUserId,
-                            new
-                            {
-                                transactionId = upgradeTx.WalletTransactionId,
-                                walletId = wallet.WalletId,
-                                amount = upgradeDelta,
-                                type = "Debit",
-                                sourceType = "AiUsage",
-                                balanceAfter = balanceAfter,
-                                description = upgradeTx.Description,
-                                createdAt = upgradeTx.CreatedAt
-                            },
-                            CancellationToken.None);
-                    }
-
-                    return ApiResponse<CompetitionResponse>.SuccessResponse(
-                        MapToResponse(competition, upgradedScale, upgradeDelta, wallet.Balance),
-                        "Competition updated successfully.");
                 }
-                catch
-                {
-                    await tx.RollbackAsync(cancellationToken);
-                    throw;
-                }
+
+                ApplyPatchFields(competition, request);
+                await _competitionRepository.UpdateAsync(competition, cancellationToken);
+
+                return ApiResponse<CompetitionResponse>.SuccessResponse(
+                    MapToResponse(competition, upgradedScale, 0, null),
+                    "Competition updated successfully.");
             }
 
             ApplyPatchFields(competition, request);

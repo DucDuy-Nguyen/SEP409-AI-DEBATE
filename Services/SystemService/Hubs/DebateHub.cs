@@ -28,6 +28,7 @@ namespace SystemService.Hubs
 
         private static readonly ConcurrentDictionary<string, (int SessionId, int? UserId, string FullName)> _connectionRooms = new();
         private static readonly ConcurrentDictionary<(int SessionId, int UserId), CancellationTokenSource> _pendingDisconnects = new();
+        private static readonly ConcurrentDictionary<(int SessionId, int RoundNumber), ConcurrentDictionary<int, byte>> _preparationReadyUsers = new();
 
         private readonly ILogger<DebateHub> _logger;
         private readonly IServiceScopeFactory _scopeFactory;
@@ -176,11 +177,6 @@ namespace SystemService.Hubs
         }
 
         /// <summary>
-        /// WebRTC signalling of the team call (type: offer / answer / ice / hangup, payload: the SDP or candidate as
-        /// JSON text), relayed as "TeamCallSignal" to the caller's human teammate only, during the preparation minute
-        /// (a hangup at any time). Returns { ok, code } so the caller knows when it was refused.
-        /// </summary>
-        /// <summary>
         /// Room video signalling (see RoomVideo): relays one WebRTC message to one user of the same room.
         /// Returns { ok, code }; the receiver gets "RoomVideoSignal" { sessionId, fromUserId, fromName, fromIsDebater, type, payload }.
         /// </summary>
@@ -197,6 +193,15 @@ namespace SystemService.Hubs
                 callerInRoom, online.Contains(toUserId), debaters.Contains(userId.Value), debaters.Contains(toUserId));
             if (code != null)
                 return new { ok = false, code };
+            // No new call once the debate is over (a hangup is always relayed)
+            if (type != DebateTeamCall.Hangup)
+            {
+                var status = await _debateRepository.GetSessionStatusAsync(sessionId);
+                if (status == null)
+                    return new { ok = false, code = DebateErrorCodes.SessionNotFound };
+                if (status is SystemService.DAL.Entities.Debate.Enums.SessionStatus.Completed or SystemService.DAL.Entities.Debate.Enums.SessionStatus.Cancelled)
+                    return new { ok = false, code = DebateErrorCodes.SessionNotInProgress };
+            }
 
             await Clients.User(toUserId.ToString()).SendAsync("RoomVideoSignal", new
             {
@@ -211,6 +216,11 @@ namespace SystemService.Hubs
             return new { ok = true, code = (string?)null };
         }
 
+        /// <summary>
+        /// WebRTC signalling of the team call (type: offer / answer / ice / hangup, payload: the SDP or candidate as
+        /// JSON text), relayed as "TeamCallSignal" to the caller's human teammate only, during the preparation minute
+        /// (a hangup at any time). Returns { ok, code } so the caller knows when it was refused.
+        /// </summary>
         public async Task<object> TeamCallSignal(int sessionId, string type, string? payload)
         {
             // NameIdentifier only: it is also what Clients.Users routes by (the default IUserIdProvider), so a caller is
@@ -243,6 +253,79 @@ namespace SystemService.Hubs
                 Timestamp = DateTime.UtcNow
             });
             return new { ok = true, code = (string?)null };
+        }
+
+
+        /// <summary>
+        /// Marks the calling debater as ready during a P2P preparation countdown.
+        /// Once every human debater in the room is ready, immediately ends preparation and starts the round.
+        /// </summary>
+        public async Task<object> MarkPreparationReady(int sessionId)
+        {
+            int? userId = GetUserId();
+            if (!userId.HasValue)
+            {
+                return new { ok = false, code = DebateErrorCodes.NotParticipant };
+            }
+
+            var session = await _debateRepository.GetSessionWithDetailsAsync(sessionId);
+            if (session == null)
+            {
+                return new { ok = false, code = DebateErrorCodes.SessionNotFound };
+            }
+            if (DebateTeamCall.HumanParticipant(session, userId.Value) == null)
+            {
+                return new { ok = false, code = DebateErrorCodes.NotParticipant };
+            }
+            if (session.Status != SystemService.DAL.Entities.Debate.Enums.SessionStatus.InProgress)
+            {
+                return new { ok = false, code = DebateErrorCodes.SessionNotInProgress };
+            }
+
+            var now = DateTime.UtcNow;
+            if (!DebatePreparation.IsPreparing(session, now))
+            {
+                return new { ok = true, readyCount = 0, totalCount = 0, allReady = true };
+            }
+
+            var currentRound = DebatePreparation.CurrentRound(session);
+            if (currentRound == null)
+            {
+                return new { ok = false, code = DebateErrorCodes.InvalidRequest };
+            }
+
+            var humanUserIds = session.Participants
+                .Where(p => p.ParticipantType == SystemService.DAL.Entities.Debate.Enums.ParticipantType.USER && p.UserId.HasValue)
+                .Select(p => p.UserId!.Value)
+                .Distinct()
+                .ToList();
+
+            var key = (sessionId, currentRound.RoundNumber);
+            var readySet = _preparationReadyUsers.GetOrAdd(key, _ => new ConcurrentDictionary<int, byte>());
+            readySet[userId.Value] = 1;
+
+            var readyUserIds = readySet.Keys.Where(id => humanUserIds.Contains(id)).OrderBy(id => id).ToList();
+            int totalCount = humanUserIds.Count;
+            bool allReady = totalCount > 0 && readyUserIds.Count >= totalCount;
+
+            await Clients.Group(GetGroupName(sessionId)).SendAsync("PreparationReadyUpdated", new
+            {
+                SessionId = sessionId,
+                RoundNumber = currentRound.RoundNumber,
+                ReadyUserIds = readyUserIds,
+                ReadyCount = readyUserIds.Count,
+                TotalCount = totalCount
+            });
+
+            if (allReady)
+            {
+                _preparationReadyUsers.TryRemove(key, out _);
+                using var scope = _scopeFactory.CreateScope();
+                var debateService = scope.ServiceProvider.GetRequiredService<IDebateService>();
+                await debateService.CompletePreparationEarlyAsync(sessionId);
+            }
+
+            return new { ok = true, readyCount = readyUserIds.Count, totalCount, allReady };
         }
 
         public override async Task OnConnectedAsync()

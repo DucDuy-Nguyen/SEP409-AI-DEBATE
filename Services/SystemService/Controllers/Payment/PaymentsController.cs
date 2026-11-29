@@ -1,6 +1,8 @@
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using PayOS.Models.Webhooks;
+using System;
 using System.Security.Claims;
 using System.Threading;
 using System.Threading.Tasks;
@@ -31,6 +33,60 @@ namespace SystemService.Controllers.Payment
             return null;
         }
 
+        [Authorize]
+        [HttpPost("package-purchase")]
+        public async Task<IActionResult> CreatePackagePurchasePayment(
+            [FromBody] PackagePurchaseRequest request,
+            CancellationToken cancellationToken)
+        {
+            var userId = GetCurrentUserId();
+            if (!userId.HasValue)
+            {
+                return Unauthorized(ApiResponse<PaymentLinkResponse>.FailureResponse("Unauthorized access."));
+            }
+
+            var result = await _paymentService.CreatePackagePurchasePaymentAsync(userId.Value, request, cancellationToken);
+            if (!result.Success)
+            {
+                return BadRequest(result);
+            }
+            return Ok(result);
+        }
+
+        [AllowAnonymous]
+        [HttpGet("custom-debate-passes/quote")]
+        public async Task<IActionResult> GetCustomDebatePassesQuote(
+            [FromQuery] decimal amountVnd,
+            CancellationToken cancellationToken)
+        {
+            var result = await _paymentService.GetCustomDebatePassesQuoteAsync(amountVnd, cancellationToken);
+            if (!result.Success)
+            {
+                return BadRequest(result);
+            }
+            return Ok(result);
+        }
+
+        [Authorize]
+        [HttpPost("custom-debate-passes")]
+        public async Task<IActionResult> CreateCustomDebatePassesPayment(
+            [FromBody] CustomDebatePassesRequest request,
+            CancellationToken cancellationToken)
+        {
+            var userId = GetCurrentUserId();
+            if (!userId.HasValue)
+            {
+                return Unauthorized(ApiResponse<PaymentLinkResponse>.FailureResponse("Unauthorized access."));
+            }
+
+            var result = await _paymentService.CreateCustomDebatePassesPaymentAsync(userId.Value, request, cancellationToken);
+            if (!result.Success)
+            {
+                return BadRequest(result);
+            }
+            return Ok(result);
+        }
+
         [AllowAnonymous]
         [HttpGet("custom-topup/quote")]
         public async Task<IActionResult> GetCustomTopUpQuote(
@@ -38,11 +94,7 @@ namespace SystemService.Controllers.Payment
             CancellationToken cancellationToken)
         {
             var result = await _paymentService.GetCustomTopUpQuoteAsync(creditAmount, cancellationToken);
-            if (!result.Success)
-            {
-                return BadRequest(result);
-            }
-            return Ok(result);
+            return StatusCode(StatusCodes.Status410Gone, result);
         }
 
         [Authorize]
@@ -58,11 +110,7 @@ namespace SystemService.Controllers.Payment
             }
 
             var result = await _paymentService.CreateCustomTopUpPaymentAsync(userId.Value, request, cancellationToken);
-            if (!result.Success)
-            {
-                return BadRequest(result);
-            }
-            return Ok(result);
+            return StatusCode(StatusCodes.Status410Gone, result);
         }
 
         [Authorize]
@@ -76,11 +124,30 @@ namespace SystemService.Controllers.Payment
             }
 
             var result = await _paymentService.CreateTopUpPaymentAsync(userId.Value, request, cancellationToken);
-            if (!result.Success)
+            return StatusCode(StatusCodes.Status410Gone, result);
+        }
+
+        [Authorize]
+        [HttpGet("me")]
+        public async Task<IActionResult> GetMyPayments(
+            [FromQuery] string? status = null,
+            [FromQuery] string? purpose = null,
+            [FromQuery] string? search = null,
+            [FromQuery] DateTime? fromDate = null,
+            [FromQuery] DateTime? toDate = null,
+            [FromQuery] int page = 1,
+            [FromQuery] int pageSize = 20,
+            CancellationToken cancellationToken = default)
+        {
+            var userId = GetCurrentUserId();
+            if (!userId.HasValue)
             {
-                return BadRequest(result);
+                return Unauthorized(ApiResponse<PagedPaymentHistoryResponse>.FailureResponse("Unauthorized access."));
             }
-            return Ok(result);
+
+            var result = await _paymentService.GetMyPaymentsAsync(
+                userId.Value, status, purpose, search, fromDate, toDate, page, pageSize, cancellationToken);
+            return result.Success ? Ok(result) : BadRequest(result);
         }
 
         [Authorize]

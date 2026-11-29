@@ -55,6 +55,7 @@ namespace SystemService.DAL.Repositories.Debate.Implementations
         public async Task<DebateSession?> GetSessionWithDetailsAsync(int debateSessionId, CancellationToken cancellationToken = default)
         {
             return await _context.DebateSessions
+                .AsSplitQuery()
                 .Include(s => s.Topic)
                 .Include(s => s.Format)
                 .Include(s => s.CreatedByUser)
@@ -395,6 +396,14 @@ namespace SystemService.DAL.Repositories.Debate.Implementations
         public Task<List<int>> GetDebaterUserIdsAsync(int debateSessionId, CancellationToken cancellationToken = default)
             => _context.DebateParticipants.Where(p => p.DebateSessionId == debateSessionId && p.UserId != null)
                 .Select(p => p.UserId!.Value).Distinct().ToListAsync(cancellationToken);
+
+        public async Task<SessionStatus?> GetSessionStatusAsync(int debateSessionId, CancellationToken cancellationToken = default)
+        {
+            return await _context.DebateSessions.AsNoTracking()
+                .Where(s => s.DebateSessionId == debateSessionId)
+                .Select(s => (SessionStatus?)s.Status)
+                .FirstOrDefaultAsync(cancellationToken);
+        }
 
         public async Task<CompetitionMatch?> GetEndedMatchForPlayerAsync(int debateSessionId, int userId, CancellationToken cancellationToken = default)
         {

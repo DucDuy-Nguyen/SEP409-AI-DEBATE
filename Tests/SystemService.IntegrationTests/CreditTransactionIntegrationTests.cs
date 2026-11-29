@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Data;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -63,6 +62,9 @@ namespace SystemService.IntegrationTests
                 modelBuilder.Entity<CompetitionMatch>()
                     .Property(m => m.RowVersion)
                     .HasDefaultValue(new byte[] { 0, 0, 0, 1 });
+                modelBuilder.Entity<UserPackageEntitlement>()
+                    .Property(e => e.RowVersion)
+                    .HasDefaultValue(new byte[] { 0, 0, 0, 1 });
             }
         }
 
@@ -77,26 +79,26 @@ namespace SystemService.IntegrationTests
         {
             using var ctx = CreateContext();
             var lecRole = new Role { RoleName = "Lecturer" };
-            ctx.Roles.Add(lecRole);
+            var memRole = new Role { RoleName = "Member" };
+            ctx.Roles.AddRange(lecRole, memRole);
             var lec = new User { FullName = "Lec", Email = $"lec_{Guid.NewGuid():N}@test.com", IsActive = true };
             var mem = new User { FullName = "Mem", Email = $"mem_{Guid.NewGuid():N}@test.com", IsActive = true };
             ctx.Users.AddRange(lec, mem);
             await ctx.SaveChangesAsync();
 
-            ctx.UserRoles.Add(new UserRole { UserId = lec.UserId, RoleId = lecRole.RoleId });
+            ctx.UserRoles.AddRange(
+                new UserRole { UserId = lec.UserId, RoleId = lecRole.RoleId },
+                new UserRole { UserId = mem.UserId, RoleId = memRole.RoleId });
+
             ctx.Wallets.AddRange(
                 new Wallet { UserId = lec.UserId, Balance = 2000 },
                 new Wallet { UserId = mem.UserId, Balance = 300 });
-            ctx.CreditRules.AddRange(
-                new CreditRule { RuleCode = CreditRuleCodes.AiPracticeMatch, CreditAmount = 150, IsActive = true },
-                new CreditRule { RuleCode = CreditRuleCodes.CompetitionSmall, CreditAmount = 500, IsActive = true },
-                new CreditRule { RuleCode = CreditRuleCodes.CompetitionMedium, CreditAmount = 1200, IsActive = true },
-                new CreditRule { RuleCode = CreditRuleCodes.CompetitionLarge, CreditAmount = 2500, IsActive = true },
-                new CreditRule { RuleCode = CreditRuleCodes.CustomTopUpUnitPriceVnd, CreditAmount = 12, IsActive = true });
-            ctx.CreditPackages.Add(new CreditPackage
-            {
-                PackageCode = "STANDARD", PackageName = "Standard", Price = 50000m, Currency = "VND", CreditAmount = 5200, BonusCredit = 0, IsActive = true
-            });
+
+            ctx.ServicePackages.AddRange(
+                new ServicePackage { PackageCode = "DEBATER_BASIC", PackageName = "Debater Basic", PackageType = "DEBATER", PriceVnd = 20000m, GrantedUses = 10, IsActive = true },
+                new ServicePackage { PackageCode = "DEBATER_STANDARD", PackageName = "Debater Standard", PackageType = "DEBATER", PriceVnd = 50000m, GrantedUses = 30, IsActive = true },
+                new ServicePackage { PackageCode = "ORGANIZER_SMALL", PackageName = "Organizer Small", PackageType = "ORGANIZER", PriceVnd = 19000m, GrantedUses = 1, CompetitionScale = "SMALL", IsActive = true });
+
             ctx.DebateFormats.Add(new DebateFormat { FormatName = "User vs AI", MaxParticipants = 2, TotalRounds = 3, RoundDurationSeconds = 180, IsActive = true });
             ctx.Topics.Add(new Topic { Title = "Topic", Description = "Desc", Category = "education", Difficulty = "Medium", IsActive = true });
             await ctx.SaveChangesAsync();
@@ -104,14 +106,34 @@ namespace SystemService.IntegrationTests
         }
 
         [Fact]
-        public async Task CompetitionCreate_DatabaseFailure_RollsBackWalletAndCompetition()
+        public async Task CompetitionCreate_DatabaseFailure_RollsBackEntitlementAndCompetition()
         {
             var (lecturerId, _) = await SeedAsync();
+            var gateway = new StubGateway();
 
-            var failInterceptor = new FailOnWalletTransactionSaveInterceptor();
+            using (var ctx = CreateContext())
+            {
+                var paymentSvc = NewPaymentService(ctx, gateway);
+                var link = await paymentSvc.CreatePackagePurchasePaymentAsync(lecturerId, new PackagePurchaseRequest
+                {
+                    PackageCode = "ORGANIZER_SMALL",
+                    FrontendOrigin = "http://localhost:5173"
+                });
+                gateway.Result = new WebhookVerificationResult
+                {
+                    IsValid = true,
+                    OrderCode = link.Data!.ProviderOrderCode,
+                    Amount = 19000m,
+                    Code = "00",
+                    Reference = "SQLITE-ORG-1"
+                };
+                await paymentSvc.ProcessPayOSWebhookAsync(new Webhook());
+            }
+
+            var failInterceptor = new FailOnUsageTransactionSaveInterceptor();
             using (var ctx = CreateContext(failInterceptor))
             {
-                var creditService = new CreditService(ctx, new RewardRepository(ctx), new WalletRepository(ctx), new DebateRepository(ctx));
+                var entitlementSvc = new EntitlementService(new EntitlementRepository(ctx), NullLogger<EntitlementService>.Instance);
                 var compService = new CompetitionService(
                     new CompetitionRepository(ctx),
                     new DebateFormatRepository(ctx),
@@ -119,8 +141,10 @@ namespace SystemService.IntegrationTests
                     new CompetitionRegistrationRepository(ctx),
                     new CompetitionTeamRepository(ctx),
                     new WalletRepository(ctx),
-                    creditService,
-                    ctx);
+                    null,
+                    ctx,
+                    null,
+                    entitlementSvc);
 
                 var now = DateTime.UtcNow;
                 await Assert.ThrowsAsync<InvalidOperationException>(() => compService.CreateAsync(lecturerId, new CreateCompetitionRequest
@@ -136,14 +160,34 @@ namespace SystemService.IntegrationTests
 
             using var verify = CreateContext();
             Assert.Empty(await verify.Competitions.ToListAsync());
-            Assert.Equal(2000, (await verify.Wallets.SingleAsync(w => w.UserId == lecturerId)).Balance);
-            Assert.Empty(await verify.WalletTransactions.ToListAsync());
+            Assert.Equal(1, (await verify.UserPackageEntitlements.SingleAsync(e => e.UserId == lecturerId)).RemainingUses);
+            Assert.Empty(await verify.PackageUsageTransactions.ToListAsync());
         }
 
         [Fact]
-        public async Task AiPracticeStart_DatabaseFailure_RollsBackWalletAndSessionRemainsWaiting()
+        public async Task AiPracticeStart_DatabaseFailure_RollsBackDebatePassAndSessionRemainsWaiting()
         {
             var (_, memberId) = await SeedAsync();
+            var gateway = new StubGateway();
+
+            using (var ctx = CreateContext())
+            {
+                var paymentSvc = NewPaymentService(ctx, gateway);
+                var link = await paymentSvc.CreatePackagePurchasePaymentAsync(memberId, new PackagePurchaseRequest
+                {
+                    PackageCode = "DEBATER_BASIC",
+                    FrontendOrigin = "http://localhost:5173"
+                });
+                gateway.Result = new WebhookVerificationResult
+                {
+                    IsValid = true,
+                    OrderCode = link.Data!.ProviderOrderCode,
+                    Amount = 20000m,
+                    Code = "00",
+                    Reference = "SQLITE-DEB-1"
+                };
+                await paymentSvc.ProcessPayOSWebhookAsync(new Webhook());
+            }
 
             int sessionId;
             using (var ctx = CreateContext())
@@ -157,15 +201,14 @@ namespace SystemService.IntegrationTests
                 sessionId = created.Data!.SessionId;
             }
 
-            var failInterceptor = new FailOnWalletTransactionSaveInterceptor();
+            var failInterceptor = new FailOnUsageTransactionSaveInterceptor();
             using (var ctx = CreateContext(failInterceptor))
             {
-                var creditService = new CreditService(ctx, new RewardRepository(ctx), new WalletRepository(ctx), new DebateRepository(ctx));
+                var entitlementSvc = new EntitlementService(new EntitlementRepository(ctx), NullLogger<EntitlementService>.Instance);
                 var debateService = new DebateService(
                     new DebateRepository(ctx),
                     new UserRepository(ctx),
-                    walletRepository: new WalletRepository(ctx),
-                    creditService: creditService);
+                    entitlementService: entitlementSvc);
 
                 var res = await debateService.StartDebateSessionAsync(memberId, sessionId);
                 Assert.False(res.Success);
@@ -174,12 +217,12 @@ namespace SystemService.IntegrationTests
             using var verify = CreateContext();
             var session = await verify.DebateSessions.SingleAsync(s => s.DebateSessionId == sessionId);
             Assert.Equal(SessionStatus.Waiting, session.Status);
-            Assert.Equal(300, (await verify.Wallets.SingleAsync(w => w.UserId == memberId)).Balance);
-            Assert.Empty(await verify.WalletTransactions.ToListAsync());
+            Assert.Equal(10, (await verify.UserPackageEntitlements.SingleAsync(e => e.UserId == memberId)).RemainingUses);
+            Assert.Empty(await verify.PackageUsageTransactions.ToListAsync());
         }
 
         [Fact]
-        public async Task PayOSWebhook_SqliteTransaction_CreditsOnceOnReplay()
+        public async Task PayOSWebhook_SqliteTransaction_GrantsPackageEntitlementOnceOnReplay()
         {
             var (_, memberId) = await SeedAsync();
             var gateway = new StubGateway();
@@ -188,10 +231,9 @@ namespace SystemService.IntegrationTests
             using (var ctx = CreateContext())
             {
                 var paymentService = NewPaymentService(ctx, gateway);
-                var pkg = await ctx.CreditPackages.SingleAsync();
-                var link = await paymentService.CreateTopUpPaymentAsync(memberId, new TopUpRequest
+                var link = await paymentService.CreatePackagePurchasePaymentAsync(memberId, new PackagePurchaseRequest
                 {
-                    PackageId = pkg.PackageId,
+                    PackageCode = "DEBATER_STANDARD",
                     FrontendOrigin = "http://localhost:5173"
                 });
                 Assert.True(link.Success, link.Message);
@@ -220,12 +262,13 @@ namespace SystemService.IntegrationTests
             }
 
             using var verify = CreateContext();
-            Assert.Equal(300 + 5200, (await verify.Wallets.SingleAsync(w => w.UserId == memberId)).Balance);
-            Assert.Equal(1, await verify.WalletTransactions.CountAsync());
+            var entitlement = await verify.UserPackageEntitlements.SingleAsync(e => e.UserId == memberId);
+            Assert.Equal(30, entitlement.RemainingUses);
+            Assert.Equal(300, (await verify.Wallets.SingleAsync(w => w.UserId == memberId)).Balance);
         }
 
         [Fact]
-        public async Task CustomTopUp_PayOSWebhook_SqliteTransaction_CreditsOnceOnReplay_AndSharesWalletWithPackageTopUp()
+        public async Task CustomDebatePasses_PayOSWebhook_SqliteTransaction_GrantsOnceOnReplay_WithoutTouchingWallet()
         {
             var (_, memberId) = await SeedAsync();
             var gateway = new StubGateway();
@@ -236,20 +279,19 @@ namespace SystemService.IntegrationTests
             {
                 var paymentService = NewPaymentService(ctx, gateway);
 
-                var customRes = await paymentService.CreateCustomTopUpPaymentAsync(memberId, new CustomTopUpRequest
+                var customRes = await paymentService.CreateCustomDebatePassesPaymentAsync(memberId, new CustomDebatePassesRequest
                 {
-                    CreditAmount = 750,
+                    AmountVnd = 25000m,
                     FrontendOrigin = "http://localhost:5173"
                 });
                 Assert.True(customRes.Success, customRes.Message);
-                Assert.Equal(9000m, customRes.Data!.Amount);
-                Assert.Equal(750, customRes.Data.CreditAmount);
+                Assert.Equal(25000m, customRes.Data!.Amount);
+                Assert.Equal(10, customRes.Data.PurchasedUses);
                 customOrderCode = customRes.Data.ProviderOrderCode;
 
-                var pkg = await ctx.CreditPackages.SingleAsync();
-                var pkgRes = await paymentService.CreateTopUpPaymentAsync(memberId, new TopUpRequest
+                var pkgRes = await paymentService.CreatePackagePurchasePaymentAsync(memberId, new PackagePurchaseRequest
                 {
-                    PackageId = pkg.PackageId,
+                    PackageCode = "DEBATER_STANDARD",
                     FrontendOrigin = "http://localhost:5173"
                 });
                 Assert.True(pkgRes.Success, pkgRes.Message);
@@ -260,7 +302,7 @@ namespace SystemService.IntegrationTests
             {
                 IsValid = true,
                 OrderCode = customOrderCode,
-                Amount = 9000m,
+                Amount = 25000m,
                 Code = "00",
                 Reference = "SQLITE-CUSTOM-1"
             };
@@ -287,16 +329,16 @@ namespace SystemService.IntegrationTests
             }
 
             using var verify = CreateContext();
-            Assert.Equal(1, await verify.Wallets.CountAsync(w => w.UserId == memberId));
-            Assert.Equal(300 + 750 + 5200, (await verify.Wallets.SingleAsync(w => w.UserId == memberId)).Balance);
-            Assert.Equal(2, await verify.WalletTransactions.CountAsync());
+            Assert.Equal(40, await verify.UserPackageEntitlements.Where(e => e.UserId == memberId).SumAsync(e => e.RemainingUses));
+            Assert.Equal(300, (await verify.Wallets.SingleAsync(w => w.UserId == memberId)).Balance);
+            Assert.Empty(await verify.WalletTransactions.ToListAsync());
         }
 
         [Fact]
-        public async Task CustomTopUp_ConcurrentCreate_GeneratesUniqueOrderCodes()
+        public async Task CustomDebatePasses_ConcurrentCreate_GeneratesUniqueOrderCodes()
         {
             var (_, memberId) = await SeedAsync();
-            var dbPath = Path.Combine(Path.GetTempPath(), $"custom_topup_conc_{Guid.NewGuid():N}.db");
+            var dbPath = Path.Combine(Path.GetTempPath(), $"custom_passes_conc_{Guid.NewGuid():N}.db");
             var opts = new DbContextOptionsBuilder<SystemDbContext>().UseSqlite($"Data Source={dbPath}").Options;
 
             try
@@ -305,8 +347,6 @@ namespace SystemService.IntegrationTests
                 {
                     setup.Database.EnsureCreated();
                     setup.Users.Add(new User { UserId = memberId, FullName = "Mem", Email = "c@test.com", IsActive = true });
-                    setup.Wallets.Add(new Wallet { UserId = memberId, Balance = 0 });
-                    setup.CreditRules.Add(new CreditRule { RuleCode = CreditRuleCodes.CustomTopUpUnitPriceVnd, CreditAmount = 12, IsActive = true });
                     await setup.SaveChangesAsync();
                 }
 
@@ -316,9 +356,9 @@ namespace SystemService.IntegrationTests
                     using var ctx = new TestSystemDbContext(opts);
                     var svc = NewPaymentService(ctx, new StubGateway());
                     gate.Wait();
-                    return await svc.CreateCustomTopUpPaymentAsync(memberId, new CustomTopUpRequest
+                    return await svc.CreateCustomDebatePassesPaymentAsync(memberId, new CustomDebatePassesRequest
                     {
-                        CreditAmount = 100,
+                        AmountVnd = 10000m,
                         FrontendOrigin = "http://localhost:5173"
                     });
                 })).ToArray();
@@ -339,7 +379,7 @@ namespace SystemService.IntegrationTests
         }
 
         [Fact]
-        public async Task AiPracticeStart_ConcurrentRequests_ChargesOnceAndNeverNegativeBalance()
+        public async Task AiPracticeStart_ConcurrentRequests_ConsumesOnceAndNeverNegativePasses()
         {
             var dbPath = Path.Combine(Path.GetTempPath(), $"ai_practice_conc_{Guid.NewGuid():N}.db");
             var opts = new DbContextOptionsBuilder<SystemDbContext>().UseSqlite($"Data Source={dbPath}").Options;
@@ -357,11 +397,34 @@ namespace SystemService.IntegrationTests
                     setup.DebateFormats.Add(fmt);
                     var topic = new Topic { Title = "Topic", Description = "Desc", Category = "education", Difficulty = "Medium", IsActive = true };
                     setup.Topics.Add(topic);
-                    setup.CreditRules.Add(new CreditRule { RuleCode = CreditRuleCodes.AiPracticeMatch, CreditAmount = 150, IsActive = true });
                     await setup.SaveChangesAsync();
 
                     userId = user.UserId;
-                    setup.Wallets.Add(new Wallet { UserId = userId, Balance = 200 });
+                    var payment = new PaymentTransaction
+                    {
+                        UserId = userId,
+                        PaymentPurpose = PackageConstants.PurposeCustomDebatePasses,
+                        PurchasedUses = 1,
+                        EntitlementType = PackageConstants.EntitlementTypeDebatePass,
+                        PriceVndSnapshot = 10000m,
+                        Amount = 10000m,
+                        ProviderOrderCode = 123456789L,
+                        Status = "Paid",
+                        PaidAt = DateTime.UtcNow,
+                        GrantedAt = DateTime.UtcNow
+                    };
+                    setup.PaymentTransactions.Add(payment);
+                    await setup.SaveChangesAsync();
+
+                    setup.UserPackageEntitlements.Add(new UserPackageEntitlement
+                    {
+                        UserId = userId,
+                        PaymentId = payment.PaymentId,
+                        EntitlementType = PackageConstants.EntitlementTypeDebatePass,
+                        GrantedUses = 1,
+                        RemainingUses = 1,
+                        PurchasedAt = DateTime.UtcNow
+                    });
                     await setup.SaveChangesAsync();
 
                     var debateSvc = new DebateService(new DebateRepository(setup), new UserRepository(setup));
@@ -377,12 +440,11 @@ namespace SystemService.IntegrationTests
                 var tasks = Enumerable.Range(0, 2).Select(_ => Task.Run(async () =>
                 {
                     using var ctx = new TestSystemDbContext(opts);
-                    var creditSvc = new CreditService(ctx, new RewardRepository(ctx), new WalletRepository(ctx), new DebateRepository(ctx));
+                    var entitlementSvc = new EntitlementService(new EntitlementRepository(ctx), NullLogger<EntitlementService>.Instance);
                     var debateSvc = new DebateService(
                         new DebateRepository(ctx),
                         new UserRepository(ctx),
-                        walletRepository: new WalletRepository(ctx),
-                        creditService: creditSvc);
+                        entitlementService: entitlementSvc);
                     gate.Wait();
                     return await debateSvc.StartDebateSessionAsync(userId, sessionId);
                 })).ToArray();
@@ -394,9 +456,9 @@ namespace SystemService.IntegrationTests
                 Assert.Single(results, r => !r.Success);
 
                 using var verify = new TestSystemDbContext(opts);
-                var wallet = await verify.Wallets.SingleAsync(w => w.UserId == userId);
-                Assert.Equal(50, wallet.Balance);
-                Assert.Equal(1, await verify.WalletTransactions.CountAsync(wt => wt.WalletId == wallet.WalletId));
+                var ent = await verify.UserPackageEntitlements.SingleAsync(e => e.UserId == userId);
+                Assert.Equal(0, ent.RemainingUses);
+                Assert.Equal(1, await verify.PackageUsageTransactions.CountAsync(u => u.UserId == userId && u.Status == "CONSUMED"));
             }
             finally
             {
@@ -412,10 +474,7 @@ namespace SystemService.IntegrationTests
             var cfg = new ConfigurationBuilder()
                 .AddInMemoryCollection(new Dictionary<string, string?>
                 {
-                    ["PayOS:FrontendOrigin"] = "http://localhost:5173",
-                    ["CustomTopUp:UnitPriceVnd"] = "12",
-                    ["CustomTopUp:MinCredits"] = "100",
-                    ["CustomTopUp:MaxCredits"] = "100000"
+                    ["PayOS:FrontendOrigin"] = "http://localhost:5173"
                 })
                 .Build();
             return new PaymentService(
@@ -426,16 +485,19 @@ namespace SystemService.IntegrationTests
                 gateway,
                 cfg,
                 NullLogger<PaymentService>.Instance,
-                new RewardRepository(ctx));
+                new RewardRepository(ctx),
+                null,
+                new ServicePackageRepository(ctx),
+                new EntitlementRepository(ctx));
         }
 
-        private sealed class FailOnWalletTransactionSaveInterceptor : SaveChangesInterceptor
+        private sealed class FailOnUsageTransactionSaveInterceptor : SaveChangesInterceptor
         {
             public override InterceptionResult<int> SavingChanges(DbContextEventData eventData, InterceptionResult<int> result)
             {
-                if (eventData.Context != null && eventData.Context.ChangeTracker.Entries<WalletTransaction>().Any(e => e.State == EntityState.Added))
+                if (eventData.Context != null && eventData.Context.ChangeTracker.Entries<PackageUsageTransaction>().Any(e => e.State == EntityState.Added))
                 {
-                    throw new InvalidOperationException("Simulated DB failure when writing WalletTransaction");
+                    throw new InvalidOperationException("Simulated DB failure when writing PackageUsageTransaction");
                 }
                 return base.SavingChanges(eventData, result);
             }
@@ -445,9 +507,9 @@ namespace SystemService.IntegrationTests
                 InterceptionResult<int> result,
                 CancellationToken cancellationToken = default)
             {
-                if (eventData.Context != null && eventData.Context.ChangeTracker.Entries<WalletTransaction>().Any(e => e.State == EntityState.Added))
+                if (eventData.Context != null && eventData.Context.ChangeTracker.Entries<PackageUsageTransaction>().Any(e => e.State == EntityState.Added))
                 {
-                    throw new InvalidOperationException("Simulated DB failure when writing WalletTransaction");
+                    throw new InvalidOperationException("Simulated DB failure when writing PackageUsageTransaction");
                 }
                 return base.SavingChangesAsync(eventData, result, cancellationToken);
             }
@@ -463,6 +525,9 @@ namespace SystemService.IntegrationTests
 
             public Task<WebhookVerificationResult> VerifyWebhookAsync(Webhook webhook, CancellationToken cancellationToken = default) =>
                 Task.FromResult(Result);
+
+            public Task<PaymentGatewayOrderInfo> GetPaymentLinkInformationAsync(long orderCode, CancellationToken cancellationToken = default) =>
+                Task.FromResult(new PaymentGatewayOrderInfo { Success = true, OrderCode = orderCode, Status = "PENDING" });
         }
     }
 }

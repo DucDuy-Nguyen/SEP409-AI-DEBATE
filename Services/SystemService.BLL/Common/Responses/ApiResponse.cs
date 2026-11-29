@@ -59,6 +59,85 @@ namespace SystemService.BLL.Common.Responses
 
             return new ApiResponse<T>(false, message, data, detail, InsufficientCreditsErrorDetail.ErrorCode);
         }
+
+        public static ApiResponse<T> InsufficientDebatePassesResponse(
+            int requiredPasses,
+            int currentPasses,
+            string message = "Bạn không đủ lượt AI Debate. Vui lòng mua thêm gói hoặc lượt AI Debate.")
+        {
+            var detail = new InsufficientDebatePassesErrorDetail(requiredPasses, currentPasses);
+            T? data = default;
+            if (typeof(T) == typeof(object) || typeof(T) == typeof(InsufficientDebatePassesData))
+            {
+                data = (T)(object)new InsufficientDebatePassesData
+                {
+                    RequiredPasses = detail.RequiredPasses,
+                    CurrentPasses = detail.CurrentPasses,
+                    MissingPasses = detail.MissingPasses
+                };
+            }
+
+            return new ApiResponse<T>(false, message, data, detail, InsufficientDebatePassesErrorDetail.ErrorCode);
+        }
+
+        public static ApiResponse<T> InsufficientOrganizerEntitlementResponse(
+            string requiredScale,
+            string message = "Bạn không có quyền tạo Competition phù hợp quy mô này. Vui lòng mua gói Organizer.")
+        {
+            var detail = new InsufficientOrganizerEntitlementErrorDetail(requiredScale);
+            T? data = default;
+            if (typeof(T) == typeof(object) || typeof(T) == typeof(InsufficientOrganizerEntitlementData))
+            {
+                data = (T)(object)new InsufficientOrganizerEntitlementData
+                {
+                    RequiredScale = requiredScale
+                };
+            }
+
+            return new ApiResponse<T>(false, message, data, detail, InsufficientOrganizerEntitlementErrorDetail.ErrorCode);
+        }
+    }
+
+    public class InsufficientDebatePassesData
+    {
+        public int RequiredPasses { get; set; }
+        public int CurrentPasses { get; set; }
+        public int MissingPasses { get; set; }
+    }
+
+    public class InsufficientDebatePassesErrorDetail : ApiErrorDetail
+    {
+        public const string ErrorCode = "INSUFFICIENT_DEBATE_PASSES";
+
+        public int RequiredPasses { get; set; }
+        public int CurrentPasses { get; set; }
+        public int MissingPasses { get; set; }
+
+        public InsufficientDebatePassesErrorDetail(int requiredPasses, int currentPasses)
+            : base(ErrorCode)
+        {
+            RequiredPasses = requiredPasses;
+            CurrentPasses = currentPasses;
+            MissingPasses = Math.Max(0, requiredPasses - currentPasses);
+        }
+    }
+
+    public class InsufficientOrganizerEntitlementData
+    {
+        public string RequiredScale { get; set; } = null!;
+    }
+
+    public class InsufficientOrganizerEntitlementErrorDetail : ApiErrorDetail
+    {
+        public const string ErrorCode = "INSUFFICIENT_ORGANIZER_ENTITLEMENT";
+
+        public string RequiredScale { get; set; }
+
+        public InsufficientOrganizerEntitlementErrorDetail(string requiredScale)
+            : base(ErrorCode)
+        {
+            RequiredScale = requiredScale;
+        }
     }
 
     public class InsufficientCreditsData

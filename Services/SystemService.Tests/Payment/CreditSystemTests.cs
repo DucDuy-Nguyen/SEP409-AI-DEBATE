@@ -253,19 +253,17 @@ namespace SystemService.Tests.Payment
             var res = Assert.IsType<ApiResponse<CreditPricesResponse>>(ok.Value);
 
             Assert.True(res.Success);
-            Assert.Equal(150, res.Data!.AiPracticeRag);
-            Assert.Equal(110, res.Data.AiPracticeNoRag);
+            Assert.Equal(0, res.Data!.AiPracticeRag);
+            Assert.Equal(0, res.Data.AiPracticeNoRag);
             Assert.Equal(5, res.Data.AiHint);
-            Assert.Equal(500, res.Data.CompetitionSmall);
-            Assert.Equal(1200, res.Data.CompetitionMedium);
-            Assert.Equal(2500, res.Data.CompetitionLarge);
+            Assert.Equal(0, res.Data.CompetitionSmall);
+            Assert.Equal(0, res.Data.CompetitionMedium);
+            Assert.Equal(0, res.Data.CompetitionLarge);
             Assert.Equal(0, res.Data.P2p1v1);
             Assert.Equal(0, res.Data.P2p2v2);
             Assert.Equal(0, res.Data.CompetitionJoin);
             Assert.Equal(0, res.Data.AiEvaluatorP2p);
-            Assert.Equal(12m, res.Data.CustomTopUpUnitPriceVnd);
-            Assert.Equal(100, res.Data.CustomTopUpMinCredits);
-            Assert.Equal(100000, res.Data.CustomTopUpMaxCredits);
+            Assert.Equal(0m, res.Data.CustomTopUpUnitPriceVnd);
         }
 
         [Fact]
@@ -349,12 +347,15 @@ namespace SystemService.Tests.Payment
 
                 EndPreparation(ctx, sessionId);
                 Assert.True((await debateService.SubmitArgumentAsync(Member1Id, sessionId, new SubmitArgumentRequest { Content = "PRO 1" })).Success);
+                EndPreparation(ctx, sessionId);
                 Assert.True((await debateService.SubmitArgumentAsync(Member2Id, sessionId, new SubmitArgumentRequest { Content = "CON 1" })).Success);
                 EndPreparation(ctx, sessionId);
                 Assert.True((await debateService.SubmitArgumentAsync(Member1Id, sessionId, new SubmitArgumentRequest { Content = "PRO 2" })).Success);
+                EndPreparation(ctx, sessionId);
                 Assert.True((await debateService.SubmitArgumentAsync(Member2Id, sessionId, new SubmitArgumentRequest { Content = "CON 2" })).Success);
                 EndPreparation(ctx, sessionId);
                 Assert.True((await debateService.SubmitArgumentAsync(Member2Id, sessionId, new SubmitArgumentRequest { Content = "CON 3" })).Success);
+                EndPreparation(ctx, sessionId);
                 Assert.True((await debateService.SubmitArgumentAsync(Member1Id, sessionId, new SubmitArgumentRequest { Content = "PRO 3" })).Success);
 
                 var eval = await debateService.EvaluateSessionAsync(Member1Id, sessionId);
@@ -434,13 +435,13 @@ namespace SystemService.Tests.Payment
                 });
                 Assert.True(created.Success, created.Message);
                 compId = created.Data!.CompetitionId;
-                Assert.Equal(500, created.Data.CreditsCharged);
-                Assert.Equal(1500, GetBalance(LecturerId));
+                Assert.Equal(0, created.Data.CreditsCharged);
+                Assert.Equal(2000, GetBalance(LecturerId));
 
-                // Publish Draft -> no second charge
+                // Publish Draft -> no charge
                 var opened = await compService.OpenRegistrationAsync(compId, LecturerId);
                 Assert.True(opened.Success, opened.Message);
-                Assert.Equal(1500, GetBalance(LecturerId));
+                Assert.Equal(2000, GetBalance(LecturerId));
             }
 
             // Participant registration is free (even with 0 credits)
@@ -489,231 +490,11 @@ namespace SystemService.Tests.Payment
                 Assert.True(started.Success, started.Message);
             }
 
-            Assert.Equal(1500, GetBalance(LecturerId));
+            Assert.Equal(2000, GetBalance(LecturerId));
             Assert.Equal(0, GetBalance(Member1Id));
             Assert.Equal(0, GetBalance(Member2Id));
         }
 
-        // ============================================================
-        // TASK C: AI Practice
-        // ============================================================
-
-        [Fact]
-        public async Task AiPractice_WaitingRoomFree_StartCharges150_RetryDoesNotDoubleCharge_TurnsAndEvalFree()
-        {
-            SetBalance(Member1Id, 300);
-
-            int sessionId;
-            using (var ctx = CreateContext())
-            {
-                var debateService = NewDebateService(ctx);
-                var created = await debateService.CreateAiPracticeSessionAsync(Member1Id, new CreateAiPracticeSessionRequest
-                {
-                    TopicId = 1, Title = "AI", Topic = "AI", UserSide = DebateSide.PRO, IsAI = true
-                });
-                Assert.True(created.Success, created.Message);
-                sessionId = created.Data!.SessionId;
-            }
-
-            // Waiting room did not deduct credit
-            Assert.Equal(300, GetBalance(Member1Id));
-
-            // Start session -> deducts 150
-            using (var ctx = CreateContext())
-            {
-                var started = await NewDebateService(ctx).StartDebateSessionAsync(Member1Id, sessionId);
-                Assert.True(started.Success, started.Message);
-            }
-            Assert.Equal(150, GetBalance(Member1Id));
-            Assert.Single(GetTransactions(Member1Id));
-
-            // Retry Start -> rejected because already InProgress, no second deduction
-            using (var ctx = CreateContext())
-            {
-                var retry = await NewDebateService(ctx).StartDebateSessionAsync(Member1Id, sessionId);
-                Assert.False(retry.Success);
-            }
-            Assert.Equal(150, GetBalance(Member1Id));
-            Assert.Single(GetTransactions(Member1Id));
-
-            // AI opponent turns + AI evaluation -> 0 extra charge
-            using (var ctx = CreateContext())
-            {
-                var debateService = NewDebateService(ctx);
-                EndPreparation(ctx, sessionId);
-                Assert.True((await debateService.SubmitArgumentAsync(Member1Id, sessionId, new SubmitArgumentRequest { Content = "U1" })).Success);
-                Assert.True((await debateService.SubmitAiArgumentAsync(Member1Id, sessionId, new SubmitAiArgumentRequest { TurnIndex = 1, Content = "A1" })).Success);
-                EndPreparation(ctx, sessionId);
-                Assert.True((await debateService.SubmitArgumentAsync(Member1Id, sessionId, new SubmitArgumentRequest { Content = "U2" })).Success);
-                Assert.True((await debateService.SubmitAiArgumentAsync(Member1Id, sessionId, new SubmitAiArgumentRequest { TurnIndex = 3, Content = "A2" })).Success);
-                Assert.True((await debateService.SubmitAiArgumentAsync(Member1Id, sessionId, new SubmitAiArgumentRequest { TurnIndex = 4, Content = "A3" })).Success);
-                EndPreparation(ctx, sessionId);
-                Assert.True((await debateService.SubmitArgumentAsync(Member1Id, sessionId, new SubmitArgumentRequest { Content = "U3" })).Success);
-                Assert.True((await debateService.EvaluateSessionAsync(Member1Id, sessionId)).Success);
-            }
-            Assert.Equal(150, GetBalance(Member1Id));
-        }
-
-        [Fact]
-        public async Task AiPractice_InsufficientCredits_RejectedWithDetails_AndSessionRemainsWaiting()
-        {
-            SetBalance(Member1Id, 150);
-
-            int sessionId;
-            using (var ctx = CreateContext())
-            {
-                var created = await NewDebateService(ctx).CreateAiPracticeSessionAsync(Member1Id, new CreateAiPracticeSessionRequest
-                {
-                    TopicId = 1, Title = "AI", Topic = "AI", UserSide = DebateSide.PRO, IsAI = true
-                });
-                sessionId = created.Data!.SessionId;
-            }
-
-            // Simulate balance dropping below required cost before entering the room
-            SetBalance(Member1Id, 100);
-
-            using (var ctx = CreateContext())
-            {
-                var controller = CreateDebateController(NewDebateService(ctx), Member1Id);
-                var action = await controller.StartDebateSession(sessionId, CancellationToken.None);
-                var bad = Assert.IsType<BadRequestObjectResult>(action);
-                var payload = Assert.IsType<ApiResponse<InsufficientCreditsData>>(bad.Value);
-
-                Assert.False(payload.Success);
-                Assert.Equal("INSUFFICIENT_CREDITS", payload.Code);
-                Assert.Equal(150, payload.Data!.RequiredCredits);
-                Assert.Equal(100, payload.Data.CurrentCredits);
-                Assert.Equal(50, payload.Data.MissingCredits);
-            }
-
-            Assert.Equal(100, GetBalance(Member1Id));
-            using (var ctx = CreateContext())
-            {
-                var s = ctx.DebateSessions.Single(x => x.DebateSessionId == sessionId);
-                Assert.Equal(SessionStatus.Waiting, s.Status);
-            }
-        }
-
-        [Fact]
-        public async Task AiPractice_NoRag_Charges110_AndDisablesEvidenceCheck_AndLegacyDefaultsTo150()
-        {
-            // Case 1: EnableRag = false -> Charges 110
-            SetBalance(Member1Id, 200);
-
-            int noRagSessionId;
-            using (var ctx = CreateContext())
-            {
-                var created = await NewDebateService(ctx).CreateAiPracticeSessionAsync(Member1Id, new CreateAiPracticeSessionRequest
-                {
-                    TopicId = 1, Title = "AI No RAG", Topic = "AI No RAG", UserSide = DebateSide.PRO, IsAI = true, EnableRag = false
-                });
-                Assert.True(created.Success, created.Message);
-                Assert.False(created.Data!.EnableRag);
-                noRagSessionId = created.Data.SessionId;
-            }
-
-            var evaluator = new FakeAiEvaluatorClient();
-            using (var ctx = CreateContext())
-            {
-                var debateService = NewDebateService(ctx, evaluator);
-                var started = await debateService.StartDebateSessionAsync(Member1Id, noRagSessionId);
-                Assert.True(started.Success, started.Message);
-
-                // Run turns to completion
-                EndPreparation(ctx, noRagSessionId);
-                Assert.True((await debateService.SubmitArgumentAsync(Member1Id, noRagSessionId, new SubmitArgumentRequest { Content = "U1" })).Success);
-                Assert.True((await debateService.SubmitAiArgumentAsync(Member1Id, noRagSessionId, new SubmitAiArgumentRequest { TurnIndex = 1, Content = "A1" })).Success);
-                EndPreparation(ctx, noRagSessionId);
-                Assert.True((await debateService.SubmitArgumentAsync(Member1Id, noRagSessionId, new SubmitArgumentRequest { Content = "U2" })).Success);
-                Assert.True((await debateService.SubmitAiArgumentAsync(Member1Id, noRagSessionId, new SubmitAiArgumentRequest { TurnIndex = 3, Content = "A2" })).Success);
-                Assert.True((await debateService.SubmitAiArgumentAsync(Member1Id, noRagSessionId, new SubmitAiArgumentRequest { TurnIndex = 4, Content = "A3" })).Success);
-                EndPreparation(ctx, noRagSessionId);
-                Assert.True((await debateService.SubmitArgumentAsync(Member1Id, noRagSessionId, new SubmitArgumentRequest { Content = "U3" })).Success);
-
-                var evaluated = await debateService.EvaluateSessionAsync(Member1Id, noRagSessionId);
-                Assert.True(evaluated.Success, evaluated.Message);
-            }
-
-            // Deducted exactly 110 credits: 200 - 110 = 90
-            Assert.Equal(90, GetBalance(Member1Id));
-            var noRagTx = Assert.Single(GetTransactions(Member1Id));
-            Assert.Equal(110, noRagTx.Amount);
-            Assert.Contains(CreditRuleCodes.AiPracticeNoRag, noRagTx.Description);
-
-            // Verify AI Evaluator was called with Topic=null and CheckEvidence=false
-            Assert.NotEmpty(evaluator.EvaluatedRounds);
-            Assert.All(evaluator.EvaluatedRounds, r =>
-            {
-                Assert.False(r.CheckEvidence);
-                Assert.Null(r.Topic);
-            });
-
-            // Case 2: Legacy request without EnableRag -> Defaults to RAG (150)
-            SetBalance(Member2Id, 200);
-            int legacySessionId;
-            using (var ctx = CreateContext())
-            {
-                var created = await NewDebateService(ctx).CreateAiPracticeSessionAsync(Member2Id, new CreateAiPracticeSessionRequest
-                {
-                    TopicId = 1, Title = "Legacy AI", Topic = "Legacy AI", UserSide = DebateSide.PRO, IsAI = true, EnableRag = null
-                });
-                Assert.True(created.Success, created.Message);
-                Assert.True(created.Data!.EnableRag);
-                legacySessionId = created.Data.SessionId;
-            }
-
-            using (var ctx = CreateContext())
-            {
-                var started = await NewDebateService(ctx).StartDebateSessionAsync(Member2Id, legacySessionId);
-                Assert.True(started.Success, started.Message);
-            }
-
-            // Deducted 150 credits: 200 - 150 = 50
-            Assert.Equal(50, GetBalance(Member2Id));
-            var legacyTx = Assert.Single(GetTransactions(Member2Id));
-            Assert.Equal(150, legacyTx.Amount);
-            Assert.Contains(CreditRuleCodes.AiPracticeMatch, legacyTx.Description);
-        }
-
-        [Fact]
-        public async Task AiPractice_NoRag_InsufficientCredits_RejectedWith110Required()
-        {
-            SetBalance(Member1Id, 110);
-
-            int sessionId;
-            using (var ctx = CreateContext())
-            {
-                var created = await NewDebateService(ctx).CreateAiPracticeSessionAsync(Member1Id, new CreateAiPracticeSessionRequest
-                {
-                    TopicId = 1, Title = "AI No RAG", Topic = "AI No RAG", UserSide = DebateSide.PRO, IsAI = true, EnableRag = false
-                });
-                sessionId = created.Data!.SessionId;
-            }
-
-            SetBalance(Member1Id, 100);
-
-            using (var ctx = CreateContext())
-            {
-                var controller = CreateDebateController(NewDebateService(ctx), Member1Id);
-                var action = await controller.StartDebateSession(sessionId, CancellationToken.None);
-                var bad = Assert.IsType<BadRequestObjectResult>(action);
-                var payload = Assert.IsType<ApiResponse<InsufficientCreditsData>>(bad.Value);
-
-                Assert.False(payload.Success);
-                Assert.Equal("INSUFFICIENT_CREDITS", payload.Code);
-                Assert.Equal(110, payload.Data!.RequiredCredits);
-                Assert.Equal(100, payload.Data.CurrentCredits);
-                Assert.Equal(10, payload.Data.MissingCredits);
-            }
-
-            Assert.Equal(100, GetBalance(Member1Id));
-        }
-
-        // ============================================================
-        // TASK D: AI Hint
-        // ============================================================
-
-        [Fact]
         public async Task AiHint_Charges5PerSuccess_SupportsP2p_IdempotentOnSameRequestId()
         {
             SetBalance(Member1Id, 150);
@@ -882,12 +663,15 @@ namespace SystemService.Tests.Payment
 
                 EndPreparation(ctx, completedSessionId);
                 await debateService.SubmitArgumentAsync(Member1Id, completedSessionId, new SubmitArgumentRequest { Content = "PRO 1" });
+                EndPreparation(ctx, completedSessionId);
                 await debateService.SubmitArgumentAsync(Member2Id, completedSessionId, new SubmitArgumentRequest { Content = "CON 1" });
                 EndPreparation(ctx, completedSessionId);
                 await debateService.SubmitArgumentAsync(Member1Id, completedSessionId, new SubmitArgumentRequest { Content = "PRO 2" });
+                EndPreparation(ctx, completedSessionId);
                 await debateService.SubmitArgumentAsync(Member2Id, completedSessionId, new SubmitArgumentRequest { Content = "CON 2" });
                 EndPreparation(ctx, completedSessionId);
                 await debateService.SubmitArgumentAsync(Member2Id, completedSessionId, new SubmitArgumentRequest { Content = "CON 3" });
+                EndPreparation(ctx, completedSessionId);
                 await debateService.SubmitArgumentAsync(Member1Id, completedSessionId, new SubmitArgumentRequest { Content = "PRO 3" });
                 await debateService.EvaluateSessionAsync(Member1Id, completedSessionId);
             }
@@ -990,195 +774,8 @@ namespace SystemService.Tests.Payment
         }
 
         // ============================================================
-        // TASK B: Competition Creation, Upgrade, Downgrade, Cancel, Retry
+        // Competition settings: no-show rule and capacity
         // ============================================================
-
-        [Theory]
-        [InlineData("INDIVIDUAL", 8, 500, "SMALL")]
-        [InlineData("INDIVIDUAL", 16, 1200, "MEDIUM")]
-        [InlineData("INDIVIDUAL", 32, 2500, "LARGE")]
-        [InlineData("TEAM", 8, 500, "SMALL")]
-        [InlineData("TEAM", 16, 1200, "MEDIUM")]
-        [InlineData("TEAM", 32, 2500, "LARGE")]
-        public async Task Competition_Create_ChargesCorrectScaleFee(
-            string type, int maxParticipants, long expectedFee, string expectedScale)
-        {
-            SetBalance(LecturerId, 3000);
-
-            using var ctx = CreateContext();
-            var now = DateTime.UtcNow;
-            var res = await NewCompetitionService(ctx).CreateAsync(LecturerId, new CreateCompetitionRequest
-            {
-                Title = $"Comp {expectedScale}",
-                CompetitionType = type,
-                MaxParticipants = maxParticipants,
-                RegistrationStart = now.AddDays(1),
-                RegistrationEnd = now.AddDays(2),
-                StartDate = now.AddDays(3),
-                RequestId = $"comp-{expectedScale}-{Guid.NewGuid():N}"
-            });
-
-            Assert.True(res.Success, res.Message);
-            Assert.Equal(expectedScale, res.Data!.Scale);
-            Assert.Equal(expectedFee, res.Data.CreditsCharged);
-            Assert.Equal(3000 - expectedFee, res.Data.RemainingCredits);
-            Assert.Equal(3000 - expectedFee, GetBalance(LecturerId));
-        }
-
-        [Fact]
-        public async Task Competition_InsufficientCredits_DoesNotCreateCompetition()
-        {
-            SetBalance(LecturerId, 200);
-
-            using (var ctx = CreateContext())
-            {
-                var controller = CreateCompetitionsController(NewCompetitionService(ctx), LecturerId);
-                var now = DateTime.UtcNow;
-                var action = await controller.Create(new CreateCompetitionRequest
-                {
-                    Title = "Too Expensive",
-                    CompetitionType = "INDIVIDUAL",
-                    MaxParticipants = 8,
-                    RegistrationStart = now.AddDays(1),
-                    RegistrationEnd = now.AddDays(2),
-                    StartDate = now.AddDays(3)
-                }, CancellationToken.None);
-
-                var bad = Assert.IsType<BadRequestObjectResult>(action);
-                var payload = Assert.IsType<ApiResponse<InsufficientCreditsData>>(bad.Value);
-                Assert.Equal("INSUFFICIENT_CREDITS", payload.Code);
-                Assert.Equal(500, payload.Data!.RequiredCredits);
-                Assert.Equal(200, payload.Data.CurrentCredits);
-                Assert.Equal(300, payload.Data.MissingCredits);
-            }
-
-            using (var verify = CreateContext())
-            {
-                Assert.Empty(verify.Competitions);
-            }
-            Assert.Equal(200, GetBalance(LecturerId));
-        }
-
-        [Fact]
-        public async Task Competition_Member_CannotCreate_AndIsNotCharged()
-        {
-            SetBalance(Member1Id, 1500);
-
-            using (var ctx = CreateContext())
-            {
-                var compService = NewCompetitionService(ctx);
-                var now = DateTime.UtcNow;
-                var created = await compService.CreateAsync(Member1Id, new CreateCompetitionRequest
-                {
-                    Title = "Member Organized Comp",
-                    CompetitionType = "INDIVIDUAL",
-                    MaxParticipants = 8,
-                    RegistrationStart = now.AddDays(1),
-                    RegistrationEnd = now.AddDays(2),
-                    StartDate = now.AddDays(3)
-                });
-
-                Assert.False(created.Success);
-                Assert.Equal(SystemService.BLL.Services.Competition.CompetitionErrorCodes.Forbidden, created.Errors);
-                Assert.Equal(1500, GetBalance(Member1Id));
-                Assert.False(ctx.Competitions.Any(c => c.CreatedBy == Member1Id));
-            }
-        }
-
-        [Fact]
-        public async Task Competition_OrganizerWithInsufficientCredits_ReturnsInsufficientCredits()
-        {
-            SetBalance(LecturerId, 100);
-
-            using (var ctx = CreateContext())
-            {
-                var controller = CreateCompetitionsController(NewCompetitionService(ctx), LecturerId);
-                var now = DateTime.UtcNow;
-                var action = await controller.Create(new CreateCompetitionRequest
-                {
-                    Title = "Member Comp Too Expensive",
-                    CompetitionType = "INDIVIDUAL",
-                    MaxParticipants = 8,
-                    RegistrationStart = now.AddDays(1),
-                    RegistrationEnd = now.AddDays(2),
-                    StartDate = now.AddDays(3)
-                }, CancellationToken.None);
-
-                var bad = Assert.IsType<BadRequestObjectResult>(action);
-                var payload = Assert.IsType<ApiResponse<InsufficientCreditsData>>(bad.Value);
-                Assert.Equal("INSUFFICIENT_CREDITS", payload.Code);
-                Assert.Equal(500, payload.Data!.RequiredCredits);
-                Assert.Equal(100, payload.Data.CurrentCredits);
-                Assert.Equal(400, payload.Data.MissingCredits);
-            }
-        }
-
-        [Fact]
-        public async Task Competition_UpgradeChargesDifference_DowngradeAndCancelDoNotRefund_RetryIdempotent()
-        {
-            SetBalance(LecturerId, 3000);
-            var reqId = $"comp-retry-{Guid.NewGuid():N}";
-            int compId;
-
-            using (var ctx = CreateContext())
-            {
-                var svc = NewCompetitionService(ctx);
-                var now = DateTime.UtcNow;
-                var req = new CreateCompetitionRequest
-                {
-                    Title = "Upgradeable Comp",
-                    CompetitionType = "INDIVIDUAL",
-                    MaxParticipants = 8, // SMALL = 500
-                    RegistrationStart = now.AddDays(1),
-                    RegistrationEnd = now.AddDays(2),
-                    StartDate = now.AddDays(3),
-                    RequestId = reqId
-                };
-
-                var first = await svc.CreateAsync(LecturerId, req);
-                Assert.True(first.Success, first.Message);
-                compId = first.Data!.CompetitionId;
-
-                // Retry with same RequestId -> no second comp, no second charge
-                var retry = await svc.CreateAsync(LecturerId, req);
-                Assert.True(retry.Success, retry.Message);
-                Assert.Equal(compId, retry.Data!.CompetitionId);
-            }
-            Assert.Equal(2500, GetBalance(LecturerId));
-
-            // Upgrade SMALL (500) -> MEDIUM (1200) => charges difference 700
-            using (var ctx = CreateContext())
-            {
-                var upgraded = await NewCompetitionService(ctx).PatchAsync(compId, LecturerId, new PatchCompetitionRequest
-                {
-                    MaxParticipants = 16
-                });
-                Assert.True(upgraded.Success, upgraded.Message);
-                Assert.Equal(700, upgraded.Data!.CreditsCharged);
-                Assert.Equal("MEDIUM", upgraded.Data.Scale);
-            }
-            Assert.Equal(1800, GetBalance(LecturerId));
-
-            // Downgrade MEDIUM -> SMALL => no auto refund
-            using (var ctx = CreateContext())
-            {
-                var downgraded = await NewCompetitionService(ctx).PatchAsync(compId, LecturerId, new PatchCompetitionRequest
-                {
-                    MaxParticipants = 8
-                });
-                Assert.True(downgraded.Success, downgraded.Message);
-                Assert.Equal(0, downgraded.Data!.CreditsCharged);
-            }
-            Assert.Equal(1800, GetBalance(LecturerId));
-
-            // Cancel => no auto refund
-            using (var ctx = CreateContext())
-            {
-                var cancelled = await NewCompetitionService(ctx).CancelCompetitionAsync(compId, LecturerId);
-                Assert.True(cancelled.Success, cancelled.Message);
-            }
-            Assert.Equal(1800, GetBalance(LecturerId));
-        }
 
         [Fact]
         public async Task Competition_ForfeitAfterMinutes_DefaultsTo10_IsValidated_AndCanBeChanged()
@@ -1249,329 +846,6 @@ namespace SystemService.Tests.Payment
                 var fits = await NewCompetitionService(ctx).PatchAsync(compId, LecturerId, new PatchCompetitionRequest { MaxParticipants = 4 });
                 Assert.True(fits.Success, fits.Message);
             }
-        }
-
-        // ============================================================
-        // TASK E: PayOS & CreditPackages
-        // ============================================================
-
-        [Theory]
-        [InlineData(1, 20000, 2000)]
-        [InlineData(2, 50000, 5200)]
-        [InlineData(3, 100000, 11000)]
-        public async Task PayOS_SuccessWebhook_CreditsExactPackageAmount_AndReplayIsIdempotent(
-            int packageId, decimal expectedPrice, long expectedCredits)
-        {
-            SetBalance(Member1Id, 0);
-            var fakeGateway = new FakePaymentGateway();
-
-            long orderCode;
-            using (var ctx = CreateContext())
-            {
-                var paymentService = NewPaymentService(ctx, fakeGateway);
-                var link = await paymentService.CreateTopUpPaymentAsync(Member1Id, new TopUpRequest
-                {
-                    PackageId = packageId,
-                    FrontendOrigin = "http://localhost:5173"
-                });
-                Assert.True(link.Success, link.Message);
-                Assert.Equal(expectedPrice, link.Data!.Amount);
-                Assert.Equal(expectedCredits, link.Data.CreditAmount);
-                orderCode = link.Data.ProviderOrderCode;
-            }
-
-            fakeGateway.NextVerification = new WebhookVerificationResult
-            {
-                IsValid = true,
-                OrderCode = orderCode,
-                Amount = expectedPrice,
-                Code = "00",
-                Reference = $"PAYOS-{orderCode}"
-            };
-
-            // First webhook -> credits wallet
-            using (var ctx = CreateContext())
-            {
-                var res1 = await NewPaymentService(ctx, fakeGateway).ProcessPayOSWebhookAsync(new Webhook());
-                Assert.True(res1.Success, res1.Message);
-            }
-            Assert.Equal(expectedCredits, GetBalance(Member1Id));
-
-            // Duplicate webhook -> idempotent, does NOT double credit
-            using (var ctx = CreateContext())
-            {
-                var res2 = await NewPaymentService(ctx, fakeGateway).ProcessPayOSWebhookAsync(new Webhook());
-                Assert.True(res2.Success, res2.Message);
-            }
-            Assert.Equal(expectedCredits, GetBalance(Member1Id));
-            Assert.Single(GetTransactions(Member1Id));
-        }
-
-        [Fact]
-        public async Task PayOS_FailedOrCancelledWebhook_DoesNotCreditWallet()
-        {
-            SetBalance(Member1Id, 100);
-            var fakeGateway = new FakePaymentGateway();
-
-            long orderCode;
-            using (var ctx = CreateContext())
-            {
-                var link = await NewPaymentService(ctx, fakeGateway).CreateTopUpPaymentAsync(Member1Id, new TopUpRequest
-                {
-                    PackageId = 1,
-                    FrontendOrigin = "http://localhost:5173"
-                });
-                orderCode = link.Data!.ProviderOrderCode;
-            }
-
-            fakeGateway.NextVerification = new WebhookVerificationResult
-            {
-                IsValid = true,
-                OrderCode = orderCode,
-                Amount = 20000m,
-                Code = "01", // non-success code
-                Reference = "FAILED-REF"
-            };
-
-            using (var ctx = CreateContext())
-            {
-                var res = await NewPaymentService(ctx, fakeGateway).ProcessPayOSWebhookAsync(new Webhook());
-                Assert.False(res.Success);
-            }
-            Assert.Equal(100, GetBalance(Member1Id));
-            Assert.Empty(GetTransactions(Member1Id));
-        }
-
-        [Theory]
-        [InlineData(100, 1200)]
-        [InlineData(750, 9000)]
-        [InlineData(2000, 24000)]
-        public async Task CustomTopUp_QuoteCreateAndWebhook_CalculatesExactVnd_AndCreditsWalletOnce(
-            long creditAmount, decimal expectedVnd)
-        {
-            SetBalance(Member1Id, 50);
-            var fakeGateway = new FakePaymentGateway();
-
-            long paymentId;
-            long orderCode;
-            using (var ctx = CreateContext())
-            {
-                var paymentService = NewPaymentService(ctx, fakeGateway);
-
-                var quote = await paymentService.GetCustomTopUpQuoteAsync(creditAmount);
-                Assert.True(quote.Success, quote.Message);
-                Assert.Equal(12m, quote.Data!.UnitPriceVnd);
-                Assert.Equal(expectedVnd, quote.Data.TotalAmountVnd);
-                Assert.Equal(100, quote.Data.MinCredits);
-                Assert.Equal(100000, quote.Data.MaxCredits);
-
-                var created = await paymentService.CreateCustomTopUpPaymentAsync(Member1Id, new CustomTopUpRequest
-                {
-                    CreditAmount = creditAmount,
-                    FrontendOrigin = "http://localhost:5173"
-                });
-                Assert.True(created.Success, created.Message);
-                Assert.Equal(expectedVnd, created.Data!.Amount);
-                Assert.Equal(creditAmount, created.Data.CreditAmount);
-                Assert.Equal("Custom", created.Data.TopUpType);
-                Assert.Equal(12m, created.Data.UnitPriceVnd);
-                Assert.NotNull(created.Data.PaymentUrl);
-                Assert.Equal(created.Data.CheckoutUrl, created.Data.PaymentUrl);
-
-                paymentId = created.Data.PaymentId;
-                orderCode = created.Data.ProviderOrderCode;
-
-                var stored = await ctx.PaymentTransactions.SingleAsync(p => p.PaymentId == paymentId);
-                Assert.Null(stored.PackageId);
-                Assert.Equal("Pending", stored.Status);
-            }
-
-            fakeGateway.NextVerification = new WebhookVerificationResult
-            {
-                IsValid = true,
-                OrderCode = orderCode,
-                Amount = expectedVnd,
-                Code = "00",
-                Reference = $"PAYOS-CUSTOM-{orderCode}"
-            };
-
-            using (var ctx = CreateContext())
-            {
-                var settled = await NewPaymentService(ctx, fakeGateway).ProcessPayOSWebhookAsync(new Webhook());
-                Assert.True(settled.Success, settled.Message);
-            }
-            Assert.Equal(50 + creditAmount, GetBalance(Member1Id));
-
-            // Replay webhook does not double credit
-            using (var ctx = CreateContext())
-            {
-                var replay = await NewPaymentService(ctx, fakeGateway).ProcessPayOSWebhookAsync(new Webhook());
-                Assert.True(replay.Success, replay.Message);
-            }
-            Assert.Equal(50 + creditAmount, GetBalance(Member1Id));
-            var tx = Assert.Single(GetTransactions(Member1Id));
-            Assert.Equal(creditAmount, tx.Amount);
-
-            using (var ctx = CreateContext())
-            {
-                var status = await NewPaymentService(ctx, fakeGateway).GetPaymentStatusAsync(Member1Id, paymentId);
-                Assert.True(status.Success, status.Message);
-                Assert.Equal("Custom", status.Data!.TopUpType);
-                Assert.Equal("CUSTOM", status.Data.PackageCode);
-                Assert.Equal("Paid", status.Data.Status);
-                Assert.Equal(expectedVnd, status.Data.Amount);
-                Assert.Equal(creditAmount, status.Data.CreditAmount);
-            }
-        }
-
-        [Theory]
-        [InlineData(0)]
-        [InlineData(-50)]
-        [InlineData(99)]
-        [InlineData(100001)]
-        public async Task CustomTopUp_InvalidCreditAmount_IsRejectedWithoutCreatingPayment(long invalidCredits)
-        {
-            var fakeGateway = new FakePaymentGateway();
-            using var ctx = CreateContext();
-            var paymentService = NewPaymentService(ctx, fakeGateway);
-
-            var quote = await paymentService.GetCustomTopUpQuoteAsync(invalidCredits);
-            Assert.False(quote.Success);
-
-            var create = await paymentService.CreateCustomTopUpPaymentAsync(Member1Id, new CustomTopUpRequest
-            {
-                CreditAmount = invalidCredits,
-                FrontendOrigin = "http://localhost:5173"
-            });
-            Assert.False(create.Success);
-            Assert.Empty(ctx.PaymentTransactions);
-        }
-
-        [Fact]
-        public async Task CustomTopUp_PriceSnapshotIsImmutableAfterRuleChange_AndSharesSingleWalletWithPackageTopUp()
-        {
-            SetBalance(Member1Id, 0);
-            var fakeGateway = new FakePaymentGateway();
-
-            long customOrderCode;
-            long packageOrderCode;
-
-            // Create 750 custom credits at 12 VND (= 9000 VND) and BASIC package (20000 VND -> 2000 credits)
-            using (var ctx = CreateContext())
-            {
-                var paymentService = NewPaymentService(ctx, fakeGateway);
-
-                var customController = CreatePaymentsController(paymentService, Member1Id);
-                var quoteAction = await customController.GetCustomTopUpQuote(750, CancellationToken.None);
-                var quoteOk = Assert.IsType<OkObjectResult>(quoteAction);
-                var quoteRes = Assert.IsType<ApiResponse<CustomTopUpQuoteResponse>>(quoteOk.Value);
-                Assert.Equal(9000m, quoteRes.Data!.TotalAmountVnd);
-
-                var customAction = await customController.CreateCustomTopUpPayment(new CustomTopUpRequest { CreditAmount = 750 }, CancellationToken.None);
-                var customOk = Assert.IsType<OkObjectResult>(customAction);
-                var customRes = Assert.IsType<ApiResponse<PaymentLinkResponse>>(customOk.Value);
-                Assert.Equal(9000m, customRes.Data!.Amount);
-                customOrderCode = customRes.Data.ProviderOrderCode;
-
-                var pkgRes = await paymentService.CreateTopUpPaymentAsync(Member1Id, new TopUpRequest
-                {
-                    PackageId = 1,
-                    FrontendOrigin = "http://localhost:5173"
-                });
-                Assert.True(pkgRes.Success, pkgRes.Message);
-                packageOrderCode = pkgRes.Data!.ProviderOrderCode;
-            }
-
-            // Admin updates custom unit price in DB to 20 VND AFTER pending order was created
-            using (var ctx = CreateContext())
-            {
-                var rule = ctx.CreditRules.Single(r => r.RuleCode == CreditRuleCodes.CustomTopUpUnitPriceVnd);
-                rule.CreditAmount = 20;
-                ctx.SaveChanges();
-            }
-
-            // Webhook with mismatched amount (e.g. wrong price) is rejected
-            fakeGateway.NextVerification = new WebhookVerificationResult
-            {
-                IsValid = true,
-                OrderCode = customOrderCode,
-                Amount = 15000m,
-                Code = "00",
-                Reference = "MISMATCH"
-            };
-            using (var ctx = CreateContext())
-            {
-                var badAmount = await NewPaymentService(ctx, fakeGateway).ProcessPayOSWebhookAsync(new Webhook());
-                Assert.False(badAmount.Success);
-            }
-
-            // Webhook with original snapshot amount 9000 VND succeeds & credits 750
-            fakeGateway.NextVerification = new WebhookVerificationResult
-            {
-                IsValid = true,
-                OrderCode = customOrderCode,
-                Amount = 9000m,
-                Code = "00",
-                Reference = "CUSTOM-OK"
-            };
-            using (var ctx = CreateContext())
-            {
-                Assert.True((await NewPaymentService(ctx, fakeGateway).ProcessPayOSWebhookAsync(new Webhook())).Success);
-            }
-
-            // Package payment settles into the EXACT SAME wallet
-            fakeGateway.NextVerification = new WebhookVerificationResult
-            {
-                IsValid = true,
-                OrderCode = packageOrderCode,
-                Amount = 20000m,
-                Code = "00",
-                Reference = "PKG-OK"
-            };
-            using (var ctx = CreateContext())
-            {
-                Assert.True((await NewPaymentService(ctx, fakeGateway).ProcessPayOSWebhookAsync(new Webhook())).Success);
-                Assert.Equal(1, await ctx.Wallets.CountAsync(w => w.UserId == Member1Id));
-            }
-
-            Assert.Equal(750 + 2000, GetBalance(Member1Id));
-            Assert.Equal(2, GetTransactions(Member1Id).Count);
-        }
-
-        [Fact]
-        public async Task CustomTopUp_FailedOrCancelledWebhook_DoesNotCreditWallet()
-        {
-            SetBalance(Member1Id, 100);
-            var fakeGateway = new FakePaymentGateway();
-
-            long orderCode;
-            using (var ctx = CreateContext())
-            {
-                var res = await NewPaymentService(ctx, fakeGateway).CreateCustomTopUpPaymentAsync(Member1Id, new CustomTopUpRequest
-                {
-                    CreditAmount = 750,
-                    FrontendOrigin = "http://localhost:5173"
-                });
-                Assert.True(res.Success, res.Message);
-                orderCode = res.Data!.ProviderOrderCode;
-            }
-
-            fakeGateway.NextVerification = new WebhookVerificationResult
-            {
-                IsValid = true,
-                OrderCode = orderCode,
-                Amount = 9000m,
-                Code = "01",
-                Reference = "CUSTOM-FAIL"
-            };
-            using (var ctx = CreateContext())
-            {
-                var webhookRes = await NewPaymentService(ctx, fakeGateway).ProcessPayOSWebhookAsync(new Webhook());
-                Assert.False(webhookRes.Success);
-            }
-
-            Assert.Equal(100, GetBalance(Member1Id));
-            Assert.Empty(GetTransactions(Member1Id));
         }
 
         private PaymentService NewPaymentService(SystemDbContext ctx, IPaymentGateway gateway)
@@ -1689,9 +963,9 @@ namespace SystemService.Tests.Payment
                 return Task.FromResult<CoachingResultDto?>(new CoachingResultDto(
                     FocusCriteria: new List<CriterionCoachingDto>
                     {
-                        new("Evidence", 3, "Thiếu dẫn chứng", new List<string> { "Tìm số liệu từ báo cáo giáo dục" }, "Bổ sung số liệu vào luận điểm chính")
+                        new("Evidence", 3, "Thiáº¿u dáº«n chá»©ng", new List<string> { "TĂ¬m sá»‘ liá»‡u tá»« bĂ¡o cĂ¡o giĂ¡o dá»¥c" }, "Bá»• sung sá»‘ liá»‡u vĂ o luáº­n Ä‘iá»ƒm chĂ­nh")
                     },
-                    IdeaDevelopment: new IdeaDevelopmentDto("AI hỗ trợ giáo viên", new List<string> { "Giảm tải chấm bài", "Cá nhân hóa học tập" })));
+                    IdeaDevelopment: new IdeaDevelopmentDto("AI há»— trá»£ giĂ¡o viĂªn", new List<string> { "Giáº£m táº£i cháº¥m bĂ i", "CĂ¡ nhĂ¢n hĂ³a há»c táº­p" })));
             }
 
             public Task<EvaluateRoundResponse?> EvaluateRoundAsync(EvaluateRoundRequest req, CancellationToken ct = default)

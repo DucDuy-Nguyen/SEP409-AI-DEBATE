@@ -50,6 +50,8 @@ namespace SystemService.DAL.Repositories.Debate.Interfaces
         /// A competition match room may be watched by its players, the organizer and the judges; others only when the
         /// competition allows spectators (and is public, or they take part in it). Rooms outside competitions: true.
         /// </summary>
+        /// <summary>Status of a debate session, null when it does not exist (light query for the hub).</summary>
+        Task<SessionStatus?> GetSessionStatusAsync(int debateSessionId, CancellationToken cancellationToken = default);
         /// <summary>The match of this debate when it is over (Evaluating or Completed) and userId plays in it (not as staff); otherwise null.</summary>
         Task<CompetitionMatch?> GetEndedMatchForPlayerAsync(int debateSessionId, int userId, CancellationToken cancellationToken = default);
         Task<bool> CanWatchSessionAsync(int debateSessionId, int userId, CancellationToken cancellationToken = default);
