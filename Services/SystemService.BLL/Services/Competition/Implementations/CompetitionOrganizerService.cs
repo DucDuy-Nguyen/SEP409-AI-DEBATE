@@ -101,6 +101,9 @@ namespace SystemService.BLL.Services.Competition.Implementations
                         Players = players,
                         Ready = players.Count > 0 && players.All(x => x.Ready),
                         Online = players.Count > 0 && players.All(x => x.Online),
+                        // The result only once the match is decided
+                        IsWinner = m.Status == "Completed" && p.IsWinner,
+                        FinalScore = m.Status == "Completed" ? p.FinalScore : null,
                     };
                 }
                 var pro = Side("PRO");
@@ -267,6 +270,7 @@ namespace SystemService.BLL.Services.Competition.Implementations
                 bool isOwner = m.Competition.CreatedBy == actorId;
                 bool canJudge = isOwner || m.AssignedJudgeUserId == actorId;
                 var checkIn = checkIns.GetValueOrDefault(m.CompetitionMatchId);
+                bool completed = m.Status == "Completed";
                 return new OrganizerMatchDto
                 {
                     MatchId = m.CompetitionMatchId,
@@ -285,6 +289,10 @@ namespace SystemService.BLL.Services.Competition.Implementations
                     MyRole = isOwner ? "Owner" : "Judge",
                     CanFinalize = canJudge && m.Status == "Evaluating" && m.Competition.Status == "Ongoing" && m.DebateSessionId.HasValue,
                     CompletedAt = m.CompletedAt,
+                    DecisionType = m.DecisionType,
+                    WinnerSide = completed ? m.Participants.FirstOrDefault(p => p.IsWinner)?.Side : null,
+                    ProScore = completed ? m.Participants.FirstOrDefault(p => p.Side == "PRO")?.FinalScore : null,
+                    ConScore = completed ? m.Participants.FirstOrDefault(p => p.Side == "CON")?.FinalScore : null,
                     ScheduledAt = m.ScheduledAt,
                     DebateSessionStatus = m.DebateSession?.Status.ToString(),
                     CheckIn = checkIn,

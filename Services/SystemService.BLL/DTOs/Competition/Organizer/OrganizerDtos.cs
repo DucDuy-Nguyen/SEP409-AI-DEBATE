@@ -68,6 +68,13 @@ namespace SystemService.BLL.DTOs.Competition.Organizer
         /// <summary>True when the match is in "Evaluating" and this user may finalize it now.</summary>
         public bool CanFinalize { get; set; }
         public DateTime? CompletedAt { get; set; }
+        /// <summary>How a Completed match was decided: ACCEPT, OVERRIDE, MANUAL_FINALIZE or FORFEIT.</summary>
+        public string? DecisionType { get; set; }
+        /// <summary>"PRO" / "CON" once Completed (the graded-matches history).</summary>
+        public string? WinnerSide { get; set; }
+        /// <summary>Official totals once Completed (null for a forfeit).</summary>
+        public decimal? ProScore { get; set; }
+        public decimal? ConScore { get; set; }
         /// <summary>Planned time of the match (null = not scheduled yet).</summary>
         public DateTime? ScheduledAt { get; set; }
         /// <summary>

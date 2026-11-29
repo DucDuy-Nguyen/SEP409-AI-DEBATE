@@ -55,6 +55,10 @@ namespace SystemService.BLL.DTOs.Competition.Organizer
         public int? TeamId { get; set; }
         public bool Ready { get; set; }
         public bool Online { get; set; }
+        /// <summary>The match is Completed and this side won (false before that).</summary>
+        public bool IsWinner { get; set; }
+        /// <summary>The official total once Completed (null before, and for a forfeit).</summary>
+        public decimal? FinalScore { get; set; }
         public List<SessionPlayerDto> Players { get; set; } = new();
     }
 
