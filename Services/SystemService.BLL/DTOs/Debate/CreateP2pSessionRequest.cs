@@ -29,5 +29,7 @@ namespace SystemService.BLL.DTOs.Debate
 
         [Range(30, 360, ErrorMessage = "Turn time limit must be between 30 and 360 seconds.")]
         public int TurnTimeLimitSeconds { get; set; } = 180;
+
+        public bool IsPublic { get; set; } = false;
     }
 }

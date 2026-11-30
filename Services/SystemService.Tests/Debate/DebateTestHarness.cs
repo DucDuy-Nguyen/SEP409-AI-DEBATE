@@ -265,10 +265,12 @@ namespace SystemService.Tests.Debate
 
         public Task NotifyUserJoinedAsync(int sessionId, int userId, string fullName, string side, CancellationToken cancellationToken = default) => Record("UserJoined", sessionId, null);
         public Task NotifyUserLeftAsync(int sessionId, int userId, string fullName, CancellationToken cancellationToken = default) => Record("UserLeft", sessionId, null);
+        public Task NotifyParticipantKickedAsync(int sessionId, int targetUserId, string targetFullName, int hostUserId, string hostFullName, string reason, CancellationToken cancellationToken = default) => Record("ParticipantKicked", sessionId, new { targetUserId, targetFullName, hostUserId, hostFullName, reason });
         public Task NotifyArgumentSubmittedAsync(int sessionId, object argumentData, object? turnData, CancellationToken cancellationToken = default) => Record("ArgumentSubmitted", sessionId, argumentData);
         public Task NotifySessionStartedAsync(int sessionId, object sessionData, CancellationToken cancellationToken = default) => Record("SessionStarted", sessionId, sessionData);
         public Task NotifySessionStatusChangedAsync(int sessionId, string status, string? reason = null, CancellationToken cancellationToken = default) => Record("SessionStatusChanged", sessionId, status);
         public Task NotifyRoundStartedAsync(int sessionId, object roundData, CancellationToken cancellationToken = default) => Record("RoundStarted", sessionId, roundData);
+        public Task NotifyPublicRoomsChangedAsync(int sessionId, string action, CancellationToken cancellationToken = default) => Record("PublicRoomsChanged", sessionId, action);
 
         /// <summary>Every ScheduleTeamCallEnd call: (session, round, when the call ends).</summary>
         public List<(int SessionId, int RoundNumber, DateTime EndsAt)> TeamCallEnds { get; } = new();

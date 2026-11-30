@@ -26,6 +26,8 @@ namespace SystemService.Hubs
     {
         private static readonly TimeSpan DisconnectGracePeriod = TimeSpan.FromSeconds(15);
 
+        public const string PublicRoomsGroup = "public_debate_rooms";
+
         private static readonly ConcurrentDictionary<string, (int SessionId, int? UserId, string FullName)> _connectionRooms = new();
         private static readonly ConcurrentDictionary<(int SessionId, int UserId), CancellationTokenSource> _pendingDisconnects = new();
         private static readonly ConcurrentDictionary<(int SessionId, int RoundNumber), ConcurrentDictionary<int, byte>> _preparationReadyUsers = new();
@@ -66,9 +68,18 @@ namespace SystemService.Hubs
             }
         }
 
+        public async Task JoinPublicRoomsLobby()
+        {
+            await Groups.AddToGroupAsync(Context.ConnectionId, PublicRoomsGroup);
+        }
+
+        public async Task LeavePublicRoomsLobby()
+        {
+            await Groups.RemoveFromGroupAsync(Context.ConnectionId, PublicRoomsGroup);
+        }
+
         public async Task JoinRoom(int sessionId)
         {
-            var groupName = GetGroupName(sessionId);
             var userId = GetUserId();
             // Competition rooms: players, organizer, judges, and spectators only if the competition allows them
             if (!await _debateRepository.CanWatchSessionAsync(sessionId, userId ?? 0))
@@ -76,9 +87,30 @@ namespace SystemService.Hubs
             // A competition match that is over: its players only see the result (GET .../matches/{id}/result)
             if (await _debateRepository.GetEndedMatchForPlayerAsync(sessionId, userId ?? 0) != null)
                 throw new HubException(SystemService.BLL.Services.Debate.Implementations.DebateService.CompetitionMatchEndedMessage);
-            await Groups.AddToGroupAsync(Context.ConnectionId, groupName);
-
             var fullName = GetUserFullName();
+
+            bool isDebater = await RefreshDebaterAsync(sessionId);
+            if (!isDebater)
+            {
+                var session = await _debateRepository.GetSessionWithDetailsAsync(sessionId);
+                if (session != null)
+                {
+                    int maxParticipants = session.Format?.MaxParticipants is > 2 ? session.Format.MaxParticipants : 2;
+                    bool isFullOrActive =
+                        session.Participants.Count >= maxParticipants ||
+                        session.Status == DAL.Entities.Debate.Enums.SessionStatus.InProgress;
+                    bool isPrivileged = Context.User?.IsInRole("Admin") == true || Context.User?.IsInRole("Organizer") == true;
+                    bool isCompetition = await _debateRepository.IsSessionInCompetitionAsync(sessionId);
+
+                    if (isFullOrActive && !isPrivileged && !isCompetition)
+                    {
+                        throw new HubException("Phòng tranh biện đã đầy. Bạn không có quyền tham gia phòng này.");
+                    }
+                }
+            }
+
+            var groupName = GetGroupName(sessionId);
+            await Groups.AddToGroupAsync(Context.ConnectionId, groupName);
 
             _connectionRooms[Context.ConnectionId] = (sessionId, userId, fullName);
 
@@ -88,8 +120,6 @@ namespace SystemService.Hubs
                 pendingCts.Cancel();
                 pendingCts.Dispose();
             }
-
-            bool isDebater = await RefreshDebaterAsync(sessionId);
 
             _logger.LogInformation("User {UserId} ({FullName}) connected to debate room {SessionId} (debater: {IsDebater})", userId, fullName, sessionId, isDebater);
 
@@ -126,6 +156,27 @@ namespace SystemService.Hubs
                 Timestamp = DateTime.UtcNow
             });
             await NotifyCompetitionPresenceAsync(sessionId);
+
+            // If this user has no other active tab in this room, ensure LeaveSessionAsync runs immediately
+            // so host leaving (in Private or Public rooms) always cancels the session and notifies remaining players.
+            if (userId.HasValue)
+            {
+                bool stillConnected = _connectionRooms.Values.Any(
+                    v => v.SessionId == sessionId && v.UserId == userId.Value);
+                if (!stillConnected)
+                {
+                    try
+                    {
+                        using var scope = _scopeFactory.CreateScope();
+                        var debateService = scope.ServiceProvider.GetRequiredService<IDebateService>();
+                        await debateService.LeaveSessionAsync(userId.Value, sessionId);
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogWarning(ex, "LeaveSessionAsync fallback inside LeaveRoom failed for session {SessionId}, user {UserId}", sessionId, userId.Value);
+                    }
+                }
+            }
         }
 
         public async Task SendSpeakingStatus(int sessionId, bool isSpeaking)
@@ -145,6 +196,26 @@ namespace SystemService.Hubs
                 UserId = userId,
                 FullName = fullName,
                 IsSpeaking = isSpeaking
+            });
+        }
+
+        public async Task SendTypingStatus(int sessionId, bool isTyping)
+        {
+            if (!await IsDebaterInAsync(sessionId))
+            {
+                return;
+            }
+            var groupName = GetGroupName(sessionId);
+            var userId = GetUserId();
+            var fullName = GetUserFullName();
+
+            // Broadcast typing indicator so opponents / teammates / judges know who is currently typing
+            await Clients.OthersInGroup(groupName).SendAsync("UserTypingStatusChanged", new
+            {
+                SessionId = sessionId,
+                UserId = userId,
+                FullName = fullName,
+                IsTyping = isTyping
             });
         }
 
@@ -384,7 +455,21 @@ namespace SystemService.Hubs
                         {
                             try
                             {
-                                await Task.Delay(DisconnectGracePeriod, cts.Token);
+                                var delay = DisconnectGracePeriod;
+                                using (var checkScope = _scopeFactory.CreateScope())
+                                {
+                                    var repo = checkScope.ServiceProvider.GetRequiredService<IDebateRepository>();
+                                    var existing = await repo.GetSessionByIdAsync(sessionId, cts.Token);
+                                    if (existing != null &&
+                                        existing.Status == DAL.Entities.Debate.Enums.SessionStatus.Waiting &&
+                                        existing.CreatedBy == disconnectedUserId)
+                                    {
+                                        // Host closing tab in Waiting lobby: short 3s grace for F5, otherwise cancel immediately
+                                        delay = TimeSpan.FromSeconds(3);
+                                    }
+                                }
+
+                                await Task.Delay(delay, cts.Token);
 
                                 if (_connectionRooms.Values.Any(
                                     v => v.SessionId == sessionId && v.UserId == disconnectedUserId))
