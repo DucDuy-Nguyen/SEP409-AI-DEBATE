@@ -133,6 +133,26 @@ namespace SystemService.DAL.Repositories.Debate.Implementations
             await _context.SaveChangesAsync(cancellationToken);
         }
 
+        public async Task ResetRoundsForWaitingLobbyAsync(int debateSessionId, CancellationToken cancellationToken = default)
+        {
+            var rounds = await _context.DebateRounds
+                .Include(r => r.Arguments)
+                .Where(r => r.DebateSessionId == debateSessionId)
+                .ToListAsync(cancellationToken);
+
+            foreach (var round in rounds)
+            {
+                if (round.Arguments != null && round.Arguments.Count > 0)
+                {
+                    _context.Arguments.RemoveRange(round.Arguments);
+                }
+                round.StartTime = null;
+                round.EndTime = null;
+            }
+
+            await _context.SaveChangesAsync(cancellationToken);
+        }
+
         public async Task<DebateParticipant?> GetParticipantByUserAsync(int debateSessionId, int userId, CancellationToken cancellationToken = default)
         {
             return await _context.DebateParticipants
