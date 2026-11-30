@@ -3,14 +3,24 @@
 from __future__ import annotations
 
 import logging
+import os
 from datetime import date
 from typing import Literal, Optional
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile
+from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
 from app.rag.chunker import chunk_text
+from app.rag.file_parser import (
+    ALLOWED_EXTENSIONS,
+    MAX_UPLOAD_BYTES,
+    build_excel_template,
+    parse_docx_text,
+    parse_tabular_file,
+    parse_txt_text,
+)
 from app.rag.schemas import FactCard
 from app.schemas import EvidenceTopic
 
@@ -157,6 +167,166 @@ def create_knowledge_source(req: CreateKnowledgeSourceRequest) -> dict:
             "status": status,
             "created_facts": len(cards),
             "embedding_generated": embedding_generated,
+        }
+    except HTTPException:
+        raise
+    except Exception as exc:
+        _handle_pg_error(exc)
+
+
+@router.get("/template")
+def download_excel_template() -> Response:
+    content = build_excel_template()
+    return Response(
+        content=content,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": 'attachment; filename="knowledge_base_template.xlsx"'},
+    )
+
+
+@router.post("/sources/upload", status_code=201)
+async def upload_knowledge_source(
+    file: UploadFile = File(...),
+    topic: Optional[EvidenceTopic] = Form(default=None),
+    title: Optional[str] = Form(default=None),
+    url: Optional[str] = Form(default=None),
+    citation: Optional[str] = Form(default=None),
+    published_date: Optional[date] = Form(default=None),
+    auto_approve: bool = Form(default=False),
+    chunk_sentences: int = Form(default=3, ge=1, le=10),
+    chunk_overlap: int = Form(default=1, ge=0, le=5),
+) -> dict:
+    filename = (file.filename or "").strip()
+    ext = os.path.splitext(filename.lower())[1]
+    if ext not in ALLOWED_EXTENSIONS:
+        raise HTTPException(
+            status_code=400,
+            detail="Dinh dang file khong ho tro. Chi chap nhan .xlsx, .csv, .docx, .txt.",
+        )
+
+    if chunk_overlap >= chunk_sentences:
+        raise HTTPException(status_code=400, detail="chunk_overlap phai nho hon chunk_sentences")
+
+    data = await file.read()
+    if not data:
+        raise HTTPException(status_code=400, detail="File rong, khong co noi dung de nap.")
+    if len(data) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail="File vuot qua gioi han 15 MB.")
+
+    warnings: list[str] = []
+    groups = []
+
+    try:
+        if ext in {".xlsx", ".csv"}:
+            groups, warnings = parse_tabular_file(
+                data=data,
+                filename=filename,
+                default_topic=topic,
+                default_title=title,
+                default_url=url,
+                default_citation=citation,
+                default_published_date=published_date,
+                default_auto_approve=auto_approve,
+            )
+        else:
+            if not topic:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Vui long chon danh muc (topic: education, technology hoac society) khi tai file Word/Text.",
+                )
+            raw_text = parse_docx_text(data) if ext == ".docx" else parse_txt_text(data)
+            if not raw_text:
+                raise HTTPException(status_code=400, detail="Khong trich xuat duoc van ban nao tu file.")
+            segments = chunk_text(raw_text, sentences_per_chunk=chunk_sentences, overlap=chunk_overlap)
+            if not segments:
+                raise HTTPException(status_code=400, detail="Khong tach duoc doan fact nao tu file.")
+            doc_title = (title or "").strip() or os.path.splitext(filename)[0]
+            doc_url = (url or "").strip() or None
+            doc_citation = (citation or "").strip() or (
+                f"{doc_title} ({doc_url})" if doc_title and doc_url else doc_title or doc_url
+            )
+            doc_status: FactStatus = "approved" if auto_approve else "pending"
+            from app.rag.file_parser import ParsedFactRow, ParsedSourceGroup
+
+            groups = [
+                ParsedSourceGroup(
+                    topic=topic,
+                    title=doc_title[:300],
+                    url=doc_url[:1000] if doc_url else None,
+                    source_type="document",
+                    facts=[
+                        ParsedFactRow(
+                            content=seg,
+                            citation=doc_citation[:500] if doc_citation else None,
+                            published_date=published_date,
+                            status=doc_status,
+                        )
+                        for seg in segments
+                    ],
+                )
+            ]
+    except HTTPException:
+        raise
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.warning("Failed to parse uploaded knowledge base file %s: %s", filename, exc)
+        raise HTTPException(status_code=400, detail=f"Khong the doc file '{filename}': {exc}") from exc
+
+    all_contents = [row.content for grp in groups for row in grp.facts]
+    embedding_generated = True
+    try:
+        all_embeddings: list[Optional[list[float]]] = _encode_texts(all_contents)
+    except ImportError as imp_err:
+        logger.warning("RAG embedder chua duoc cai dat (%s); luu fact khong co vector.", imp_err)
+        all_embeddings = [None for _ in all_contents]
+        embedding_generated = False
+
+    created_sources: list[dict] = []
+    emb_cursor = 0
+    try:
+        with _get_store() as store:
+            for grp in groups:
+                count = len(grp.facts)
+                grp_embs = all_embeddings[emb_cursor : emb_cursor + count]
+                emb_cursor += count
+                cards = [
+                    FactCard(
+                        content=row.content,
+                        topic=grp.topic,
+                        citation=row.citation,
+                        published_date=row.published_date,
+                        status=row.status,
+                        embedding=emb,
+                    )
+                    for row, emb in zip(grp.facts, grp_embs)
+                ]
+                source_id = store.insert_source(
+                    topic=grp.topic,
+                    source_type=grp.source_type,
+                    title=grp.title,
+                    url=grp.url,
+                )
+                store.insert_facts(source_id, cards)
+                created_sources.append(
+                    {
+                        "source_id": str(source_id),
+                        "topic": grp.topic,
+                        "title": grp.title,
+                        "created_facts": len(cards),
+                    }
+                )
+            store.commit()
+
+        return {
+            "filename": filename,
+            "file_type": ext.lstrip("."),
+            "created_sources": len(created_sources),
+            "created_facts": len(all_contents),
+            "skipped_rows": len(warnings),
+            "warnings": warnings[:20],
+            "embedding_generated": embedding_generated,
+            "sources": created_sources,
         }
     except HTTPException:
         raise

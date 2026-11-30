@@ -30,17 +30,24 @@ namespace SystemService.Controllers.Debate
             _ => BadRequest(result),
         };
 
+        public sealed class UploadDebateRecordingFormRequest
+        {
+            public IFormFile? File { get; set; }
+            public string? Kind { get; set; }
+            public int? DurationSeconds { get; set; }
+        }
+
         /// <summary>The speaker uploads the recording of their argument: multipart "file", "kind" (video|audio), optional "durationSeconds".</summary>
         [HttpPost("{sessionId:int}/arguments/{argumentId:int}/recording")]
+        [Consumes("multipart/form-data")]
         [RequestSizeLimit(DebateRecordingService.MaxBytes + 1024 * 1024)]
         [RequestFormLimits(MultipartBodyLengthLimit = DebateRecordingService.MaxBytes + 1024 * 1024)]
-        public async Task<IActionResult> Upload(int sessionId, int argumentId, [FromForm] IFormFile? file, [FromForm] string? kind,
-            [FromForm] int? durationSeconds, CancellationToken ct)
+        public async Task<IActionResult> Upload(int sessionId, int argumentId, [FromForm] UploadDebateRecordingFormRequest form, CancellationToken ct)
         {
             if (UserId is not int userId) return Unauthorized(ApiResponse<object>.FailureResponse("Unauthorized access."));
-            if (file == null) return BadRequest(ApiResponse<object>.FailureResponse("file is required.", new ApiErrorDetail(DebateErrorCodes.InvalidRequest)));
-            await using var stream = file.OpenReadStream();
-            var result = await _service.UploadAsync(userId, sessionId, argumentId, kind ?? "video", file.ContentType, file.Length, stream, durationSeconds, ct);
+            if (form.File == null) return BadRequest(ApiResponse<object>.FailureResponse("file is required.", new ApiErrorDetail(DebateErrorCodes.InvalidRequest)));
+            await using var stream = form.File.OpenReadStream();
+            var result = await _service.UploadAsync(userId, sessionId, argumentId, form.Kind ?? "video", form.File.ContentType, form.File.Length, stream, form.DurationSeconds, ct);
             return result.Success ? Ok(result) : Fail(result);
         }
 

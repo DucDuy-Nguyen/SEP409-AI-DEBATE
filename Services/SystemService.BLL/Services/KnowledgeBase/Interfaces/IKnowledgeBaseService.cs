@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -16,6 +17,23 @@ namespace SystemService.BLL.Services.KnowledgeBase.Interfaces
 
         Task<(int StatusCode, ApiResponse<JsonElement> Body)> CreateSourceAsync(
             CreateKnowledgeSourceRequest request, CancellationToken cancellationToken = default);
+
+        Task<(int StatusCode, ApiResponse<JsonElement> Body)> UploadSourceFileAsync(
+            Stream fileStream,
+            string fileName,
+            string? contentType,
+            string? topic,
+            string? title,
+            string? url,
+            string? citation,
+            string? publishedDate,
+            bool autoApprove,
+            int chunkSentences,
+            int chunkOverlap,
+            CancellationToken cancellationToken = default);
+
+        Task<(int StatusCode, byte[]? Bytes, string ContentType, string? ErrorMessage)> DownloadTemplateAsync(
+            CancellationToken cancellationToken = default);
 
         Task<(int StatusCode, ApiResponse<JsonElement> Body)> DeleteSourceAsync(
             Guid sourceId, CancellationToken cancellationToken = default);
