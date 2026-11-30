@@ -12,5 +12,7 @@ namespace SystemService.BLL.DTOs.Competition.Management
         public DateTime StartDate { get; set; }
         public string Status { get; set; } = null!;
         public bool IsPublic { get; set; }
+        public DateTime? StartedAt { get; set; }
+        public DateTime? CompletedAt { get; set; }
     }
 }

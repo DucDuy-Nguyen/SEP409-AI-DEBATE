@@ -38,6 +38,7 @@ namespace SystemService.DAL.Context
         public DbSet<DebateSession> DebateSessions { get; set; } = null!;
         public DbSet<DebateParticipant> DebateParticipants { get; set; } = null!;
         public DbSet<DebateRound> DebateRounds { get; set; } = null!;
+        public DbSet<DebateRecording> DebateRecordings { get; set; } = null!;
         public DbSet<Argument> Arguments { get; set; } = null!;
         public DbSet<DebateChallenge> DebateChallenges { get; set; } = null!;
 
@@ -45,6 +46,7 @@ namespace SystemService.DAL.Context
         public DbSet<Entities.Competition.CompetitionMatch> CompetitionMatches { get; set; } = null!;
         public DbSet<Entities.Competition.MatchParticipant> MatchParticipants { get; set; } = null!;
         public DbSet<Entities.Competition.JudgeScore> JudgeScores { get; set; } = null!;
+        public DbSet<Entities.Competition.CompetitionMatchCheckIn> CompetitionMatchCheckIns { get; set; } = null!;
 
         public DbSet<DebateCriteria> DebateCriteria { get; set; } = null!;
         public DbSet<AIJudgement> AIJudgements { get; set; } = null!;

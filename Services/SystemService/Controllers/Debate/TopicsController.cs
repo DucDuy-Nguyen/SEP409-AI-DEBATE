@@ -43,7 +43,7 @@ namespace SystemService.Controllers.Debate
         }
 
         [HttpPost]
-        [Authorize]
+        [Authorize(Roles = "Admin")]
         public async Task<IActionResult> CreateTopic(
             [FromBody] CreateTopicRequest request, CancellationToken cancellationToken)
         {
@@ -62,7 +62,7 @@ namespace SystemService.Controllers.Debate
         }
 
         [HttpPatch("{id:int}")]
-        [Authorize]
+        [Authorize(Roles = "Admin")]
         public async Task<IActionResult> UpdateTopic(
             int id, [FromBody] UpdateTopicRequest request, CancellationToken cancellationToken)
         {
@@ -75,7 +75,7 @@ namespace SystemService.Controllers.Debate
         }
 
         [HttpDelete("{id:int}")]
-        [Authorize]
+        [Authorize(Roles = "Admin")]
         public async Task<IActionResult> DeleteTopic(
             int id, CancellationToken cancellationToken)
         {

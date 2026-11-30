@@ -184,7 +184,7 @@ namespace SystemService.Tests.Debate
         }
 
         [Fact]
-        public async Task P2pDebate_AnnouncesRound2And3_NotTheEnd()
+        public async Task P2pDebate_AnnouncesEachSpeakersPreparation_NotTheEnd()
         {
             int sessionId = await _harness.StartP2pSessionAsync(DebateSide.PRO); // A = PRO, B = CON
 
@@ -195,8 +195,10 @@ namespace SystemService.Tests.Debate
                 ApiResponseAssert.Succeeds(await _harness.UserSubmitsAsync(user, sessionId));
             }
 
-            Assert.Equal(new[] { 2, 3 }, _harness.Notifier!.RoundsStarted());
-            var round2 = _harness.Notifier.Events.First(e => e.Event == "RoundStarted").Data!;
+            // After each turn but the last: the next speaker's minute (R1 CON, R2 PRO and CON, R3 CON and PRO)
+            Assert.Equal(new[] { 1, 2, 2, 3, 3 }, _harness.Notifier!.RoundsStarted());
+            var round2 = _harness.Notifier.Events.Where(e => e.Event == "RoundStarted").Select(e => e.Data!)
+                .First(d => (int)d.GetType().GetProperty("RoundNumber")!.GetValue(d)! == 2);
             Assert.Equal("Phản biện", round2.GetType().GetProperty("RoundLabel")!.GetValue(round2));
 
             var done = ApiResponseAssert.Succeeds(await _harness.NewService().GetSessionDetailsAsync(UserA, sessionId));
@@ -206,10 +208,30 @@ namespace SystemService.Tests.Debate
         }
 
         [Fact]
+        public async Task WithinARound_TheSecondSpeakerGetsTheirOwnPreparationMinute()
+        {
+            int sessionId = await _harness.StartP2pSessionAsync(DebateSide.PRO); // A = PRO, B = CON
+            var afterPro = ApiResponseAssert.Succeeds(await _harness.UserSubmitsAsync(UserA, sessionId));
+
+            Assert.Equal((1, DebateSide.CON, true, TurnStatus.Pending),
+                (afterPro.CurrentTurn!.TurnOrder, afterPro.CurrentTurn.Side, afterPro.IsPreparing, afterPro.CurrentTurn.Status));
+            Assert.Equal(afterPro.PreparationEndsAt, afterPro.CurrentTurn.StartedAt);
+            var secondsLeft = (afterPro.PreparationEndsAt!.Value - afterPro.ServerTime).TotalSeconds;
+            Assert.InRange(secondsLeft, DebatePreparation.Seconds - 5, DebatePreparation.Seconds);
+            ApiResponseAssert.FailsWith(await _harness.UserSubmitsAsync(UserB, sessionId), DebateErrorCodes.PreparationInProgress);
+            var announced = _harness.Notifier!.Events.Single(e => e.Event == "RoundStarted").Data!;
+            Assert.Equal("CON", announced.GetType().GetProperty("CurrentTurnSide")!.GetValue(announced));
+
+            _harness.EndPreparation(sessionId);
+            ApiResponseAssert.Succeeds(await _harness.UserSubmitsAsync(UserB, sessionId));
+        }
+
+        [Fact]
         public async Task BetweenRounds_TheNextRoundOpensWithAPreparationMinute()
         {
             int sessionId = await _harness.StartP2pSessionAsync(DebateSide.PRO); // A = PRO, B = CON
             ApiResponseAssert.Succeeds(await _harness.UserSubmitsAsync(UserA, sessionId));
+            _harness.EndPreparation(sessionId); // B's own minute
 
             var endOfRound1 = ApiResponseAssert.Succeeds(await _harness.UserSubmitsAsync(UserB, sessionId));
 
@@ -221,7 +243,7 @@ namespace SystemService.Tests.Debate
             Assert.InRange(secondsLeft, DebatePreparation.Seconds - 5, DebatePreparation.Seconds);
             ApiResponseAssert.FailsWith(await _harness.UserSubmitsAsync(UserA, sessionId), DebateErrorCodes.PreparationInProgress);
 
-            var round2 = _harness.Notifier!.Events.Single(e => e.Event == "RoundStarted").Data!;
+            var round2 = _harness.Notifier!.Events.Last(e => e.Event == "RoundStarted").Data!;
             Assert.Equal(true, round2.GetType().GetProperty("IsPreparing")!.GetValue(round2));
 
             _harness.EndPreparation(sessionId);
@@ -362,8 +384,9 @@ namespace SystemService.Tests.Debate
         public async Task AiPractice_LearnerCon_TheAiOpensRebuttal_DuringThePreparation_ThenTheMinuteRestarts()
         {
             int sessionId = await _harness.StartAiSessionAsync(DebateSide.CON);
-            ApiResponseAssert.Succeeds(await _harness.AiSubmitsAsync(sessionId, 0));      // turn 0
-            ApiResponseAssert.Succeeds(await _harness.UserSubmitsAsync(UserA, sessionId)); // turn 1: Round 2 prepares
+            ApiResponseAssert.Succeeds(await _harness.AiSubmitsAsync(sessionId, 0));      // turn 0: the learner's minute
+            _harness.EndPreparation(sessionId);
+            ApiResponseAssert.Succeeds(await _harness.UserSubmitsAsync(UserA, sessionId)); // turn 1: the AI opens Round 2 at once
 
             var rebuttal = ApiResponseAssert.Succeeds(await _harness.AiSubmitsAsync(sessionId, 2));
             Assert.True(rebuttal.Session!.IsPreparing);
@@ -390,12 +413,28 @@ namespace SystemService.Tests.Debate
         }
 
         [Fact]
-        public async Task RestartPreparation_NotAfterTheAiOpening_OfRound1()
+        public async Task AfterTheAiOpening_OfRound1_TheLearnerPrepares_AndTheMinuteMayRestartAfterTheReading()
         {
             int sessionId = await _harness.StartAiSessionAsync(DebateSide.CON);
-            ApiResponseAssert.Succeeds(await _harness.AiSubmitsAsync(sessionId, 0));
-            var notMoved = ApiResponseAssert.Succeeds(await _harness.NewService().RestartPreparationAsync(UserA, sessionId));
-            Assert.False(notMoved.IsPreparing);
+            var opening = ApiResponseAssert.Succeeds(await _harness.AiSubmitsAsync(sessionId, 0));
+            Assert.True(opening.Session!.IsPreparing);
+            ApiResponseAssert.FailsWith(await _harness.NewService().SubmitArgumentAsync(UserA, sessionId, new SubmitArgumentRequest { Content = "x" }),
+                DebateErrorCodes.PreparationInProgress);
+
+            _harness.ShiftLastTurnBack(sessionId, 90);
+            var before = DateTime.UtcNow;
+            var restarted = ApiResponseAssert.Succeeds(await _harness.NewService().RestartPreparationAsync(UserA, sessionId));
+            Assert.True(restarted.IsPreparing);
+            Assert.True(restarted.PreparationEndsAt >= before.AddSeconds(DebatePreparation.Seconds));
+        }
+
+        [Fact]
+        public async Task AiPractice_TheAiTurn_HasNoPreparation()
+        {
+            int sessionId = await _harness.StartAiSessionAsync(DebateSide.PRO);
+            var afterLearner = ApiResponseAssert.Succeeds(await _harness.UserSubmitsAsync(UserA, sessionId)); // turn 0
+            Assert.False(afterLearner.IsPreparing); // the AI (CON) answers at once
+            Assert.Equal(TurnStatus.Active, afterLearner.CurrentTurn!.Status);
         }
 
         [Fact]

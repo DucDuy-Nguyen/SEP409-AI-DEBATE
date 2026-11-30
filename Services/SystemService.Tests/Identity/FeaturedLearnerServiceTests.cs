@@ -48,6 +48,9 @@ namespace SystemService.Tests.Identity
             int admin = AddUser("Admin", role: "Admin");
             Debate(admin, DebateSide.PRO, pro: 10, con: 1);
             Debate(admin, DebateSide.PRO, pro: 10, con: 1);
+            int organizer = AddUser("Organizer", role: "Organizer");
+            Debate(organizer, DebateSide.PRO, pro: 10, con: 1);
+            Debate(organizer, DebateSide.PRO, pro: 10, con: 1);
             int inactive = AddUser("Inactive", active: false);
             Debate(inactive, DebateSide.PRO, pro: 10, con: 1);
             Debate(inactive, DebateSide.PRO, pro: 10, con: 1);

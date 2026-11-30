@@ -285,7 +285,7 @@ namespace SystemService.DAL.Repositories.Debate.Implementations
             }
         }
 
-        public async Task<bool> ClaimAndStartSessionAsync(int debateSessionId, DateTime startTime, DateTime firstRoundStartTime, int? linkedMatchId = null, CancellationToken cancellationToken = default)
+        public async Task<bool> ClaimAndStartSessionAsync(int debateSessionId, DateTime startTime, DateTime firstRoundStartTime, int? linkedMatchId = null, CancellationToken cancellationToken = default, int? judgeUserId = null)
         {
             if (!_context.Database.IsRelational())
             {
@@ -318,6 +318,7 @@ namespace SystemService.DAL.Repositories.Debate.Implementations
                     match.Status = "Ongoing";
                     match.StartedAt = startTime;
                     match.UpdatedAt = startTime;
+                    if (judgeUserId.HasValue) match.AssignedJudgeUserId = judgeUserId; // whoever starts it judges it
                 }
 
                 await _context.SaveChangesAsync(cancellationToken);
@@ -356,11 +357,97 @@ namespace SystemService.DAL.Repositories.Debate.Implementations
                 {
                     return false;
                 }
+
+                if (judgeUserId.HasValue) // whoever starts it judges it
+                {
+                    await _context.CompetitionMatches
+                        .Where(m => m.CompetitionMatchId == linkedMatchId.Value)
+                        .ExecuteUpdateAsync(setters => setters.SetProperty(m => m.AssignedJudgeUserId, judgeUserId), cancellationToken);
+                }
             }
 
             await _context.SaveChangesAsync(cancellationToken);
             _context.ChangeTracker.Clear();
             return true;
+        }
+
+        public Task<bool> IsCompetitionJudgeAsync(int competitionId, int userId, CancellationToken cancellationToken = default)
+            => _context.CompetitionJudges.AnyAsync(j => j.CompetitionId == competitionId && j.UserId == userId, cancellationToken);
+
+        public async Task<CompetitionMatchAudience?> GetCompetitionMatchAudienceAsync(int debateSessionId, CancellationToken cancellationToken = default)
+        {
+            var match = await _context.CompetitionMatches.AsNoTracking()
+                .Where(m => m.DebateSessionId == debateSessionId)
+                .Select(m => new { m.CompetitionId, m.CompetitionMatchId, m.Status, m.EvaluationStatus, m.WinnerUserId, m.WinnerTeamId, m.Competition.CreatedBy })
+                .FirstOrDefaultAsync(cancellationToken);
+            if (match == null) return null;
+            var sides = await _context.MatchParticipants.Where(p => p.CompetitionMatchId == match.CompetitionMatchId)
+                .Select(p => new { p.UserId, p.TeamId }).ToListAsync(cancellationToken);
+            var teamIds = sides.Where(s => s.TeamId.HasValue).Select(s => s.TeamId!.Value).ToList();
+            var captains = await _context.CompetitionTeams.Where(t => teamIds.Contains(t.TeamId)).Select(t => t.CaptainUserId).ToListAsync(cancellationToken);
+            var members = await _context.CompetitionTeamMembers.Where(m => teamIds.Contains(m.TeamId)).Select(m => m.UserId).ToListAsync(cancellationToken);
+            var judges = await _context.CompetitionJudges.Where(j => j.CompetitionId == match.CompetitionId).Select(j => j.UserId).ToListAsync(cancellationToken);
+            var users = sides.Where(s => s.UserId.HasValue).Select(s => s.UserId!.Value)
+                .Concat(captains).Concat(members).Concat(judges).Append(match.CreatedBy).Distinct().ToList();
+            return new CompetitionMatchAudience(match.CompetitionId, match.CompetitionMatchId, match.Status, match.EvaluationStatus,
+                match.WinnerUserId, match.WinnerTeamId, users);
+        }
+
+        public Task<List<int>> GetDebaterUserIdsAsync(int debateSessionId, CancellationToken cancellationToken = default)
+            => _context.DebateParticipants.Where(p => p.DebateSessionId == debateSessionId && p.UserId != null)
+                .Select(p => p.UserId!.Value).Distinct().ToListAsync(cancellationToken);
+
+        public async Task<SessionStatus?> GetSessionStatusAsync(int debateSessionId, CancellationToken cancellationToken = default)
+        {
+            return await _context.DebateSessions.AsNoTracking()
+                .Where(s => s.DebateSessionId == debateSessionId)
+                .Select(s => (SessionStatus?)s.Status)
+                .FirstOrDefaultAsync(cancellationToken);
+        }
+
+        public async Task<CompetitionMatch?> GetEndedMatchForPlayerAsync(int debateSessionId, int userId, CancellationToken cancellationToken = default)
+        {
+            var match = await _context.CompetitionMatches.AsNoTracking()
+                .Include(m => m.Competition)
+                .FirstOrDefaultAsync(m => m.DebateSessionId == debateSessionId && (m.Status == "Evaluating" || m.Status == "Completed"), cancellationToken);
+            if (match == null || userId <= 0) return null;
+            if (match.Competition.CreatedBy == userId || match.AssignedJudgeUserId == userId) return null;
+            if (await _context.CompetitionJudges.AnyAsync(j => j.CompetitionId == match.CompetitionId && j.UserId == userId, cancellationToken)) return null;
+            return await _context.DebateParticipants.AnyAsync(p => p.DebateSessionId == debateSessionId && p.UserId == userId, cancellationToken)
+                ? match : null;
+        }
+
+        public async Task<bool> CanWatchSessionAsync(int debateSessionId, int userId, CancellationToken cancellationToken = default)
+        {
+            var match = await _context.CompetitionMatches.AsNoTracking()
+                .Where(m => m.DebateSessionId == debateSessionId)
+                .Select(m => new { m.CompetitionId, m.AssignedJudgeUserId, m.Competition.CreatedBy, m.Competition.AllowSpectators, m.Competition.IsPublic })
+                .FirstOrDefaultAsync(cancellationToken);
+            if (match == null) return true;
+            if (userId <= 0) return false;
+            if (match.CreatedBy == userId || match.AssignedJudgeUserId == userId) return true;
+            if (await _context.DebateParticipants.AnyAsync(p => p.DebateSessionId == debateSessionId && p.UserId == userId, cancellationToken)) return true;
+            if (await _context.CompetitionJudges.AnyAsync(j => j.CompetitionId == match.CompetitionId && j.UserId == userId, cancellationToken)) return true;
+            if (!match.AllowSpectators) return false;
+            if (match.IsPublic) return true;
+            return await _context.CompetitionRegistrations.AnyAsync(r => r.CompetitionId == match.CompetitionId && r.UserId == userId && r.Status == "Approved", cancellationToken)
+                || await _context.CompetitionTeams.AnyAsync(t => t.CompetitionId == match.CompetitionId && t.Status == "Active"
+                    && (t.CaptainUserId == userId || t.TeamMembers.Any(tm => tm.UserId == userId)), cancellationToken);
+        }
+
+        public async Task<bool> AreMatchPlayersCheckedInAsync(int competitionMatchId, CancellationToken cancellationToken = default)
+        {
+            var sides = await _context.MatchParticipants.Where(p => p.CompetitionMatchId == competitionMatchId)
+                .Select(p => new { p.UserId, p.TeamId }).ToListAsync(cancellationToken);
+            if (sides.Count != 2) return false;
+            var teamIds = sides.Where(s => s.TeamId.HasValue).Select(s => s.TeamId!.Value).ToList();
+            var captains = await _context.CompetitionTeams.Where(t => teamIds.Contains(t.TeamId)).Select(t => t.CaptainUserId).ToListAsync(cancellationToken);
+            var members = await _context.CompetitionTeamMembers.Where(m => teamIds.Contains(m.TeamId)).Select(m => m.UserId).ToListAsync(cancellationToken);
+            var required = sides.Where(s => s.UserId.HasValue && !s.TeamId.HasValue).Select(s => s.UserId!.Value)
+                .Concat(captains).Concat(members).Distinct().ToList();
+            var checkedIn = await _context.CompetitionMatchCheckIns.Where(c => c.CompetitionMatchId == competitionMatchId)
+                .Select(c => c.UserId).ToListAsync(cancellationToken);
+            return required.Count > 0 && required.All(checkedIn.Contains);
         }
 
         public async Task AddAIJudgementAsync(AIJudgement judgement, CancellationToken cancellationToken = default)

@@ -18,7 +18,7 @@ namespace SystemService.BLL.DTOs.Identity.Users
         public int MinDebates { get; set; } = 2;
     }
 
-    /// <summary>A learner (Member, not Admin / Lecturer) ranked by the AI scores of their completed debates.</summary>
+    /// <summary>A learner (Member, not Admin / Lecturer / Organizer) ranked by the AI scores of their completed debates.</summary>
     public class FeaturedLearnerDto
     {
         public int Rank { get; set; }

@@ -347,12 +347,15 @@ namespace SystemService.Tests.Payment
 
                 EndPreparation(ctx, sessionId);
                 Assert.True((await debateService.SubmitArgumentAsync(Member1Id, sessionId, new SubmitArgumentRequest { Content = "PRO 1" })).Success);
+                EndPreparation(ctx, sessionId);
                 Assert.True((await debateService.SubmitArgumentAsync(Member2Id, sessionId, new SubmitArgumentRequest { Content = "CON 1" })).Success);
                 EndPreparation(ctx, sessionId);
                 Assert.True((await debateService.SubmitArgumentAsync(Member1Id, sessionId, new SubmitArgumentRequest { Content = "PRO 2" })).Success);
+                EndPreparation(ctx, sessionId);
                 Assert.True((await debateService.SubmitArgumentAsync(Member2Id, sessionId, new SubmitArgumentRequest { Content = "CON 2" })).Success);
                 EndPreparation(ctx, sessionId);
                 Assert.True((await debateService.SubmitArgumentAsync(Member2Id, sessionId, new SubmitArgumentRequest { Content = "CON 3" })).Success);
+                EndPreparation(ctx, sessionId);
                 Assert.True((await debateService.SubmitArgumentAsync(Member1Id, sessionId, new SubmitArgumentRequest { Content = "PRO 3" })).Success);
 
                 var eval = await debateService.EvaluateSessionAsync(Member1Id, sessionId);
@@ -475,6 +478,12 @@ namespace SystemService.Tests.Payment
                 var bridge = new CompetitionDebateBridgeService(ctx, new DebateRepository(ctx), new CompetitionTeamRepository(ctx));
                 var prep = await bridge.PrepareMatchDebateAsync(LecturerId, match.CompetitionMatchId, 1);
                 Assert.True(prep.Success, prep.Message);
+
+                // both players are here (a competition match only starts once both sides checked in)
+                ctx.CompetitionMatchCheckIns.AddRange(
+                    new SystemService.DAL.Entities.Competition.CompetitionMatchCheckIn { CompetitionMatchId = match.CompetitionMatchId, UserId = Member1Id },
+                    new SystemService.DAL.Entities.Competition.CompetitionMatchCheckIn { CompetitionMatchId = match.CompetitionMatchId, UserId = Member2Id });
+                await ctx.SaveChangesAsync();
 
                 var debateService = NewDebateService(ctx);
                 var started = await debateService.StartDebateSessionAsync(LecturerId, prep.Data!.SessionId);
@@ -654,12 +663,15 @@ namespace SystemService.Tests.Payment
 
                 EndPreparation(ctx, completedSessionId);
                 await debateService.SubmitArgumentAsync(Member1Id, completedSessionId, new SubmitArgumentRequest { Content = "PRO 1" });
+                EndPreparation(ctx, completedSessionId);
                 await debateService.SubmitArgumentAsync(Member2Id, completedSessionId, new SubmitArgumentRequest { Content = "CON 1" });
                 EndPreparation(ctx, completedSessionId);
                 await debateService.SubmitArgumentAsync(Member1Id, completedSessionId, new SubmitArgumentRequest { Content = "PRO 2" });
+                EndPreparation(ctx, completedSessionId);
                 await debateService.SubmitArgumentAsync(Member2Id, completedSessionId, new SubmitArgumentRequest { Content = "CON 2" });
                 EndPreparation(ctx, completedSessionId);
                 await debateService.SubmitArgumentAsync(Member2Id, completedSessionId, new SubmitArgumentRequest { Content = "CON 3" });
+                EndPreparation(ctx, completedSessionId);
                 await debateService.SubmitArgumentAsync(Member1Id, completedSessionId, new SubmitArgumentRequest { Content = "PRO 3" });
                 await debateService.EvaluateSessionAsync(Member1Id, completedSessionId);
             }
@@ -762,6 +774,80 @@ namespace SystemService.Tests.Payment
         }
 
         // ============================================================
+        // Competition settings: no-show rule and capacity
+        // ============================================================
+
+        [Fact]
+        public async Task Competition_ForfeitAfterMinutes_DefaultsTo10_IsValidated_AndCanBeChanged()
+        {
+            SetBalance(LecturerId, 5000);
+            var now = DateTime.UtcNow;
+            CreateCompetitionRequest Request(int? minutes) => new()
+            {
+                Title = $"No-show {minutes}", CompetitionType = "INDIVIDUAL", MaxParticipants = 8, ForfeitAfterMinutes = minutes,
+                RegistrationStart = now.AddDays(1), RegistrationEnd = now.AddDays(2), StartDate = now.AddDays(3)
+            };
+            using (var ctx = CreateContext())
+            {
+                Assert.False((await NewCompetitionService(ctx).CreateAsync(LecturerId, Request(0))).Success);
+                Assert.False((await NewCompetitionService(ctx).CreateAsync(LecturerId, Request(121))).Success);
+                Assert.Equal(5000, GetBalance(LecturerId)); // refused before any charge
+            }
+            int compId;
+            using (var ctx = CreateContext())
+            {
+                var created = await NewCompetitionService(ctx).CreateAsync(LecturerId, Request(null));
+                Assert.True(created.Success, created.Message);
+                Assert.Equal(10, created.Data!.ForfeitAfterMinutes);
+                compId = created.Data.CompetitionId;
+            }
+            using (var ctx = CreateContext())
+            {
+                Assert.False((await NewCompetitionService(ctx).PatchAsync(compId, LecturerId, new PatchCompetitionRequest { ForfeitAfterMinutes = 500 })).Success);
+                var patched = await NewCompetitionService(ctx).PatchAsync(compId, LecturerId, new PatchCompetitionRequest { ForfeitAfterMinutes = 15 });
+                Assert.True(patched.Success, patched.Message);
+                Assert.Equal(15, patched.Data!.ForfeitAfterMinutes);
+            }
+        }
+
+        [Fact]
+        public async Task Competition_MaxParticipants_CannotDropBelowApprovedParticipants()
+        {
+            SetBalance(LecturerId, 5000);
+            int compId;
+            using (var ctx = CreateContext())
+            {
+                var now = DateTime.UtcNow;
+                var created = await NewCompetitionService(ctx).CreateAsync(LecturerId, new CreateCompetitionRequest
+                {
+                    Title = "Capacity Comp", CompetitionType = "INDIVIDUAL", MaxParticipants = 16,
+                    RegistrationStart = now.AddDays(1), RegistrationEnd = now.AddDays(2), StartDate = now.AddDays(3)
+                });
+                Assert.True(created.Success, created.Message);
+                compId = created.Data!.CompetitionId;
+                foreach (var member in new[] { Member1Id, Member2Id, Member3Id, Member4Id })
+                    ctx.CompetitionRegistrations.Add(new SystemService.DAL.Entities.Competition.CompetitionRegistration { CompetitionId = compId, UserId = member, Status = "Approved" });
+                ctx.CompetitionRegistrations.Add(new SystemService.DAL.Entities.Competition.CompetitionRegistration { CompetitionId = compId, UserId = LecturerId, Status = "Pending" });
+                ctx.SaveChanges();
+            }
+
+            using (var ctx = CreateContext())
+            {
+                var tooSmall = await NewCompetitionService(ctx).PatchAsync(compId, LecturerId, new PatchCompetitionRequest { MaxParticipants = 3 });
+                Assert.False(tooSmall.Success);
+                Assert.Equal(SystemService.BLL.Services.Competition.CompetitionErrorCodes.Conflict, tooSmall.Errors);
+                Assert.Contains("4 approved", tooSmall.Message);
+                Assert.Equal(16, ctx.Competitions.Single(c => c.CompetitionId == compId).MaxParticipants);
+            }
+
+            using (var ctx = CreateContext())
+            {
+                // Exactly the approved count is fine (pending ones do not count)
+                var fits = await NewCompetitionService(ctx).PatchAsync(compId, LecturerId, new PatchCompetitionRequest { MaxParticipants = 4 });
+                Assert.True(fits.Success, fits.Message);
+            }
+        }
+
         private PaymentService NewPaymentService(SystemDbContext ctx, IPaymentGateway gateway)
         {
             var config = new ConfigurationBuilder()

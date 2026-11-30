@@ -34,8 +34,9 @@ namespace SystemService.Tests.Debate
             var submitted = ApiResponseAssert.Succeeds(await _harness.UserSubmitsAsync(UserA, sessionId));
             // The auto-evaluation runs in the background: the other debater opens the result while it is running
             Assert.True(_harness.Coordinator.IsRunning(sessionId));
-            var seenByB = ApiResponseAssert.Succeeds(await _harness.NewService().GetSessionEvaluationAsync(UserB, sessionId));
-            var seenByA = ApiResponseAssert.Succeeds(await _harness.NewService().GetSessionEvaluationAsync(UserA, sessionId));
+            // The organizer opens the result (twice, like two screens) while it is running; players only get a thank-you
+            var seenByB = ApiResponseAssert.Succeeds(await _harness.NewService().GetSessionEvaluationAsync(Outsider, sessionId));
+            var seenByA = ApiResponseAssert.Succeeds(await _harness.NewService().GetSessionEvaluationAsync(Outsider, sessionId));
 
             Assert.Equal(SessionStatus.Completed, submitted.Status);
             Assert.Equal("Evaluating", MatchStatus(matchId));
@@ -67,7 +68,7 @@ namespace SystemService.Tests.Debate
 
             // Evaluation on demand afterwards works and creates the judgement the official review needs
             _harness.AiEvaluator = new FakeEvaluatorClient();
-            ApiResponseAssert.Succeeds(await _harness.NewService().GetSessionEvaluationAsync(UserB, sessionId));
+            ApiResponseAssert.Succeeds(await _harness.NewService().GetSessionEvaluationAsync(Outsider, sessionId));
             Assert.Equal(1, JudgementCount(sessionId));
             Assert.Equal("Evaluating", MatchStatus(matchId));
         }
@@ -95,7 +96,7 @@ namespace SystemService.Tests.Debate
             Assert.Equal("Evaluating", MatchStatus(matchId)); // WF-03 transition is done before the response
 
             // GET /evaluation waits for that same evaluation: no second one
-            ApiResponseAssert.Succeeds(await _harness.NewService().GetSessionEvaluationAsync(UserA, sessionId));
+            ApiResponseAssert.Succeeds(await _harness.NewService().GetSessionEvaluationAsync(Outsider, sessionId));
             Assert.Equal(1, JudgementCount(sessionId));
             Assert.Equal(6, client.RoundRequests.Count);
         }
@@ -120,7 +121,7 @@ namespace SystemService.Tests.Debate
         }
 
         [Fact]
-        public async Task LeavingOngoingCompetitionSession_ResetsLinkedMatchToReady_AndUnlinksSession()
+        public async Task LeavingOngoingCompetitionSession_Forfeits_TheDebateIsNotReplayed()
         {
             int sessionId = await _harness.StartP2pSessionAsync(DebateSide.PRO);
             int matchId = SeedOngoingMatch(sessionId);
@@ -130,9 +131,10 @@ namespace SystemService.Tests.Debate
             Assert.Equal(SessionStatus.Cancelled, left.Status);
             using var context = _harness.CreateContext();
             var match = context.CompetitionMatches.Single(m => m.CompetitionMatchId == matchId);
-            Assert.Equal("Ready", match.Status);
-            Assert.Null(match.DebateSessionId);
-            Assert.Null(match.StartedAt);
+            var leaver = context.MatchParticipants.Single(p => p.CompetitionMatchId == matchId && p.UserId == UserA);
+            Assert.Equal(("Completed", "FORFEIT", (int?)sessionId), (match.Status, match.DecisionType, match.DebateSessionId));
+            Assert.False(leaver.IsWinner);
+            Assert.NotEqual(UserA, match.WinnerUserId);
         }
 
         [Fact]
@@ -185,6 +187,35 @@ namespace SystemService.Tests.Debate
             Assert.NotNull(doubleByeTarget.ProUserId);
             Assert.NotNull(doubleByeTarget.ConUserId);
             Assert.Equal("Ready", doubleByeTarget.Status);
+        }
+
+        [Fact]
+        public async Task CompetitionPlayers_GetAThankYou_NotTheEvaluation_PracticeRoomsAreUnchanged()
+        {
+            int sessionId = await _harness.StartP2pSessionAsync(DebateSide.PRO);
+            SeedOngoingMatch(sessionId);
+            foreach (var user in new[] { UserA, UserB, UserA, UserB, UserB, UserA })
+            {
+                ApiResponseAssert.Succeeds(await _harness.UserSubmitsAsync(user, sessionId));
+            }
+            _harness.AiEvaluator = new FakeEvaluatorClient();
+
+            foreach (var player in new[] { UserA, UserB })
+            {
+                var hidden = await _harness.NewService().GetSessionEvaluationAsync(player, sessionId);
+                Assert.False(hidden.Success);
+                Assert.Equal(SystemService.BLL.Services.Debate.Implementations.DebateService.CompetitionResultHiddenMessage, hidden.Message);
+                Assert.Equal(SystemService.BLL.Common.Debate.DebateErrorCodes.CompetitionResultHidden, (hidden.Errors as SystemService.BLL.Common.Responses.ApiErrorDetail)?.Code);
+                Assert.False((await _harness.NewService().EvaluateSessionAsync(player, sessionId)).Success);
+            }
+            ApiResponseAssert.Succeeds(await _harness.NewService().GetSessionEvaluationAsync(Outsider, sessionId)); // the organizer
+
+            int practice = await _harness.StartP2pSessionAsync(DebateSide.PRO);
+            foreach (var user in new[] { UserA, UserB, UserA, UserB, UserB, UserA })
+            {
+                ApiResponseAssert.Succeeds(await _harness.UserSubmitsAsync(user, practice));
+            }
+            ApiResponseAssert.Succeeds(await _harness.NewService().GetSessionEvaluationAsync(UserA, practice));
         }
 
         private int SeedOngoingMatch(int sessionId)

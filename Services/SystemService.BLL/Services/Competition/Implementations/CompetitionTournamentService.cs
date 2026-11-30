@@ -19,7 +19,13 @@ namespace SystemService.BLL.Services.Competition.Implementations;
 public sealed class CompetitionTournamentService : ICompetitionTournamentService
 {
     private readonly SystemDbContext _db;
-    public CompetitionTournamentService(SystemDbContext db) => _db = db;
+    private readonly ICompetitionRealtimeNotifier? _notifier;
+
+    public CompetitionTournamentService(SystemDbContext db, ICompetitionRealtimeNotifier? notifier = null)
+    {
+        _db = db;
+        _notifier = notifier;
+    }
 
     private async Task<SystemService.DAL.Entities.Competition.Competition?> LockCompetitionAsync(int id, CancellationToken ct)
     {
@@ -28,7 +34,7 @@ public sealed class CompetitionTournamentService : ICompetitionTournamentService
         return await _db.Competitions.SingleOrDefaultAsync(c => c.CompetitionId == id, ct);
     }
 
-    public async Task<ApiResponse<BracketResponse>> GenerateBracketAsync(int competitionId, int actorId, CancellationToken ct = default)
+    public async Task<ApiResponse<BracketResponse>> GenerateBracketAsync(int competitionId, int actorId, CancellationToken ct = default, IReadOnlyList<BracketSeatInput?>? seats = null)
     {
         await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
         var competition = await LockCompetitionAsync(competitionId, ct);
@@ -69,16 +75,30 @@ public sealed class CompetitionTournamentService : ICompetitionTournamentService
             || (competition.MaxParticipants.HasValue && entrants.Count * (competition.CompetitionType == "TEAM" ? 2 : 1) > competition.MaxParticipants.Value))
             return ApiResponse<BracketResponse>.FailureResponse("Eligible entrants are insufficient, duplicated or above capacity.", CompetitionErrorCodes.Conflict);
 
-        // Draw once; persisted SeedNumber makes the bracket reproducible after commit.
-        for (var i = entrants.Count - 1; i > 0; i--)
-        {
-            var j = RandomNumberGenerator.GetInt32(i + 1);
-            (entrants[i], entrants[j]) = (entrants[j], entrants[i]);
-        }
-
         var size = 2;
         while (size < entrants.Count) size *= 2;
-        var seeds = SeedSlots(size);
+
+        // seatEntrants[slot] = who sits in that round-1 seat (null = BYE); seed = 1..N for display
+        var seatEntrants = new (int Id, bool Team, int Seed)?[size];
+        if (seats == null)
+        {
+            // Draw once; persisted SeedNumber makes the bracket reproducible after commit.
+            for (var i = entrants.Count - 1; i > 0; i--)
+            {
+                var j = RandomNumberGenerator.GetInt32(i + 1);
+                (entrants[i], entrants[j]) = (entrants[j], entrants[i]);
+            }
+            var seeds = SeedSlots(size);
+            for (var slot = 0; slot < size; slot++)
+                if (seeds[slot] <= entrants.Count)
+                    seatEntrants[slot] = (entrants[seeds[slot] - 1].Id, entrants[seeds[slot] - 1].Team, seeds[slot]);
+        }
+        else
+        {
+            var placementError = PlaceManually(seats, entrants, size, competition.CompetitionType == "TEAM", seatEntrants);
+            if (placementError != null)
+                return ApiResponse<BracketResponse>.FailureResponse(placementError, CompetitionErrorCodes.BadRequest);
+        }
         var rounds = new List<CompetitionRound>();
         var matches = new List<List<CompetitionMatch>>();
         for (int matchCount = size / 2, number = 1; matchCount > 0; matchCount /= 2, number++)
@@ -101,15 +121,13 @@ public sealed class CompetitionTournamentService : ICompetitionTournamentService
             for (var p = 0; p < matches[r].Count; p++)
                 matches[r][p].NextMatchId = matches[r + 1][p / 2].CompetitionMatchId;
 
-        for (var slot = 0; slot < seeds.Count; slot++)
+        for (var slot = 0; slot < size; slot++)
         {
-            var seed = seeds[slot];
-            if (seed > entrants.Count) continue;
+            if (seatEntrants[slot] is not var (id, team, seed)) continue;
             var match = matches[0][slot / 2];
-            var e = entrants[seed - 1];
             _db.MatchParticipants.Add(new MatchParticipant { CompetitionMatchId = match.CompetitionMatchId,
                 Side = slot % 2 == 0 ? "PRO" : "CON", SeedNumber = seed,
-                UserId = e.Team ? null : e.Id, TeamId = e.Team ? e.Id : null });
+                UserId = team ? null : id, TeamId = team ? id : null });
         }
         await _db.SaveChangesAsync(ct);
 
@@ -142,6 +160,295 @@ public sealed class CompetitionTournamentService : ICompetitionTournamentService
         return await GetBracketAsync(competitionId, ct, actorId);
     }
 
+    /// <summary>Validates the organiser's seats and fills seatEntrants (seed = order from the top). Null = ok.</summary>
+    private static string? PlaceManually(IReadOnlyList<BracketSeatInput?> seats, List<(int Id, bool Team)> entrants, int size,
+        bool isTeam, (int Id, bool Team, int Seed)?[] seatEntrants)
+    {
+        if (seats.Count != size)
+            return $"Seats must list exactly {size} round-1 seats for {entrants.Count} entrants (empty seat = null for a BYE).";
+        var eligible = entrants.Select(e => e.Id).ToHashSet();
+        var placed = new HashSet<int>();
+        var seed = 0;
+        for (var slot = 0; slot < size; slot++)
+        {
+            var seat = seats[slot];
+            if (seat == null || (seat.UserId == null && seat.TeamId == null)) continue;
+            int? id = isTeam ? seat.TeamId : seat.UserId;
+            if (id == null || (isTeam ? seat.UserId != null : seat.TeamId != null))
+                return isTeam ? "TEAM competitions place teams: use TeamId only." : "INDIVIDUAL competitions place players: use UserId only.";
+            if (!eligible.Contains(id.Value))
+                return $"Seat {slot + 1}: {(isTeam ? "team" : "user")} {id} is not an eligible entrant.";
+            if (!placed.Add(id.Value))
+                return $"Seat {slot + 1}: {(isTeam ? "team" : "user")} {id} is placed twice.";
+            seatEntrants[slot] = (id.Value, isTeam, ++seed);
+        }
+        if (placed.Count != eligible.Count)
+            return $"Every eligible entrant must be placed ({placed.Count} of {eligible.Count} placed).";
+        for (var match = 0; match < size / 2; match++)
+            if (seatEntrants[match * 2] == null && seatEntrants[match * 2 + 1] == null)
+                return $"Match {match + 1} of round 1 has two empty seats; put at least one entrant in every match.";
+        return null;
+    }
+
+    /// <summary>
+    /// Removes a bracket that has not been played, so the owner can place entrants again: only while registration is
+    /// closed (not started) and before any match has a debate session.
+    /// </summary>
+    public async Task<ApiResponse<object>> DeleteBracketAsync(int competitionId, int actorId, CancellationToken ct = default)
+    {
+        await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
+        var competition = await LockCompetitionAsync(competitionId, ct);
+        if (competition == null) return ApiResponse<object>.FailureResponse("Competition not found.", CompetitionErrorCodes.NotFound);
+        if (competition.CreatedBy != actorId) return ApiResponse<object>.FailureResponse("Only the creator may reset the bracket.", CompetitionErrorCodes.Forbidden);
+        if (competition.Status != "RegistrationClosed")
+            return ApiResponse<object>.FailureResponse("The bracket can only be reset before the competition starts.", CompetitionErrorCodes.Conflict);
+        var matches = await _db.CompetitionMatches.Where(m => m.CompetitionId == competitionId).ToListAsync(ct);
+        if (matches.Count == 0) return ApiResponse<object>.FailureResponse("There is no bracket to reset.", CompetitionErrorCodes.NotFound);
+        var matchIds = matches.Select(m => m.CompetitionMatchId).ToList();
+        if (matches.Any(m => m.DebateSessionId.HasValue) || await _db.JudgeScores.AnyAsync(s => matchIds.Contains(s.CompetitionMatchId), ct))
+            return ApiResponse<object>.FailureResponse("A match already has a debate or scores; the bracket can no longer be reset.", CompetitionErrorCodes.Conflict);
+
+        _db.MatchParticipants.RemoveRange(await _db.MatchParticipants.Where(p => matchIds.Contains(p.CompetitionMatchId)).ToListAsync(ct));
+        foreach (var match in matches) match.NextMatchId = null; // self reference first
+        await _db.SaveChangesAsync(ct);
+        _db.CompetitionMatches.RemoveRange(matches);
+        _db.CompetitionRounds.RemoveRange(await _db.CompetitionRounds.Where(r => r.CompetitionId == competitionId).ToListAsync(ct));
+        await _db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return ApiResponse<object>.SuccessResponse(new { competitionId, removedMatches = matches.Count }, "Bracket reset.");
+    }
+
+    // ---------------------------------------------------------------- check-in and no-show rule
+
+    /// <summary>Players of each side, the check-ins and the window of a match.</summary>
+    private sealed record CheckInState(List<int> ProUsers, List<int> ConUsers, HashSet<int> CheckedIn, DateTime? OpensAt, DateTime? Deadline)
+    {
+        public bool ProReady => ProUsers.Count > 0 && ProUsers.All(CheckedIn.Contains);
+        public bool ConReady => ConUsers.Count > 0 && ConUsers.All(CheckedIn.Contains);
+    }
+
+    private async Task<CheckInState> LoadCheckInStateAsync(SystemService.DAL.Entities.Competition.Competition competition, CompetitionMatch match, CancellationToken ct)
+    {
+        async Task<List<int>> SideUsers(string side)
+        {
+            var p = match.Participants.FirstOrDefault(x => x.Side == side);
+            if (p == null) return new List<int>();
+            if (p.UserId.HasValue && !p.TeamId.HasValue) return new List<int> { p.UserId.Value };
+            var captain = await _db.CompetitionTeams.Where(t => t.TeamId == p.TeamId).Select(t => t.CaptainUserId).ToListAsync(ct);
+            var members = await _db.CompetitionTeamMembers.Where(m => m.TeamId == p.TeamId).Select(m => m.UserId).ToListAsync(ct);
+            return captain.Concat(members).Distinct().ToList();
+        }
+        var checkedIn = (await _db.CompetitionMatchCheckIns.Where(c => c.CompetitionMatchId == match.CompetitionMatchId)
+            .Select(c => c.UserId).ToListAsync(ct)).ToHashSet();
+        return new CheckInState(await SideUsers("PRO"), await SideUsers("CON"), checkedIn,
+            match.ScheduledAt - CompetitionStaff.CheckInOpensBefore,
+            match.ScheduledAt?.AddMinutes(competition.ForfeitAfterMinutes));
+    }
+
+    /// <summary>A player of the match says "I am here". Idempotent. Open from 30 min before the scheduled time
+    /// until the no-show deadline (scheduled time + ForfeitAfterMinutes); any time when the match is not scheduled.</summary>
+    public async Task<ApiResponse<MatchCheckInResponse>> CheckInAsync(int competitionId, int matchId, int userId, CancellationToken ct = default)
+    {
+        await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
+        var competition = await LockCompetitionAsync(competitionId, ct);
+        if (competition == null) return ApiResponse<MatchCheckInResponse>.FailureResponse("Competition not found.", CompetitionErrorCodes.NotFound);
+        var match = await _db.CompetitionMatches.Include(m => m.Participants)
+            .SingleOrDefaultAsync(m => m.CompetitionMatchId == matchId && m.CompetitionId == competitionId, ct);
+        if (match == null) return ApiResponse<MatchCheckInResponse>.FailureResponse("Match not found.", CompetitionErrorCodes.NotFound);
+
+        var state = await LoadCheckInStateAsync(competition, match, ct);
+        if (!state.ProUsers.Contains(userId) && !state.ConUsers.Contains(userId))
+            return ApiResponse<MatchCheckInResponse>.FailureResponse("You do not play in this match.", CompetitionErrorCodes.Forbidden);
+        if (competition.Status != "Ongoing" || match.Status != "Ready" || match.Participants.Count != 2)
+            return ApiResponse<MatchCheckInResponse>.FailureResponse("Check-in is only open while the match is ready to be played.", CompetitionErrorCodes.Conflict);
+
+        var now = DateTime.UtcNow;
+        bool wasBothReady = state.ProReady && state.ConReady;
+        if (!state.CheckedIn.Contains(userId))
+        {
+            if (state.OpensAt.HasValue && now < state.OpensAt.Value)
+                return ApiResponse<MatchCheckInResponse>.FailureResponse($"Check-in opens at {state.OpensAt.Value:o} (30 minutes before the match).", CompetitionErrorCodes.Conflict);
+            if (state.Deadline.HasValue && now > state.Deadline.Value)
+                return ApiResponse<MatchCheckInResponse>.FailureResponse("Check-in is closed: the no-show deadline has passed.", CompetitionErrorCodes.Conflict);
+            _db.CompetitionMatchCheckIns.Add(new CompetitionMatchCheckIn { CompetitionMatchId = matchId, UserId = userId, CheckedInAt = now });
+            await _db.SaveChangesAsync(ct);
+            state.CheckedIn.Add(userId);
+        }
+        await tx.CommitAsync(ct);
+
+        var response = new MatchCheckInResponse(matchId, state.ProUsers.Contains(userId) ? "PRO" : "CON",
+            state.ProReady, state.ConReady, state.OpensAt, state.Deadline);
+        await NotifyAsync("CompetitionMatchCheckIn", new
+        {
+            competitionId, matchId, userId, side = response.Side, proReady = response.ProReady, conReady = response.ConReady,
+        }, state.ProUsers.Concat(state.ConUsers), competitionId, ct);
+        if (!wasBothReady && response.ProReady && response.ConReady)
+        {
+            await NotifyAsync("CompetitionMatchBothReady", new
+            {
+                competitionId, matchId, debateSessionId = match.DebateSessionId, scheduledAt = match.ScheduledAt?.ToString("o"),
+            }, state.ProUsers.Concat(state.ConUsers), competitionId, ct);
+        }
+        return ApiResponse<MatchCheckInResponse>.SuccessResponse(response, "Checked in.");
+    }
+
+    /// <summary>
+    /// A side forfeits: the other side wins (DecisionType FORFEIT) and moves on; a prepared or running debate is
+    /// cancelled. actorId null = the automatic no-show rule. Manual: owner or panel judge, reason required.
+    /// </summary>
+    public Task<ApiResponse<object>> ForfeitMatchAsync(int competitionId, int matchId, int? actorId, string forfeitSide, string? reason, CancellationToken ct = default)
+        => ForfeitCoreAsync(competitionId, matchId, actorId, forfeitSide, reason, actorId.HasValue ? null : DateTime.UtcNow, ct);
+
+    /// <param name="noShowAt">Automatic rule only: re-checked under the lock at this time (deadline passed and the
+    /// forfeiting side is the only one not checked in), so a late check-in or start wins the race.</param>
+    private async Task<ApiResponse<object>> ForfeitCoreAsync(int competitionId, int matchId, int? actorId, string forfeitSide, string? reason,
+        DateTime? noShowAt, CancellationToken ct, string? automaticReason = null, bool requireRunningDebate = false)
+    {
+        var side = (forfeitSide ?? "").Trim().ToUpperInvariant();
+        if (side != "PRO" && side != "CON")
+            return ApiResponse<object>.FailureResponse("ForfeitSide must be PRO or CON.", CompetitionErrorCodes.BadRequest);
+        if (actorId.HasValue && string.IsNullOrWhiteSpace(reason))
+            return ApiResponse<object>.FailureResponse("Reason is required.", CompetitionErrorCodes.BadRequest);
+
+        await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
+        var competition = await LockCompetitionAsync(competitionId, ct);
+        if (competition == null) return ApiResponse<object>.FailureResponse("Competition not found.", CompetitionErrorCodes.NotFound);
+        var match = await _db.CompetitionMatches.Include(m => m.Participants)
+            .SingleOrDefaultAsync(m => m.CompetitionMatchId == matchId && m.CompetitionId == competitionId, ct);
+        if (match == null) return ApiResponse<object>.FailureResponse("Match not found.", CompetitionErrorCodes.NotFound);
+        if (actorId.HasValue && competition.CreatedBy != actorId
+            && !await _db.CompetitionJudges.AnyAsync(j => j.CompetitionId == competitionId && j.UserId == actorId, ct))
+            return ApiResponse<object>.FailureResponse("Only the organizer or a judge of the competition may declare a forfeit.", CompetitionErrorCodes.Forbidden);
+        if (competition.Status != "Ongoing" || match.Status is not ("Ready" or "Ongoing") || match.Participants.Count != 2)
+            return ApiResponse<object>.FailureResponse("Only a match that is ready or being played can be forfeited.", CompetitionErrorCodes.Conflict);
+        // A player left: only while the debate is still running (the last turn may have just ended it)
+        if (requireRunningDebate && (match.Status != "Ongoing" || !match.DebateSessionId.HasValue
+            || !await _db.DebateSessions.AnyAsync(s => s.DebateSessionId == match.DebateSessionId && s.Status == SessionStatus.InProgress, ct)))
+            return ApiResponse<object>.FailureResponse("The debate is not being played any more.", CompetitionErrorCodes.Conflict);
+        if (noShowAt.HasValue)
+        {
+            var state = await LoadCheckInStateAsync(competition, match, ct);
+            bool forfeiterAbsent = side == "PRO" ? !state.ProReady && state.ConReady : !state.ConReady && state.ProReady;
+            if (match.Status != "Ready" || state.Deadline == null || noShowAt.Value < state.Deadline.Value || !forfeiterAbsent)
+                return ApiResponse<object>.FailureResponse("The no-show rule no longer applies to this match.", CompetitionErrorCodes.Conflict);
+        }
+
+        var winner = match.Participants.Single(p => p.Side != side);
+        foreach (var participant in match.Participants)
+        {
+            participant.FinalScore = null;
+            participant.IsWinner = participant.MatchParticipantId == winner.MatchParticipantId;
+        }
+        if (match.DebateSessionId.HasValue)
+        {
+            var session = await _db.DebateSessions.SingleOrDefaultAsync(s => s.DebateSessionId == match.DebateSessionId, ct);
+            if (session != null && session.Status is SessionStatus.Waiting or SessionStatus.InProgress)
+            {
+                session.Status = SessionStatus.Cancelled;
+                session.EndTime = DateTime.UtcNow;
+            }
+        }
+        var decisionReason = actorId.HasValue
+            ? reason!.Trim()
+            : automaticReason ?? $"No-show: {side} did not check in within {competition.ForfeitAfterMinutes} minutes of the scheduled time.";
+        var completion = await CompleteMatchAsync(competition, match, winner, "FORFEIT", decisionReason, actorId, ct);
+        if (completion != null) return completion;
+        await tx.CommitAsync(ct);
+        await NotifyStatusAsync(competitionId, match, ct);
+
+        await NotifyAsync("CompetitionMatchForfeited", new
+        {
+            competitionId, matchId, forfeitSide = side, winnerUserId = winner.UserId, winnerTeamId = winner.TeamId,
+            automatic = !actorId.HasValue, reason = decisionReason,
+        }, await CompetitionStaff.MatchUserIdsAsync(_db, matchId, ct), competitionId, ct);
+        return ApiResponse<object>.SuccessResponse(new { match.CompetitionMatchId, forfeitSide = side, match.WinnerUserId, match.WinnerTeamId }, "Forfeit recorded.");
+    }
+
+    /// <summary>
+    /// A player left the room of a debate that is running (Leave, or disconnected past the hub's grace period):
+    /// their side forfeits, the other side wins and moves on, and the debate is cancelled. For a TEAM match one
+    /// member leaving forfeits the team. Conflict when the debate is not running (not started yet, or already over).
+    /// </summary>
+    public async Task<ApiResponse<object>> ForfeitLeavingPlayerAsync(int debateSessionId, int userId, CancellationToken ct = default)
+    {
+        var match = await _db.CompetitionMatches.AsNoTracking()
+            .Include(m => m.Participants).ThenInclude(p => p.Team).ThenInclude(t => t!.TeamMembers)
+            .SingleOrDefaultAsync(m => m.DebateSessionId == debateSessionId, ct);
+        if (match == null)
+            return ApiResponse<object>.FailureResponse("This debate is not a competition match.", CompetitionErrorCodes.NotFound);
+        if (match.Status != "Ongoing")
+            return ApiResponse<object>.FailureResponse("The match is not being played.", CompetitionErrorCodes.Conflict);
+        var mine = match.Participants.FirstOrDefault(p => p.TeamId.HasValue
+            ? p.Team != null && (p.Team.CaptainUserId == userId || p.Team.TeamMembers.Any(m => m.UserId == userId))
+            : p.UserId == userId);
+        if (mine == null)
+            return ApiResponse<object>.FailureResponse("You do not play in this match.", CompetitionErrorCodes.Forbidden);
+        var name = await _db.Users.Where(u => u.UserId == userId).Select(u => u.FullName).FirstOrDefaultAsync(ct);
+        return await ForfeitCoreAsync(match.CompetitionId, match.CompetitionMatchId, null, mine.Side, null, null, ct,
+            $"Left the debate: {name ?? $"user {userId}"} ({mine.Side}) left the room while the match was being played.",
+            requireRunningDebate: true);
+    }
+
+    /// <summary>
+    /// The no-show rule, run every minute: a ready, scheduled match whose deadline (scheduled time + the
+    /// competition's ForfeitAfterMinutes) has passed with exactly one side checked in is won by that side.
+    /// Both absent: nothing happens, a judge decides (manual forfeit). Returns how many matches were decided.
+    /// </summary>
+    public async Task<int> ProcessNoShowsAsync(DateTime now, CancellationToken ct = default)
+    {
+        var candidates = await _db.CompetitionMatches.AsNoTracking()
+            .Where(m => m.Status == "Ready" && m.ScheduledAt != null && m.Competition.Status == "Ongoing")
+            .Select(m => new { m.CompetitionId, m.CompetitionMatchId, m.ScheduledAt, m.Competition.ForfeitAfterMinutes })
+            .ToListAsync(ct);
+        var decided = 0;
+        foreach (var c in candidates.Where(c => c.ScheduledAt!.Value.AddMinutes(c.ForfeitAfterMinutes) <= now))
+        {
+            var competition = await _db.Competitions.AsNoTracking().SingleAsync(x => x.CompetitionId == c.CompetitionId, ct);
+            var match = await _db.CompetitionMatches.AsNoTracking().Include(m => m.Participants)
+                .SingleAsync(m => m.CompetitionMatchId == c.CompetitionMatchId, ct);
+            if (match.Participants.Count != 2) continue;
+            var state = await LoadCheckInStateAsync(competition, match, ct);
+            if (state.ProReady == state.ConReady) continue; // both here (judge starts it) or both absent (judge decides)
+            var result = await ForfeitCoreAsync(c.CompetitionId, c.CompetitionMatchId, null, state.ProReady ? "CON" : "PRO", null, now, ct);
+            _db.ChangeTracker.Clear();
+            if (result.Success) decided++;
+        }
+        return decided;
+    }
+
+    /// <summary>Check-in view of one match, used by the bracket, the organiser queue and "my competitions".</summary>
+    public async Task<MatchCheckInResponse?> GetCheckInAsync(int competitionId, int matchId, CancellationToken ct = default)
+    {
+        var competition = await _db.Competitions.AsNoTracking().SingleOrDefaultAsync(c => c.CompetitionId == competitionId, ct);
+        var match = await _db.CompetitionMatches.AsNoTracking().Include(m => m.Participants)
+            .SingleOrDefaultAsync(m => m.CompetitionMatchId == matchId && m.CompetitionId == competitionId, ct);
+        if (competition == null || match == null) return null;
+        var state = await LoadCheckInStateAsync(competition, match, ct);
+        return new MatchCheckInResponse(matchId, null, state.ProReady, state.ConReady, state.OpensAt, state.Deadline);
+    }
+
+    /// <summary>"CompetitionMatchStatusChanged" for a decided match and for the next one (its new player / Ready).</summary>
+    private async Task NotifyStatusAsync(int competitionId, CompetitionMatch match, CancellationToken ct)
+    {
+        foreach (var id in new[] { match.CompetitionMatchId, match.NextMatchId ?? 0 }.Where(x => x > 0))
+        {
+            var m = await _db.CompetitionMatches.AsNoTracking().SingleAsync(x => x.CompetitionMatchId == id, ct);
+            await NotifyAsync("CompetitionMatchStatusChanged", new
+            {
+                competitionId, matchId = m.CompetitionMatchId, debateSessionId = m.DebateSessionId, status = m.Status,
+                evaluationStatus = m.EvaluationStatus, winnerUserId = m.WinnerUserId, winnerTeamId = m.WinnerTeamId,
+            }, await CompetitionStaff.MatchUserIdsAsync(_db, id, ct), competitionId, ct);
+        }
+    }
+
+    private async Task NotifyAsync(string eventName, object payload, IEnumerable<int> players, int competitionId, CancellationToken ct)
+    {
+        if (_notifier == null) return;
+        var staff = await _db.CompetitionJudges.Where(j => j.CompetitionId == competitionId).Select(j => j.UserId).ToListAsync(ct);
+        var owner = await _db.Competitions.Where(c => c.CompetitionId == competitionId).Select(c => c.CreatedBy).ToListAsync(ct);
+        await _notifier.NotifyMatchEventAsync(eventName, payload, players.Concat(staff).Concat(owner).Distinct().ToList(), ct);
+    }
+
     public static List<int> SeedSlots(int size)
     {
         var slots = new List<int> { 1, 2 };
@@ -153,7 +460,8 @@ public sealed class CompetitionTournamentService : ICompetitionTournamentService
         return slots;
     }
 
-    public async Task<ApiResponse<BracketResponse>> GetBracketAsync(int competitionId, CancellationToken ct = default, int? actorId = null)
+    /// <param name="preview">No bracket yet: true returns the preview tree (IsPreview), false the empty bracket (no rounds).</param>
+    public async Task<ApiResponse<BracketResponse>> GetBracketAsync(int competitionId, CancellationToken ct = default, int? actorId = null, bool preview = false)
     {
         var competition = await _db.Competitions.AsNoTracking().SingleOrDefaultAsync(c => c.CompetitionId == competitionId, ct);
         if (competition == null)
@@ -164,7 +472,39 @@ public sealed class CompetitionTournamentService : ICompetitionTournamentService
             .Include(r => r.Matches).ThenInclude(m => m.Participants)
             .Include(r => r.Matches).ThenInclude(m => m.DebateSession)
             .OrderBy(r => r.RoundNumber).ToListAsync(ct);
+        if (rounds.Count == 0)
+            return ApiResponse<BracketResponse>.SuccessResponse(preview && competition.Status is "Draft" or "OpenRegistration" or "RegistrationClosed"
+                ? await BuildPreviewAsync(competition, ct)
+                : new BracketResponse(competitionId, Array.Empty<RoundResponse>(), null, null,
+                    CompetitionType: competition.CompetitionType, CompetitionStatus: competition.Status));
+
+        var participants = rounds.SelectMany(r => r.Matches).SelectMany(m => m.Participants).ToList();
+        var entrants = await LoadEntrantsAsync(
+            participants.Where(p => p.UserId.HasValue && !p.TeamId.HasValue).Select(p => p.UserId!.Value).Distinct().ToList(),
+            participants.Where(p => p.TeamId.HasValue).Select(p => p.TeamId!.Value).Distinct().ToList(), ct);
+
+        BracketEntrantResponse? EntrantOf(int? userId, int? teamId, int? seed)
+        {
+            var key = teamId.HasValue ? $"T{teamId}" : userId.HasValue ? $"U{userId}" : null;
+            return key != null && entrants.TryGetValue(key, out var entrant) ? entrant with { Seed = seed ?? entrant.Seed } : null;
+        }
+
+        BracketSlotResponse Slot(CompetitionMatch match, int roundNumber, string side)
+        {
+            var participant = match.Participants.FirstOrDefault(p => p.Side == side);
+            if (participant != null)
+                return new BracketSlotResponse("Entrant", participant.SeedNumber,
+                    EntrantOf(participant.UserId, participant.TeamId, participant.SeedNumber), participant.FinalScore, participant.IsWinner);
+            return new BracketSlotResponse(roundNumber == 1 && match.Status == "Bye" ? "Bye" : "TBD", null, null, null, false);
+        }
+
         var final = rounds.LastOrDefault()?.Matches.SingleOrDefault();
+        var champion = final?.Status == "Completed" ? EntrantOf(final.WinnerUserId, final.WinnerTeamId, null) : null;
+        var checkIns = new Dictionary<int, MatchCheckInResponse>();
+        foreach (var m in rounds.SelectMany(r => r.Matches).Where(m => m.Status == "Ready" && m.Participants.Count == 2))
+            checkIns[m.CompetitionMatchId] = (await GetCheckInAsync(competitionId, m.CompetitionMatchId, ct))!;
+        var firstRound = rounds[0].Matches.SelectMany(m => m.Participants).OrderBy(p => p.SeedNumber ?? int.MaxValue).ToList();
+
         return ApiResponse<BracketResponse>.SuccessResponse(new BracketResponse(competitionId,
             rounds.Select(r => new RoundResponse(r.RoundNumber, r.Status,
                 r.Matches.OrderBy(m => m.BracketPosition).Select(m => new MatchResponse(m.CompetitionMatchId,
@@ -173,9 +513,104 @@ public sealed class CompetitionTournamentService : ICompetitionTournamentService
                     m.Participants.FirstOrDefault(p => p.Side == "PRO")?.TeamId,
                     m.Participants.FirstOrDefault(p => p.Side == "CON")?.UserId,
                     m.Participants.FirstOrDefault(p => p.Side == "CON")?.TeamId,
-                    m.WinnerUserId, m.WinnerTeamId, m.DebateSessionId, m.DebateSession?.Status.ToString())).ToList())).ToList(),
+                    m.WinnerUserId, m.WinnerTeamId, m.DebateSessionId, m.DebateSession?.Status.ToString(), m.AssignedJudgeUserId,
+                    Slot(m, r.RoundNumber, "PRO"), Slot(m, r.RoundNumber, "CON"), m.ScheduledAt,
+                    checkIns.TryGetValue(m.CompetitionMatchId, out var ci) ? ci : null, m.DecisionType)).ToList(),
+                r.RoundName)).ToList(),
             final?.Status == "Completed" ? final.WinnerUserId : null,
-            final?.Status == "Completed" ? final.WinnerTeamId : null));
+            final?.Status == "Completed" ? final.WinnerTeamId : null,
+            IsPreview: false,
+            CompetitionType: competition.CompetitionType,
+            CompetitionStatus: competition.Status,
+            BracketSize: rounds[0].Matches.Count * 2,
+            EntrantCount: firstRound.Count,
+            Champion: champion,
+            Entrants: firstRound.Select(p => EntrantOf(p.UserId, p.TeamId, p.SeedNumber)).Where(e => e != null).Select(e => e!).ToList()));
+    }
+
+    /// <summary>
+    /// Before the draw: the tree the current approved entrants would get (same size, rounds and BYE seats as
+    /// GenerateBracketAsync). Who sits where is only decided by the draw, so round-1 seats are "Draw" or "Bye".
+    /// </summary>
+    private async Task<BracketResponse> BuildPreviewAsync(SystemService.DAL.Entities.Competition.Competition competition, CancellationToken ct)
+    {
+        List<BracketEntrantResponse> entrants;
+        if (competition.CompetitionType == "TEAM")
+        {
+            var teamIds = await _db.CompetitionTeams.AsNoTracking()
+                .Where(t => t.CompetitionId == competition.CompetitionId && t.Status == "Active")
+                .OrderBy(t => t.CreatedAt).Select(t => t.TeamId).ToListAsync(ct);
+            var lookup = await LoadEntrantsAsync(new List<int>(), teamIds, ct);
+            entrants = teamIds.Where(id => lookup.ContainsKey($"T{id}")).Select(id => lookup[$"T{id}"]).ToList();
+        }
+        else
+        {
+            var userIds = await _db.CompetitionRegistrations.AsNoTracking()
+                .Where(r => r.CompetitionId == competition.CompetitionId && r.Status == "Approved" && r.User.IsActive)
+                .OrderBy(r => r.RegisteredAt).Select(r => r.UserId).ToListAsync(ct);
+            var lookup = await LoadEntrantsAsync(userIds, new List<int>(), ct);
+            entrants = userIds.Where(id => lookup.ContainsKey($"U{id}")).Select(id => lookup[$"U{id}"]).ToList();
+        }
+
+        var size = 2;
+        while (size < entrants.Count) size *= 2;
+        var seeds = SeedSlots(size);
+        var rounds = new List<RoundResponse>();
+        for (int matchCount = size / 2, number = 1; matchCount > 0; matchCount /= 2, number++)
+        {
+            var round = number;
+            var matches = Enumerable.Range(1, matchCount).Select(position =>
+            {
+                BracketSlotResponse Seat(int slotIndex)
+                {
+                    if (round != 1) return new BracketSlotResponse("TBD", null, null, null, false);
+                    var seed = seeds[slotIndex];
+                    return seed > entrants.Count
+                        ? new BracketSlotResponse("Bye", null, null, null, false)
+                        : new BracketSlotResponse("Draw", seed, null, null, false);
+                }
+                return new MatchResponse(0, position, null, "Preview", null, null, null, null, null, null,
+                    Pro: Seat((position - 1) * 2), Con: Seat((position - 1) * 2 + 1));
+            }).ToList();
+            rounds.Add(new RoundResponse(number, "Pending", matches, matchCount == 1 ? "Final" : $"Round {number}"));
+        }
+
+        return new BracketResponse(competition.CompetitionId, rounds, null, null,
+            IsPreview: true,
+            CompetitionType: competition.CompetitionType,
+            CompetitionStatus: competition.Status,
+            BracketSize: size,
+            EntrantCount: entrants.Count,
+            Entrants: entrants);
+    }
+
+    /// <summary>Display data keyed "U{userId}" (player) or "T{teamId}" (team: captain first, then the members).</summary>
+    private async Task<Dictionary<string, BracketEntrantResponse>> LoadEntrantsAsync(List<int> userIds, List<int> teamIds, CancellationToken ct)
+    {
+        var result = new Dictionary<string, BracketEntrantResponse>();
+        if (userIds.Count > 0)
+        {
+            var users = await _db.Users.AsNoTracking().Where(u => userIds.Contains(u.UserId))
+                .Select(u => new { u.UserId, u.FullName, u.AvatarUrl }).ToListAsync(ct);
+            foreach (var u in users)
+                result[$"U{u.UserId}"] = new BracketEntrantResponse(u.UserId, null, u.FullName, u.AvatarUrl, null,
+                    new[] { new MatchMemberResponse(u.UserId, u.FullName) });
+        }
+        if (teamIds.Count > 0)
+        {
+            var teams = await _db.CompetitionTeams.AsNoTracking().Where(t => teamIds.Contains(t.TeamId))
+                .Include(t => t.Captain).Include(t => t.TeamMembers).ThenInclude(m => m.User)
+                .ToListAsync(ct);
+            foreach (var t in teams)
+            {
+                var members = new[] { t.Captain }.Concat(t.TeamMembers.Select(m => m.User))
+                    .Where(u => u != null).GroupBy(u => u!.UserId).Select(g => g.First()!)
+                    .OrderBy(u => u.UserId == t.CaptainUserId ? 0 : 1).ThenBy(u => u.UserId)
+                    .Select(u => new MatchMemberResponse(u.UserId, u.FullName)).ToList();
+                result[$"T{t.TeamId}"] = new BracketEntrantResponse(null, t.TeamId, t.TeamName, null, null, members);
+            }
+        }
+        return result;
     }
 
     public async Task<ApiResponse<MatchDetailResponse>> GetMatchDetailAsync(int competitionId, int matchId, int? actorId, CancellationToken ct = default)
@@ -205,7 +640,8 @@ public sealed class CompetitionTournamentService : ICompetitionTournamentService
             MapMatchSide(match.Participants.SingleOrDefault(p => p.Side == "PRO")),
             MapMatchSide(match.Participants.SingleOrDefault(p => p.Side == "CON")),
             match.WinnerUserId,
-            match.WinnerTeamId));
+            match.WinnerTeamId,
+            match.ScheduledAt));
     }
 
     private static MatchSideResponse? MapMatchSide(MatchParticipant? participant)
@@ -250,15 +686,27 @@ public sealed class CompetitionTournamentService : ICompetitionTournamentService
         var match = await _db.CompetitionMatches.Include(m => m.Participants)
             .SingleOrDefaultAsync(m => m.CompetitionMatchId == matchId && m.CompetitionId == competitionId, ct);
         if (match == null) return ApiResponse<object>.FailureResponse("Match not found.", CompetitionErrorCodes.NotFound);
-        if (match.DebateSessionId.HasValue || match.Status is "Bye" or "Completed" or "Cancelled" or "Ongoing" or "Evaluating")
+        // A judge can be changed until the result is official (also while the debate runs or awaits review)
+        if (CompetitionStaff.ClosedMatchStatuses.Contains(match.Status)
+            || await _db.JudgeScores.AnyAsync(s => s.CompetitionMatchId == matchId && s.ScoreSource == "JUDGE", ct))
             return ApiResponse<object>.FailureResponse("Judge assignment is closed for this match.", CompetitionErrorCodes.Conflict);
         if (match.Participants.Count != 2)
             return ApiResponse<object>.FailureResponse("Both opponents must be known before judge assignment.", CompetitionErrorCodes.Conflict);
-        var judge = await _db.Users.Include(u => u.UserRoles).ThenInclude(ur => ur.Role)
-            .SingleOrDefaultAsync(u => u.UserId == judgeUserId, ct);
-        if (judge == null || !judge.IsActive || !judge.UserRoles.Any(ur => ur.Role.RoleName is "Lecturer" or "Admin"))
-            return ApiResponse<object>.FailureResponse("Judge must be an active Lecturer or Admin.", CompetitionErrorCodes.Conflict);
-        if (await IsMatchParticipantAsync(competition, match, judgeUserId, ct))
+        if (judgeUserId == competition.CreatedBy)
+        {
+            if (await IsMatchParticipantAsync(competition, match, judgeUserId, ct))
+                return ApiResponse<object>.FailureResponse("Judge cannot score their own match.", CompetitionErrorCodes.Conflict);
+            // Hand the match back to the creator
+            match.AssignedJudgeUserId = null;
+            match.UpdatedAt = DateTime.UtcNow;
+            await _db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
+            return ApiResponse<object>.SuccessResponse(new { match.CompetitionMatchId, match.AssignedJudgeUserId });
+        }
+        if (!await CompetitionStaff.IsOrganizerAsync(_db, judgeUserId, ct))
+            return ApiResponse<object>.FailureResponse("Judge must be an active organizer (Organizer or Lecturer role, or someone who has created a competition).", CompetitionErrorCodes.Conflict);
+        if (await IsMatchParticipantAsync(competition, match, judgeUserId, ct)
+            || await CompetitionStaff.IsCompetitorAsync(_db, competitionId, judgeUserId, ct))
             return ApiResponse<object>.FailureResponse("Judge cannot score their own match.", CompetitionErrorCodes.Conflict);
         if (!await _db.CompetitionJudges.AnyAsync(j => j.CompetitionId == competitionId && j.UserId == judgeUserId, ct))
             _db.CompetitionJudges.Add(new CompetitionJudge { CompetitionId = competitionId, UserId = judgeUserId });
@@ -287,8 +735,8 @@ public sealed class CompetitionTournamentService : ICompetitionTournamentService
             .SingleOrDefaultAsync(m => m.CompetitionMatchId == matchId && m.CompetitionId == competitionId, ct);
         if (match == null) return ApiResponse<MatchReviewResponse>.FailureResponse("Match not found.", CompetitionErrorCodes.NotFound);
         var competition = await _db.Competitions.AsNoTracking().SingleAsync(c => c.CompetitionId == competitionId, ct);
-        if (actorId != competition.CreatedBy)
-            return ApiResponse<MatchReviewResponse>.FailureResponse("Only the competition creator may review this match.", CompetitionErrorCodes.Forbidden);
+        if (!CompetitionStaff.CanJudgeMatch(competition, match, actorId))
+            return ApiResponse<MatchReviewResponse>.FailureResponse("Only the competition creator or the judge assigned to this match may review it.", CompetitionErrorCodes.Forbidden);
         var ai = match.DebateSessionId.HasValue
             ? await _db.AIJudgements.AsNoTracking().Where(j => j.DebateSessionId == match.DebateSessionId)
                 .OrderByDescending(j => j.CreatedAt).FirstOrDefaultAsync(ct) : null;
@@ -343,6 +791,160 @@ public sealed class CompetitionTournamentService : ICompetitionTournamentService
         return ApiResponse<MatchReviewResponse>.SuccessResponse(response);
     }
 
+    /// <summary>The official result once the match is decided: scores by side, criterion and round, and the AI analysis.</summary>
+    public async Task<ApiResponse<MatchResultResponse>> GetMatchResultAsync(int competitionId, int matchId, int? actorId, CancellationToken ct = default)
+    {
+        var match = await _db.CompetitionMatches.AsNoTracking()
+            .Include(m => m.Competition)
+            .Include(m => m.Round)
+            .Include(m => m.DebateSession).ThenInclude(s => s!.Topic)
+            .Include(m => m.Participants).ThenInclude(p => p.User)
+            .Include(m => m.Participants).ThenInclude(p => p.Team).ThenInclude(t => t!.Captain)
+            .Include(m => m.Participants).ThenInclude(p => p.Team).ThenInclude(t => t!.TeamMembers).ThenInclude(tm => tm.User)
+            .SingleOrDefaultAsync(m => m.CompetitionMatchId == matchId && m.CompetitionId == competitionId, ct);
+        if (match == null)
+            return ApiResponse<MatchResultResponse>.FailureResponse("Match not found.", CompetitionErrorCodes.NotFound);
+        bool isPlayer = actorId.HasValue && await IsMatchParticipantAsync(match.Competition, match, actorId.Value, ct);
+        if (!isPlayer && !await CanViewCompetitionAsync(match.Competition, actorId, ct)
+            && !(actorId.HasValue && (CompetitionStaff.CanJudgeMatch(match.Competition, match, actorId.Value)
+                || await _db.CompetitionJudges.AnyAsync(j => j.CompetitionId == competitionId && j.UserId == actorId.Value, ct))))
+            return ApiResponse<MatchResultResponse>.FailureResponse("You do not have permission to view this competition.", CompetitionErrorCodes.Forbidden);
+        // Only an official result is published (until then the judge may still override the AI)
+        if (match.Status != "Completed")
+            return ApiResponse<MatchResultResponse>.FailureResponse("The result of this match has not been published yet.", CompetitionErrorCodes.Conflict);
+
+        var criteria = await _db.DebateCriteria.AsNoTracking().OrderBy(c => c.CriteriaId).ToListAsync(ct);
+        var scoreRows = await _db.JudgeScores.AsNoTracking()
+            .Include(s => s.Criteria)
+            .Where(s => s.CompetitionMatchId == matchId)
+            .ToListAsync(ct);
+        // The official rubric: the judge's own scores when they gave any, otherwise the AI rubric they accepted
+        string scoreSource = match.DecisionType == "FORFEIT" ? "NONE"
+            : scoreRows.Any(s => s.ScoreSource == "JUDGE") ? "JUDGE"
+            : scoreRows.Any(s => s.ScoreSource == "AI") ? "AI" : "NONE";
+        var official = scoreSource == "NONE" ? new List<JudgeScore>() : scoreRows.Where(s => s.ScoreSource == scoreSource).ToList();
+
+        var judgement = match.DebateSessionId.HasValue && match.DecisionType != "FORFEIT"
+            ? await _db.AIJudgements.AsNoTracking().Where(j => j.DebateSessionId == match.DebateSessionId)
+                .OrderByDescending(j => j.CreatedAt).FirstOrDefaultAsync(ct)
+            : null;
+        var analysis = ParseAiAnalysis(judgement?.RawResponseJson);
+        var debateRounds = match.DebateSessionId.HasValue && official.Count > 0
+            ? await _db.DebateRounds.AsNoTracking().Where(r => r.DebateSessionId == match.DebateSessionId)
+                .OrderBy(r => r.RoundNumber).ToListAsync(ct)
+            : new List<DebateRound>();
+
+        var myTeamIds = isPlayer && match.Competition.CompetitionType != "INDIVIDUAL"
+            ? match.Participants.Where(p => p.Team != null
+                    && (p.Team.CaptainUserId == actorId || p.Team.TeamMembers.Any(m => m.UserId == actorId)))
+                .Select(p => p.TeamId!.Value).ToHashSet()
+            : new HashSet<int>();
+
+        MatchResultSideResponse? Side(string side)
+        {
+            var participant = match.Participants.SingleOrDefault(p => p.Side == side);
+            if (participant == null) return null;
+            var info = MapMatchSide(participant)!;
+            var mine = official.Where(s => s.MatchParticipantId == participant.MatchParticipantId).ToList();
+            analysis.TryGetValue(side, out var ai);
+
+            var totals = criteria.Where(c => mine.Any(s => s.CriteriaId == c.CriteriaId)).Select(c =>
+            {
+                var rows = mine.Where(s => s.CriteriaId == c.CriteriaId).ToList();
+                decimal sum = rows.Sum(s => s.Score);
+                return new CriterionTotalResponse(c.CriteriaId, c.CriterionCode, c.CriteriaName, sum,
+                    c.MaxScore * rows.Count, c.Weight, Math.Round(sum * c.Weight, 2));
+            }).ToList();
+
+            var rounds = debateRounds.Where(r => mine.Any(s => s.DebateRoundId == r.RoundId)).Select(r =>
+            {
+                var stage = StageOf(r.RoundType);
+                var aiRound = ai?.Rounds?.FirstOrDefault(x => string.Equals(x.Stage, stage, StringComparison.OrdinalIgnoreCase));
+                var rows = mine.Where(s => s.DebateRoundId == r.RoundId).OrderBy(s => s.CriteriaId).ToList();
+                return new RoundResultResponse(r.RoundId, r.RoundNumber, stage,
+                    Math.Round(rows.Sum(s => s.Score * (s.Criteria?.Weight ?? 1m)), 2),
+                    rows.Select(s => new RoundCriterionScoreResponse(s.CriteriaId, s.Criteria?.CriterionCode,
+                        s.Criteria?.CriteriaName ?? "", s.Score, s.Criteria?.MaxScore ?? 5m, s.Feedback)).ToList(),
+                    aiRound?.RoundScore, aiRound?.ConsistencyNote,
+                    aiRound?.Strengths ?? new List<string>(), aiRound?.Weaknesses ?? new List<string>(),
+                    aiRound?.Suggestions ?? new List<string>());
+            }).ToList();
+
+            var session = ai?.Session;
+            return new MatchResultSideResponse(side, participant.MatchParticipantId, participant.UserId, participant.TeamId,
+                info.TeamName ?? info.DisplayName, info.Members, participant.FinalScore, participant.IsWinner,
+                isPlayer && (participant.TeamId.HasValue ? myTeamIds.Contains(participant.TeamId.Value) : participant.UserId == actorId),
+                totals, rounds,
+                session == null ? null : new SideAnalysisResponse(session.OverallScore,
+                    session.StageBreakdown ?? new Dictionary<string, decimal>(), session.SkippedStages ?? new List<string>(),
+                    session.ProgressTrend, session.OverallStrengths ?? new List<string>(),
+                    session.OverallWeaknesses ?? new List<string>(), session.OverallSuggestions ?? new List<string>()));
+        }
+
+        var winner = match.Participants.FirstOrDefault(p => p.IsWinner)
+            ?? match.Participants.FirstOrDefault(p => match.WinnerTeamId.HasValue
+                ? p.TeamId == match.WinnerTeamId
+                : match.WinnerUserId.HasValue && p.UserId == match.WinnerUserId);
+        var usedCriteria = criteria.Where(c => official.Any(s => s.CriteriaId == c.CriteriaId)).ToList();
+        return ApiResponse<MatchResultResponse>.SuccessResponse(new MatchResultResponse(
+            match.CompetitionMatchId,
+            competitionId,
+            match.Round.RoundNumber,
+            match.Round.RoundName,
+            match.Status,
+            match.DecisionType,
+            match.DecisionReason,
+            match.CompletedAt,
+            winner?.Side,
+            scoreSource,
+            match.DebateSessionId,
+            match.DebateSession?.Topic == null ? null : new MatchTopicResponse(match.DebateSession.Topic.TopicId, match.DebateSession.Topic.Title),
+            usedCriteria.Select(c => new CriterionReview(c.CriteriaId, c.CriteriaName, c.MaxScore, c.Weight, c.CriterionCode)).ToList(),
+            Side("PRO"),
+            Side("CON"),
+            scoreSource == "AI" ? judgement?.Summary : null, // "Phe X thắng..." would contradict a judge who overrode the AI
+            judgement?.OverallFeedback));
+    }
+
+    /// <summary>The stage the AI evaluator scored a round as (an ARGUMENT round counts as a rebuttal).</summary>
+    private static string StageOf(RoundType type) => type switch
+    {
+        RoundType.OPENING => "opening",
+        RoundType.CLOSING => "closing",
+        _ => "rebuttal",
+    };
+
+    private sealed record SideAnalysis(SystemService.BLL.DTOs.AI.EvaluateSessionResponse? Session, List<SystemService.BLL.DTOs.AI.EvaluateRoundResponse>? Rounds);
+
+    /// <summary>
+    /// The AI's notes per side from AIJudgement.RawResponseJson ({ ProSession, ConSession, ProRounds, ConRounds }).
+    /// Unreadable JSON gives no analysis instead of failing the result.
+    /// </summary>
+    private static Dictionary<string, SideAnalysis> ParseAiAnalysis(string? rawJson)
+    {
+        var result = new Dictionary<string, SideAnalysis>();
+        if (string.IsNullOrWhiteSpace(rawJson)) return result;
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(rawJson);
+            var root = doc.RootElement;
+            if (root.ValueKind != System.Text.Json.JsonValueKind.Object) return result;
+            foreach (var (side, prefix) in new[] { ("PRO", "Pro"), ("CON", "Con") })
+            {
+                var session = root.TryGetProperty(prefix + "Session", out var s) && s.ValueKind == System.Text.Json.JsonValueKind.Object
+                    ? System.Text.Json.JsonSerializer.Deserialize<SystemService.BLL.DTOs.AI.EvaluateSessionResponse>(s.GetRawText()) : null;
+                var rounds = root.TryGetProperty(prefix + "Rounds", out var r) && r.ValueKind == System.Text.Json.JsonValueKind.Array
+                    ? System.Text.Json.JsonSerializer.Deserialize<List<SystemService.BLL.DTOs.AI.EvaluateRoundResponse>>(r.GetRawText()) : null;
+                if (session != null || rounds != null) result[side] = new SideAnalysis(session, rounds?.Where(x => x != null).ToList());
+            }
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return new Dictionary<string, SideAnalysis>();
+        }
+        return result;
+    }
+
     public async Task<ApiResponse<object>> FinalizeMatchAsync(int competitionId, int matchId, int actorId, FinalizeMatchRequest request, CancellationToken ct = default)
     {
         await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
@@ -351,7 +953,8 @@ public sealed class CompetitionTournamentService : ICompetitionTournamentService
         var match = await _db.CompetitionMatches.Include(m => m.Participants)
             .SingleOrDefaultAsync(m => m.CompetitionMatchId == matchId && m.CompetitionId == competitionId, ct);
         if (match == null) return ApiResponse<object>.FailureResponse("Match not found.", CompetitionErrorCodes.NotFound);
-        if (competition.CreatedBy != actorId) return ApiResponse<object>.FailureResponse("Only the competition creator may confirm the result.", CompetitionErrorCodes.Forbidden);
+        if (!CompetitionStaff.CanJudgeMatch(competition, match, actorId))
+            return ApiResponse<object>.FailureResponse("Only the competition creator or the judge assigned to this match may confirm the result.", CompetitionErrorCodes.Forbidden);
         if (competition.Status != "Ongoing" || match.Status != "Evaluating" || match.Participants.Count != 2 || !match.DebateSessionId.HasValue)
             return ApiResponse<object>.FailureResponse("Match is not ready for official review.", CompetitionErrorCodes.Conflict);
         if (await IsMatchParticipantAsync(competition, match, actorId, ct))
@@ -481,11 +1084,25 @@ public sealed class CompetitionTournamentService : ICompetitionTournamentService
             participant.IsWinner = participant.MatchParticipantId == winner.MatchParticipantId;
         }
 
+        var completion = await CompleteMatchAsync(competition, match, winner, decisionType, request?.DecisionReason?.Trim(), actorId, ct);
+        if (completion != null) return completion;
+        await tx.CommitAsync(ct);
+        await NotifyStatusAsync(competitionId, match, ct);
+        return ApiResponse<object>.SuccessResponse(new { match.CompetitionMatchId, match.WinnerUserId, match.WinnerTeamId });
+    }
+
+    /// <summary>
+    /// The winner is known: records the decision, moves the winner into the next match (or completes the competition
+    /// after the final) and closes rounds. Saves; the caller commits. Returns a failure, or null when done.
+    /// </summary>
+    private async Task<ApiResponse<object>?> CompleteMatchAsync(SystemService.DAL.Entities.Competition.Competition competition,
+        CompetitionMatch match, MatchParticipant winner, string decisionType, string? reason, int? finalizedByUserId, CancellationToken ct)
+    {
         match.WinnerUserId = winner.UserId;
         match.WinnerTeamId = winner.TeamId;
         match.DecisionType = decisionType;
-        match.DecisionReason = request?.DecisionReason?.Trim();
-        match.FinalizedByUserId = actorId;
+        match.DecisionReason = reason;
+        match.FinalizedByUserId = finalizedByUserId;
         match.Status = "Completed";
         match.CompletedAt = DateTime.UtcNow;
         match.UpdatedAt = match.CompletedAt;
@@ -493,7 +1110,7 @@ public sealed class CompetitionTournamentService : ICompetitionTournamentService
         if (match.NextMatchId.HasValue)
         {
             var next = await _db.CompetitionMatches.Include(m => m.Participants)
-                .SingleOrDefaultAsync(m => m.CompetitionMatchId == match.NextMatchId && m.CompetitionId == competitionId, ct);
+                .SingleOrDefaultAsync(m => m.CompetitionMatchId == match.NextMatchId && m.CompetitionId == competition.CompetitionId, ct);
             var sourceRound = await _db.CompetitionRounds.SingleAsync(r => r.CompetitionRoundId == match.CompetitionRoundId, ct);
             var targetRound = next == null ? null : await _db.CompetitionRounds.SingleAsync(r => r.CompetitionRoundId == next.CompetitionRoundId, ct);
             if (next == null || targetRound?.RoundNumber != sourceRound.RoundNumber + 1
@@ -508,16 +1125,17 @@ public sealed class CompetitionTournamentService : ICompetitionTournamentService
         }
         else
         {
-            var finalRound = await _db.CompetitionRounds.MaxAsync(r => r.CompetitionId == competitionId ? r.RoundNumber : 0, ct);
+            var finalRound = await _db.CompetitionRounds.MaxAsync(r => r.CompetitionId == competition.CompetitionId ? r.RoundNumber : 0, ct);
             var round = await _db.CompetitionRounds.SingleAsync(r => r.CompetitionRoundId == match.CompetitionRoundId, ct);
             if (round.RoundNumber != finalRound)
                 return ApiResponse<object>.FailureResponse("Only the final match may determine the champion.", CompetitionErrorCodes.Conflict);
-            if (await _db.CompetitionMatches.AnyAsync(m => m.CompetitionId == competitionId
-                && m.CompetitionMatchId != matchId && m.Status != "Completed" && m.Status != "Bye", ct)
+            if (await _db.CompetitionMatches.AnyAsync(m => m.CompetitionId == competition.CompetitionId
+                && m.CompetitionMatchId != match.CompetitionMatchId && m.Status != "Completed" && m.Status != "Bye", ct)
                 || await _db.CompetitionMatches.CountAsync(m => m.CompetitionRoundId == round.CompetitionRoundId, ct) != 1)
                 return ApiResponse<object>.FailureResponse("All earlier matches must have official results before completion.", CompetitionErrorCodes.Conflict);
             competition.Status = "Completed";
-            competition.UpdatedAt = DateTime.UtcNow;
+            competition.CompletedAt = DateTime.UtcNow;
+            competition.UpdatedAt = competition.CompletedAt;
         }
         await _db.SaveChangesAsync(ct);
         var matchRound = await _db.CompetitionRounds.SingleAsync(r => r.CompetitionRoundId == match.CompetitionRoundId, ct);
@@ -533,8 +1151,7 @@ public sealed class CompetitionTournamentService : ICompetitionTournamentService
                 nextRound.Status = "Ongoing";
         }
         await _db.SaveChangesAsync(ct);
-        await tx.CommitAsync(ct);
-        return ApiResponse<object>.SuccessResponse(new { match.CompetitionMatchId, match.WinnerUserId, match.WinnerTeamId });
+        return null;
     }
 
     private async Task<(Dictionary<long, decimal> scores, ApiResponse<object>? failure)> ValidateAndInsertJudgeScoresAsync(

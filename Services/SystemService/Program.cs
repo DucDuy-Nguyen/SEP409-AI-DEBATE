@@ -41,7 +41,9 @@ using SystemService.Middleware;
 var builder = WebApplication.CreateBuilder(args);
 
 // 1. Controllers
-builder.Services.AddControllers();
+builder.Services.AddControllers()
+    // UTC dates go out with "Z" (see UtcDateTimeConverter)
+    .AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new SystemService.Json.UtcDateTimeConverter()));
 
 // 2. DbContext
 // Real values never live in appsettings.json (public repo): user-secrets on a dev machine, environment variables
@@ -114,6 +116,17 @@ builder.Services.AddScoped<ICompetitionTeamRequestService, CompetitionTeamReques
 builder.Services.AddScoped<ICompetitionJudgeService, CompetitionJudgeService>();
 builder.Services.AddScoped<ICompetitionDebateBridgeService, CompetitionDebateBridgeService>();
 builder.Services.AddScoped<ICompetitionTournamentService, CompetitionTournamentService>();
+builder.Services.AddScoped<ICompetitionOrganizerService, CompetitionOrganizerService>();
+builder.Services.AddScoped<ICompetitionParticipationService, CompetitionParticipationService>();
+builder.Services.AddScoped<ICompetitionRealtimeNotifier, CompetitionRealtimeNotifier>();
+builder.Services.AddSingleton<IDebateRoomPresence, DebateRoomPresence>();
+// Argument recordings (camera + voice): on the server disk unless another IMediaStorage is configured
+builder.Services.AddSingleton<SystemService.BLL.Services.Debate.Interfaces.IMediaStorage>(_ => new FileSystemMediaStorage(
+    builder.Configuration["MediaStorage:RootPath"] is { Length: > 0 } mediaRoot
+        ? mediaRoot
+        : System.IO.Path.Combine(builder.Environment.ContentRootPath, "App_Data", "recordings")));
+builder.Services.AddScoped<SystemService.BLL.Services.Debate.Interfaces.IDebateRecordingService, SystemService.BLL.Services.Debate.Implementations.DebateRecordingService>();
+builder.Services.AddHostedService<SystemService.HostedServices.CompetitionNoShowWorker>();
 
 builder.Services.AddScoped<IPaymentGateway, PayOSPaymentGateway>();
 builder.Services.AddScoped<IWalletService, WalletService>();
@@ -126,7 +139,8 @@ builder.Services.AddScoped<ICreditService, CreditService>();
 
 // Singleton: one evaluation per debate session at a time, shared by every request (DebateService is scoped)
 builder.Services.AddSingleton<DebateEvaluationCoordinator>();
-builder.Services.AddSignalR();
+builder.Services.AddSignalR()
+    .AddJsonProtocol(o => o.PayloadSerializerOptions.Converters.Add(new SystemService.Json.UtcDateTimeConverter()));
 builder.Services.AddScoped<IDebateRealtimeNotifier, DebateRealtimeNotifier>();
 builder.Services.AddScoped<ICreditRealtimeNotifier, CreditRealtimeNotifier>();
 builder.Services.AddScoped<IDebateService, DebateService>();

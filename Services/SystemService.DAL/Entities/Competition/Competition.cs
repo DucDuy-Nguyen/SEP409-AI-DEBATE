@@ -18,8 +18,16 @@ namespace SystemService.DAL.Entities.Competition
         public DateTime RegistrationEnd { get; set; }
         public DateTime StartDate { get; set; }
         public DateTime? EndDate { get; set; }
+        /// <summary>When the organiser actually started it (StartDate is only the planned time).</summary>
+        public DateTime? StartedAt { get; set; }
+        /// <summary>When the final was confirmed (EndDate is only the planned time).</summary>
+        public DateTime? CompletedAt { get; set; }
         public string Status { get; set; } = "Draft";
         public bool IsPublic { get; set; } = true;
+        /// <summary>No-show rule: a side not checked in this many minutes after ScheduledAt forfeits the match.</summary>
+        public int ForfeitAfterMinutes { get; set; } = 10;
+        /// <summary>Anyone who may see the competition may watch its match rooms (otherwise players and staff only).</summary>
+        public bool AllowSpectators { get; set; } = true;
         public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
         public DateTime? UpdatedAt { get; set; }
 

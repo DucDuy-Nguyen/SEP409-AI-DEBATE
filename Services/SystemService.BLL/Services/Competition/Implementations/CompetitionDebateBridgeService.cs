@@ -23,15 +23,18 @@ namespace SystemService.BLL.Services.Competition.Implementations
         private readonly SystemDbContext _context;
         private readonly IDebateRepository _debateRepository;
         private readonly ICompetitionTeamRepository _teamRepository;
+        private readonly ICompetitionRealtimeNotifier? _notifier;
 
         public CompetitionDebateBridgeService(
             SystemDbContext context,
             IDebateRepository debateRepository,
-            ICompetitionTeamRepository teamRepository)
+            ICompetitionTeamRepository teamRepository,
+            ICompetitionRealtimeNotifier? notifier = null)
         {
             _context = context;
             _debateRepository = debateRepository;
             _teamRepository = teamRepository;
+            _notifier = notifier;
         }
 
         public async Task<ApiResponse<DebateSessionResponse>> PrepareMatchDebateAsync(
@@ -48,8 +51,9 @@ namespace SystemService.BLL.Services.Competition.Implementations
                 return ApiResponse<DebateSessionResponse>.FailureResponse("Trận đấu không tồn tại.");
             }
 
-            // The competition creator is the only official who may prepare a competition match.
-            if (matchCheck.Competition.CreatedBy != userId)
+            // The organizer or a judge of the panel prepares the match (the one who starts it will judge it).
+            if (matchCheck.Competition.CreatedBy != userId
+                && !await _context.CompetitionJudges.AnyAsync(j => j.CompetitionId == matchCheck.CompetitionId && j.UserId == userId, cancellationToken))
             {
                 return ApiResponse<DebateSessionResponse>.FailureResponse(
                     "Chỉ Ban tổ chức giải đấu mới có quyền chuẩn bị phiên tranh biện cho trận đấu.");
@@ -262,6 +266,18 @@ namespace SystemService.BLL.Services.Competition.Implementations
                 await _context.SaveChangesAsync(cancellationToken); // Evaluates RowVersion concurrency token
 
                 await transaction.CommitAsync(cancellationToken);
+
+                if (_notifier != null)
+                {
+                    await _notifier.NotifyMatchEventAsync("CompetitionMatchReady", new
+                    {
+                        competitionId = match.CompetitionId,
+                        matchId = match.CompetitionMatchId,
+                        debateSessionId = session.DebateSessionId,
+                        topicTitle = topic.Title,
+                        scheduledAt = match.ScheduledAt?.ToString("o"),
+                    }, await CompetitionStaff.MatchUserIdsAsync(_context, match.CompetitionMatchId, cancellationToken), cancellationToken);
+                }
 
                 var fullSession = await _debateRepository.GetSessionWithDetailsAsync(
                     session.DebateSessionId, cancellationToken);

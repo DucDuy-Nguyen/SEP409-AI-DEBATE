@@ -14,6 +14,10 @@ namespace SystemService.BLL.DTOs.Competition.Management
         public DateTime StartDate { get; set; }
         public DateTime? EndDate { get; set; }
         public bool IsPublic { get; set; } = true;
+        /// <summary>No-show rule in minutes after the scheduled time (1-120, default 10).</summary>
+        public int? ForfeitAfterMinutes { get; set; }
+        /// <summary>Let spectators watch the match rooms (default true). Off: players, organizer and judges only.</summary>
+        public bool AllowSpectators { get; set; } = true;
         public string? RequestId { get; set; }
     }
 }
