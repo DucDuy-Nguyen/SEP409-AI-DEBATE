@@ -58,11 +58,31 @@ namespace SystemService.Hubs
 
         public async Task JoinRoom(int sessionId)
         {
-            var groupName = GetGroupName(sessionId);
-            await Groups.AddToGroupAsync(Context.ConnectionId, groupName);
-
             var userId = GetUserId();
             var fullName = GetUserFullName();
+
+            bool isDebater = await RefreshDebaterAsync(sessionId);
+            if (!isDebater)
+            {
+                var session = await _debateRepository.GetSessionWithDetailsAsync(sessionId);
+                if (session != null)
+                {
+                    int maxParticipants = session.Format?.MaxParticipants is > 2 ? session.Format.MaxParticipants : 2;
+                    bool isFullOrActive =
+                        session.Participants.Count >= maxParticipants ||
+                        session.Status == DAL.Entities.Debate.Enums.SessionStatus.InProgress;
+                    bool isPrivileged = Context.User?.IsInRole("Admin") == true || Context.User?.IsInRole("Organizer") == true;
+                    bool isCompetition = await _debateRepository.IsSessionInCompetitionAsync(sessionId);
+
+                    if (isFullOrActive && !isPrivileged && !isCompetition)
+                    {
+                        throw new HubException("Phòng tranh biện đã đầy. Bạn không có quyền tham gia phòng này.");
+                    }
+                }
+            }
+
+            var groupName = GetGroupName(sessionId);
+            await Groups.AddToGroupAsync(Context.ConnectionId, groupName);
 
             _connectionRooms[Context.ConnectionId] = (sessionId, userId, fullName);
 
@@ -72,8 +92,6 @@ namespace SystemService.Hubs
                 pendingCts.Cancel();
                 pendingCts.Dispose();
             }
-
-            bool isDebater = await RefreshDebaterAsync(sessionId);
 
             _logger.LogInformation("User {UserId} ({FullName}) connected to debate room {SessionId} (debater: {IsDebater})", userId, fullName, sessionId, isDebater);
 
@@ -407,7 +425,21 @@ namespace SystemService.Hubs
                         {
                             try
                             {
-                                await Task.Delay(DisconnectGracePeriod, cts.Token);
+                                var delay = DisconnectGracePeriod;
+                                using (var checkScope = _scopeFactory.CreateScope())
+                                {
+                                    var repo = checkScope.ServiceProvider.GetRequiredService<IDebateRepository>();
+                                    var existing = await repo.GetSessionByIdAsync(sessionId, cts.Token);
+                                    if (existing != null &&
+                                        existing.Status == DAL.Entities.Debate.Enums.SessionStatus.Waiting &&
+                                        existing.CreatedBy == disconnectedUserId)
+                                    {
+                                        // Host closing tab in Waiting lobby: short 3s grace for F5, otherwise cancel immediately
+                                        delay = TimeSpan.FromSeconds(3);
+                                    }
+                                }
+
+                                await Task.Delay(delay, cts.Token);
 
                                 if (_connectionRooms.Values.Any(
                                     v => v.SessionId == sessionId && v.UserId == disconnectedUserId))

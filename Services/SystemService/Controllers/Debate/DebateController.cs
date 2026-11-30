@@ -158,6 +158,10 @@ namespace SystemService.Controllers.Debate
             var result = await _debateService.GetSessionDetailsAsync(userId, sessionId, cancellationToken);
             if (!result.Success)
             {
+                if (result.Errors is ApiErrorDetail detail && detail.Code == DebateErrorCodes.NotParticipant)
+                {
+                    return StatusCode(StatusCodes.Status403Forbidden, result);
+                }
                 return NotFound(result);
             }
             return Ok(result);
@@ -206,6 +210,10 @@ namespace SystemService.Controllers.Debate
             var result = await _debateService.GetTranscriptAsync(userId, sessionId, cancellationToken);
             if (!result.Success)
             {
+                if (result.Errors is ApiErrorDetail detail && detail.Code == DebateErrorCodes.NotParticipant)
+                {
+                    return StatusCode(StatusCodes.Status403Forbidden, result);
+                }
                 return NotFound(result);
             }
             return Ok(result);
@@ -443,6 +451,10 @@ namespace SystemService.Controllers.Debate
             var result = await _debateService.GetSessionEvaluationAsync(userId, sessionId, cancellationToken);
             if (!result.Success)
             {
+                if (result.Errors is ApiErrorDetail detail && detail.Code == DebateErrorCodes.NotParticipant)
+                {
+                    return StatusCode(StatusCodes.Status403Forbidden, result);
+                }
                 return NotFound(result);
             }
             return Ok(result);
