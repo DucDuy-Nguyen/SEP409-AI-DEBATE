@@ -75,3 +75,65 @@ def test_delivery_analytics_included_in_user_prompt():
     assert "MULTIMODAL DELIVERY ANALYTICS" in prompt
     assert "88.5/100" in prompt
     assert "135.0 WPM" in prompt
+
+
+# ---------------------------------------------------------------------------
+# [EVA-13] motion khong duoc rong / toan khoang trang o ca 3 request
+# ---------------------------------------------------------------------------
+_BLANK_MOTIONS = ["", "   ", chr(9) + chr(10) + " "]
+
+
+def _round_payload(motion: str) -> dict:
+    return {"motion": motion, "side": "pro", "stage": "rebuttal", "turns": [{"speaker": "learner", "text": "Mot luot noi."}]}
+
+
+def _round_result_dict(version: str) -> dict:
+    from app.schemas import CriterionScore, DebateStage, RoundEvaluationResult
+
+    criteria = [CriterionScore(name=n, score=3, reasoning="x") for n in ("Logic", "Evidence", "Relevance", "Structure", "Persuasiveness")]
+    result = RoundEvaluationResult(
+        stage=DebateStage.OPENING, round_score=6.0, criteria=criteria, consistency_note="ok", scoring_version=version
+    )
+    return result.model_dump(mode="json")
+
+
+def test_evaluate_blank_motion_returns_422():
+    for motion in _BLANK_MOTIONS:
+        response = client.post("/evaluate", json={"motion": motion, "side": "pro", "argument_text": "Noi dung."})
+        assert response.status_code == 422, repr(motion)
+
+
+def test_evaluate_round_blank_motion_returns_422():
+    for motion in _BLANK_MOTIONS:
+        assert client.post("/evaluate/round", json=_round_payload(motion)).status_code == 422, repr(motion)
+
+
+def test_evaluate_session_blank_motion_returns_422():
+    for motion in _BLANK_MOTIONS:
+        body = {"motion": motion, "side": "pro", "rounds": [_round_result_dict("v2_4x25")]}
+        assert client.post("/evaluate/session", json=body).status_code == 422, repr(motion)
+
+
+# ---------------------------------------------------------------------------
+# [EVA-34] Session tra 422 (message ro rang) khi cac round khac scoring_version
+# ---------------------------------------------------------------------------
+def test_evaluate_session_mixed_scoring_versions_returns_422_with_clear_message():
+    body = {"motion": "THBT mang xa hoi", "side": "pro", "rounds": [_round_result_dict("v1_5x20"), _round_result_dict("v2_4x25")]}
+
+    response = client.post("/evaluate/session", json=body)
+
+    assert response.status_code == 422
+    message = response.json()["detail"][0]["msg"]
+    assert "scoring_version khac nhau" in message
+    assert "rounds[0]=v1_5x20" in message and "rounds[1]=v2_4x25" in message
+
+
+def test_openapi_describes_motion_and_session_rounds_constraints():
+    schemas = client.get("/openapi.json").json()["components"]["schemas"]
+
+    for name in ("ArgumentEvaluationRequest", "RoundEvaluationRequest", "SessionEvaluationRequest"):
+        motion = schemas[name]["properties"]["motion"]
+        assert motion["minLength"] == 1
+        assert "khong duoc rong" in motion["description"]
+    rounds = schemas["SessionEvaluationRequest"]["properties"]["rounds"]["description"]
+    assert "scoring_version" in rounds and "422" in rounds
