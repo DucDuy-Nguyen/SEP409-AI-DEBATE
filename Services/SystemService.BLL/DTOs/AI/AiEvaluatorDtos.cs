@@ -23,7 +23,8 @@ namespace SystemService.BLL.DTOs.AI
         [property: JsonPropertyName("stage")] string Stage,
         [property: JsonPropertyName("argument_text")] string ArgumentText,
         [property: JsonPropertyName("opponent_argument_text")] string? OpponentArgumentText = null,
-        [property: JsonPropertyName("delivery_analytics")] DeliveryAnalyticsDto? DeliveryAnalytics = null
+        [property: JsonPropertyName("delivery_analytics")] DeliveryAnalyticsDto? DeliveryAnalytics = null,
+        [property: JsonPropertyName("topic"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Topic = null
     );
 
     public record CriterionScoreDto(
@@ -149,7 +150,8 @@ namespace SystemService.BLL.DTOs.AI
     public record CoachingResultDto(
         [property: JsonPropertyName("focus_criteria")] List<CriterionCoachingDto> FocusCriteria,
         [property: JsonPropertyName("idea_development")] IdeaDevelopmentDto IdeaDevelopment,
-        [property: JsonPropertyName("raw_model_output")] string? RawModelOutput = null
+        [property: JsonPropertyName("raw_model_output")] string? RawModelOutput = null,
+        [property: JsonPropertyName("suggested_evidence"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] List<EvidenceCitationDto>? SuggestedEvidence = null
     );
 
     public record ArgumentCoachingRequest(

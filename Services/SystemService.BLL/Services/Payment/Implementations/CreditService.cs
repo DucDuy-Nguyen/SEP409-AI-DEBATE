@@ -470,8 +470,11 @@ namespace SystemService.BLL.Services.Payment.Implementations
                         throw new InvalidOperationException("AI Evaluator returned an invalid argument evaluation.");
                     }
 
-                    var coachRes = await _aiEvaluatorClient.CoachArgumentAsync(
-                        new ArgumentCoachingRequest(evalReq, evalRes), timeoutCts.Token);
+                    var ragTopic = TopicCategories.EvidenceTopic(session.Topic?.Category);
+                    var coachReq = new ArgumentCoachingRequest(
+                        evalReq with { Topic = ragTopic },
+                        evalRes);
+                    var coachRes = await _aiEvaluatorClient.CoachArgumentAsync(coachReq, timeoutCts.Token);
 
                     if (coachRes == null || coachRes.FocusCriteria == null || coachRes.FocusCriteria.Count == 0 || coachRes.IdeaDevelopment == null)
                     {

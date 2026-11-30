@@ -45,7 +45,28 @@ _ROUND_INTERACTION_TASK_BY_CONTEXT: dict[ArgumentContext, str] = {
 }
 
 
-def _build_coaching_system_prompt(rubric_text: str, subject: str, extra_task: str = "") -> str:
+def _build_coaching_system_prompt(
+    rubric_text: str, subject: str, extra_task: str = "", has_verified_evidence: bool = False
+) -> str:
+    evidence_rule = (
+        """- CO DAN CHUNG DA KIEM DUYET: Ben duoi co muc [DAN CHUNG DA KIEM DUYET] lay tu kho tri thuc cua he thong. \
+Ban DUOC PHEP (va nen) goi y learner su dung cac so lieu/su kien CO MAT TRONG MUC DO (kem dung ten nguon/trich dan) \
+trong phan "application" (neu goi y cho Evidence) va "evidence_to_look_for". \
+NGOAI cac dan chung trong muc [DAN CHUNG DA KIEM DUYET], TUYET DOI KHONG bia them so lieu, ty le phan tram, \
+ten nghien cuu, ten to chuc, nam hay nguon cu the khac."""
+        if has_verified_evidence
+        else """- KHONG bia so lieu, ty le phan tram, ten nghien cuu, ten to chuc, nam hay \
+nguon cu the. KHONG neu ten quoc gia/thanh pho/su kien cu the nhu la vi du \
+"da xay ra" (vi du KHONG viet "cac thanh pho nhu X, Y da ap dung chinh sach \
+nay") — nhung khang dinh do co the sai. Chi mo ta LOAI dan chung (vi du: "so \
+lieu thong ke ve ty le ... tu co quan y te", "nghien cuu so sanh truoc/sau ...", \
+"case study tu cac do thi da ap dung chinh sach tuong tu"), de learner tu tim \
+va kiem chung.
+- Rang buoc tren ap dung CA KHI dua vi du minh hoa: KHONG viet kieu "vi du: ty \
+le tang 30% ..." hay "vi du: 2 gio/ngay ...". Neu can minh hoa thi de trong \
+con so (vi du "ty le ...% nguoi dung ...") hoac mo ta dinh tinh. CHI duoc nhac \
+lai con so DA CO SAN trong bai cua learner."""
+    )
     return f"""Ban la huan luyen vien tranh bien, giup 1 nguoi tranh bien (learner) CAI \
 THIEN {subject}, dua tren ket qua cham diem DA CO san.
 
@@ -70,22 +91,12 @@ tieu chi nay.
    - "directions": 2-4 huong dao sau luan diem do (vi du: giai thich co che \
 vi sao dieu do xay ra, tac dong den ai va o muc do nao, so sanh voi phuong an \
 nguoc lai...).
-   - "evidence_to_look_for": cac LOAI dan chung nen tim de ho tro luan diem.
+   - "evidence_to_look_for": cac LOAI dan chung nen tim (hoac dan chung da kiem duyet neu co) de ho tro luan diem.
 
 [RANG BUOC BAT BUOC]
 - KHONG viet lai bai, KHONG viet doan van mau thay learner — chi goi y huong \
 de learner TU viet.
-- KHONG bia so lieu, ty le phan tram, ten nghien cuu, ten to chuc, nam hay \
-nguon cu the. KHONG neu ten quoc gia/thanh pho/su kien cu the nhu la vi du \
-"da xay ra" (vi du KHONG viet "cac thanh pho nhu X, Y da ap dung chinh sach \
-nay") — nhung khang dinh do co the sai. Chi mo ta LOAI dan chung (vi du: "so \
-lieu thong ke ve ty le ... tu co quan y te", "nghien cuu so sanh truoc/sau ...", \
-"case study tu cac do thi da ap dung chinh sach tuong tu"), de learner tu tim \
-va kiem chung.
-- Rang buoc tren ap dung CA KHI dua vi du minh hoa: KHONG viet kieu "vi du: ty \
-le tang 30% ..." hay "vi du: 2 gio/ngay ...". Neu can minh hoa thi de trong \
-con so (vi du "ty le ...% nguoi dung ...") hoac mo ta dinh tinh. CHI duoc nhac \
-lai con so DA CO SAN trong bai cua learner.
+{evidence_rule}
 - KHONG cham lai, KHONG ban ve diem so — diem da duoc chot o buoc cham.
 - Bam sat noi dung learner THUC SU da viet, KHONG gan cho learner y ho khong noi.
 
@@ -102,6 +113,18 @@ lai con so DA CO SAN trong bai cua learner.
 }}"""
 
 
+def _format_verified_evidence_block(retrieved_facts: list) -> str:
+    lines = []
+    for idx, fact in enumerate(retrieved_facts, start=1):
+        content = str(getattr(fact, "content", "") or "").strip()[:300]
+        citation = str(getattr(fact, "citation", "") or "").strip()
+        if citation:
+            lines.append(f"{idx}. {content} (Nguon: {citation})")
+        else:
+            lines.append(f"{idx}. {content}")
+    return "[DAN CHUNG DA KIEM DUYET - chi dung cac so lieu/nguon trong danh sach nay]\n" + "\n".join(lines)
+
+
 def _build_coaching_user_prompt(
     original_text: str,
     criteria: list[CriterionScore],
@@ -109,6 +132,7 @@ def _build_coaching_user_prompt(
     summary: str,
     weaknesses: list[str],
     focus_names: list[str],
+    retrieved_facts: list | None = None,
 ) -> str:
     """original_text la phan bai goc dung lai DUNG nhu luc cham (KHONG dua
     raw_model_output vao)."""
@@ -122,10 +146,16 @@ def _build_coaching_user_prompt(
         + f"\nDiem yeu: {weaknesses_text}",
         "[TIEU CHI CAN GOI Y - dung va du, dung thu tu]\n" + ", ".join(focus_names),
     ]
+    if retrieved_facts:
+        parts.append(_format_verified_evidence_block(retrieved_facts))
     return "\n\n".join(parts)
 
 
-def build_coaching_prompt(req: ArgumentCoachingRequest, focus_names: list[str]) -> tuple[str, str]:
+def build_coaching_prompt(
+    req: ArgumentCoachingRequest,
+    focus_names: list[str],
+    retrieved_facts: list | None = None,
+) -> tuple[str, str]:
     """Argument-level. Tra ve (system_prompt, user_prompt). Mo ta tieu chi dung
     theo ArgumentContext suy ra tu req.request (co/khong opponent_argument_text)."""
     context = infer_argument_context(req.request)
@@ -138,11 +168,19 @@ def build_coaching_prompt(req: ArgumentCoachingRequest, focus_names: list[str]) 
         evaluation.overall_reasoning,
         evaluation.weaknesses,
         focus_names,
+        retrieved_facts=retrieved_facts,
     )
-    return _build_coaching_system_prompt(rubric_text, _ARGUMENT_SUBJECT), user_prompt
+    return (
+        _build_coaching_system_prompt(rubric_text, _ARGUMENT_SUBJECT, has_verified_evidence=bool(retrieved_facts)),
+        user_prompt,
+    )
 
 
-def build_round_coaching_prompt(req: RoundCoachingRequest, focus_names: list[str]) -> tuple[str, str]:
+def build_round_coaching_prompt(
+    req: RoundCoachingRequest,
+    focus_names: list[str],
+    retrieved_facts: list | None = None,
+) -> tuple[str, str]:
     """Round-level. Context suy tu req.request.turns (co/khong luot OPPONENT) —
     tai su dung infer_round_context cua round_prompt.py."""
     context = infer_round_context(req.request)
@@ -155,8 +193,12 @@ def build_round_coaching_prompt(req: RoundCoachingRequest, focus_names: list[str
         evaluation.consistency_note,
         evaluation.weaknesses,
         focus_names,
+        retrieved_facts=retrieved_facts,
     )
     system_prompt = _build_coaching_system_prompt(
-        rubric_text, _ROUND_SUBJECT, _ROUND_INTERACTION_TASK_BY_CONTEXT[context]
+        rubric_text,
+        _ROUND_SUBJECT,
+        _ROUND_INTERACTION_TASK_BY_CONTEXT[context],
+        has_verified_evidence=bool(retrieved_facts),
     )
     return system_prompt, user_prompt
