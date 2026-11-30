@@ -118,19 +118,17 @@ def test_missing_progress_trend_raises():
         evaluate_session(_sample_session_request(), llm_client=client)
 
 
-def test_session_accepts_mixed_scoring_versions_and_pins_to_the_first_round():
-    """Session KHONG tu choi (422) khi cac round khac scoring_version: ghim theo round DAU TIEN (quyet dinh o muc 3.15)."""
+def test_session_rejects_mixed_scoring_versions_with_clear_message():
+    """[EVA-34] Session KHONG ghim theo round dau: round khac scoring_version -> ValidationError (422 qua API)."""
     old = _make_round(DebateStage.OPENING, 6.0).model_copy(update={"scoring_version": "v1_5x20"})
     new = _make_round(DebateStage.REBUTTAL, 8.0).model_copy(update={"scoring_version": "v2_4x25"})
 
-    req = SessionEvaluationRequest(motion="m", side=DebateSide.PRO, rounds=[old, new])  # khong nem ValidationError
-    result = evaluate_session(req, llm_client=FakeLLMClient([json.dumps(VALID_SESSION_PAYLOAD)]))
-    assert result.scoring_version == "v1_5x20"
-    assert result.overall_score == 7.0  # van la trung binh round_score cua ca hai round
-
-    req_reversed = SessionEvaluationRequest(motion="m", side=DebateSide.PRO, rounds=[new, old])
-    result_reversed = evaluate_session(req_reversed, llm_client=FakeLLMClient([json.dumps(VALID_SESSION_PAYLOAD)]))
-    assert result_reversed.scoring_version == "v2_4x25"
+    for rounds in ([old, new], [new, old]):
+        with pytest.raises(ValidationError) as exc:
+            SessionEvaluationRequest(motion="m", side=DebateSide.PRO, rounds=rounds)
+        text = str(exc.value)
+        assert "scoring_version khac nhau" in text
+        assert f"rounds[0]={rounds[0].scoring_version}" in text and f"rounds[1]={rounds[1].scoring_version}" in text
 
 
 def test_session_result_carries_the_common_scoring_version_and_missing_means_legacy():
