@@ -253,6 +253,16 @@ namespace SystemService.BLL.Services.Payment.Implementations
                     DebateErrorCodes.SessionNotFound);
             }
 
+            // A competition match is played without AI help: refuse before anything is charged,
+            // whatever the session status (the FE hides the button; this stops direct API calls).
+            if (await _context.CompetitionMatches.AsNoTracking()
+                    .AnyAsync(m => m.DebateSessionId == session.DebateSessionId, cancellationToken))
+            {
+                return ApiResponse<AiHintResponse>.FailureWithCode(
+                    "Không thể dùng gợi ý AI trong trận đấu của giải.",
+                    DebateErrorCodes.HintNotAllowedInCompetition);
+            }
+
             if (session.Status == SessionStatus.Cancelled)
             {
                 return ApiResponse<AiHintResponse>.FailureWithCode(

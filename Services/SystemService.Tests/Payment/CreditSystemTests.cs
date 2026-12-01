@@ -634,6 +634,66 @@ namespace SystemService.Tests.Payment
         }
 
         [Fact]
+        public async Task AiHint_InACompetitionMatch_Forbidden_WithoutDeductingCredits()
+        {
+            SetBalance(Member1Id, 50);
+
+            int sessionId;
+            using (var ctx = CreateContext())
+            {
+                var debateService = NewDebateService(ctx);
+                var created = await debateService.CreateP2pSessionAsync(Member1Id, new CreateP2pSessionRequest
+                {
+                    TopicId = 1, Title = "Match", Topic = "Match", UserSide = DebateSide.PRO, IsAI = false
+                });
+                sessionId = created.Data!.SessionId;
+                await debateService.JoinP2pSessionAsync(Member2Id, sessionId, new JoinSessionRequest());
+                await debateService.StartDebateSessionAsync(Member1Id, sessionId);
+            }
+            using (var ctx = CreateContext())
+            {
+                var now = DateTime.UtcNow;
+                var competition = new SystemService.DAL.Entities.Competition.Competition
+                {
+                    Title = "Cup", CreatedBy = Member3Id, CompetitionType = "INDIVIDUAL", Status = "Ongoing", MaxParticipants = 2,
+                    RegistrationStart = now.AddDays(-3), RegistrationEnd = now.AddDays(-2), StartDate = now.AddDays(-1),
+                };
+                ctx.Competitions.Add(competition);
+                ctx.SaveChanges();
+                var round = new CompetitionRound { CompetitionId = competition.CompetitionId, RoundNumber = 1, RoundName = "Final", Status = "Ongoing" };
+                ctx.CompetitionRounds.Add(round);
+                ctx.SaveChanges();
+                ctx.CompetitionMatches.Add(new CompetitionMatch
+                {
+                    CompetitionId = competition.CompetitionId, CompetitionRoundId = round.CompetitionRoundId,
+                    DebateSessionId = sessionId, MatchNumber = 1, Status = "InProgress",
+                });
+                ctx.SaveChanges();
+            }
+
+            using (var ctx = CreateContext())
+            {
+                var evaluator = new FakeAiEvaluatorClient();
+                var controller = CreateCreditsController(NewCreditService(ctx, evaluator), Member1Id);
+                var action = await controller.RequestArgumentHint(new AiHintRequest
+                {
+                    SessionId = sessionId,
+                    DraftText = "Help me win",
+                    RequestId = $"match-{Guid.NewGuid():N}"
+                }, CancellationToken.None);
+
+                var forbidden = Assert.IsType<ObjectResult>(action);
+                Assert.Equal(StatusCodes.Status403Forbidden, forbidden.StatusCode);
+                var payload = Assert.IsType<ApiResponse<AiHintResponse>>(forbidden.Value);
+                Assert.Equal("Không thể dùng gợi ý AI trong trận đấu của giải.", payload.Message);
+                Assert.Equal("HINT_NOT_ALLOWED_IN_COMPETITION", (payload.Errors as ApiErrorDetail)?.Code ?? payload.Code);
+                Assert.Equal(0, evaluator.Calls);
+            }
+            Assert.Equal(50, GetBalance(Member1Id));
+            Assert.Empty(GetTransactions(Member1Id));
+        }
+
+        [Fact]
         public async Task AiHint_SessionCompletedOrWaiting_RejectedWithoutDeductingCredits()
         {
             SetBalance(Member1Id, 50);
