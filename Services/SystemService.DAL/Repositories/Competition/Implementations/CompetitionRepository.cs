@@ -97,6 +97,29 @@ namespace SystemService.DAL.Repositories.Competition.Implementations
             return await _context.Competitions.AnyAsync(c => c.CompetitionId == id, cancellationToken);
         }
 
+        public async Task<List<int>> GetMemberUserIdsAsync(int competitionId, CancellationToken cancellationToken = default)
+        {
+            var players = await _context.CompetitionRegistrations
+                .Where(r => r.CompetitionId == competitionId && r.Status == "Approved")
+                .Select(r => r.UserId).ToListAsync(cancellationToken);
+            var captains = await _context.CompetitionTeams
+                .Where(t => t.CompetitionId == competitionId && t.Status == "Active")
+                .Select(t => t.CaptainUserId).ToListAsync(cancellationToken);
+            var members = await _context.CompetitionTeamMembers
+                .Where(m => m.Team.CompetitionId == competitionId && m.Team.Status == "Active")
+                .Select(m => m.UserId).ToListAsync(cancellationToken);
+            var judges = await _context.CompetitionJudges
+                .Where(j => j.CompetitionId == competitionId)
+                .Select(j => j.UserId).ToListAsync(cancellationToken);
+            return players.Concat(captains).Concat(members).Concat(judges).Distinct().ToList();
+        }
+
+        public async Task<bool> IsStaffAsync(int competitionId, int userId, CancellationToken cancellationToken = default)
+        {
+            return await _context.Competitions.AnyAsync(c => c.CompetitionId == competitionId
+                && (c.CreatedBy == userId || c.Judges.Any(j => j.UserId == userId)), cancellationToken);
+        }
+
         public async Task<List<CompetitionRound>> GetRoundsWithMatchesAsync(int competitionId, CancellationToken cancellationToken = default)
         {
             return await _context.CompetitionRounds.AsNoTracking()
@@ -106,12 +129,13 @@ namespace SystemService.DAL.Repositories.Competition.Implementations
                 .ToListAsync(cancellationToken);
         }
 
-        public async Task<bool> StartWithReadyMatchesAsync(int competitionId, CancellationToken cancellationToken = default)
+        public async Task<bool> StartWithReadyMatchesAsync(int competitionId, CancellationToken cancellationToken = default, DateTime? startedAt = null)
         {
             await using var transaction = await _context.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, cancellationToken);
             var changed = await _context.Competitions
                 .Where(c => c.CompetitionId == competitionId && c.Status == "RegistrationClosed")
                 .ExecuteUpdateAsync(s => s.SetProperty(c => c.Status, "Ongoing")
+                    .SetProperty(c => c.StartedAt, startedAt ?? DateTime.UtcNow)
                     .SetProperty(c => c.UpdatedAt, DateTime.UtcNow), cancellationToken);
             if (changed != 1) return false;
 

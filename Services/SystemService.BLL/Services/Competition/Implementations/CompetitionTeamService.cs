@@ -56,6 +56,9 @@ namespace SystemService.BLL.Services.Competition.Implementations
             if (competition.MaxParticipants.HasValue && competition.MaxParticipants.Value % 2 != 0)
                 return ApiResponse<CompetitionTeamResponse>.FailureResponse("TEAM MaxParticipants must be even.");
 
+            if (await _competitionRepository.IsStaffAsync(competitionId, captainUserId, cancellationToken))
+                return ApiResponse<CompetitionTeamResponse>.FailureResponse("The organizer and the judges of a competition cannot take part in it.", CompetitionErrorCodes.Conflict);
+
             bool isAlreadyInTeam = await _teamRepository.IsUserCaptainOrMemberInCompetitionAsync(competitionId, captainUserId, cancellationToken);
             if (isAlreadyInTeam)
             {

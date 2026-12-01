@@ -51,10 +51,20 @@ class DeliveryAnalytics(BaseModel):
     emotion_breakdown: dict[str, float] = Field(default_factory=dict, description="Phan bo % hoac so khung hinh cua 7 cam xuc")
 
 
+def _motion_not_blank(v: str) -> str:
+    """[EVA-13] motion khong duoc rong / toan khoang trang (giong argument_text) -> 422."""
+    if not v.strip():
+        raise ValueError("motion khong duoc de trong")
+    return v
+
+
+MOTION_DESCRIPTION = "Chu de tranh bien (motion); khong duoc rong hoac chi gom khoang trang, vi du: 'THBT social media does more harm than good'"
+
+
 class ArgumentEvaluationRequest(BaseModel):
     """Input: 1 luot lap luan cua learner can duoc cham diem."""
 
-    motion: str = Field(..., description="Chu de tranh bien, vi du: 'THBT social media does more harm than good'")
+    motion: str = Field(..., min_length=1, description=MOTION_DESCRIPTION)
     side: DebateSide = Field(..., description="Learner dang dung ve phia Pro hay Con")
     stage: DebateStage = Field(default=DebateStage.REBUTTAL, description="Giai doan cua lap luan")
     argument_text: str = Field(..., min_length=1, description="Noi dung lap luan can cham")
@@ -73,6 +83,11 @@ class ArgumentEvaluationRequest(BaseModel):
             "Bo trong, hoac service tat RAG_ENABLED, thi cham y nhu truoc"
         ),
     )
+
+    @field_validator("motion")
+    @classmethod
+    def motion_not_blank(cls, v: str) -> str:
+        return _motion_not_blank(v)
 
     @field_validator("argument_text")
     @classmethod
@@ -236,7 +251,7 @@ _ROUND_NUMBER_OF_STAGE = {DebateStage.OPENING: 1, DebateStage.REBUTTAL: 2, Debat
 class RoundEvaluationRequest(BaseModel):
     """Input: toan bo cac luot noi trong 1 round (1 giai doan) cua 1 learner."""
 
-    motion: str
+    motion: str = Field(..., min_length=1, description=MOTION_DESCRIPTION)
     side: DebateSide = Field(..., description="Phia cua learner dang duoc cham (khong phai doi phuong)")
     stage: DebateStage
     turns: list[ArgumentTurn] = Field(..., min_length=1, description="Cac luot noi theo dung thu tu thoi gian")
@@ -250,6 +265,11 @@ class RoundEvaluationRequest(BaseModel):
     check_evidence: bool = Field(
         default=True, description="false: khong kiem chung round nay (vd phe AI trong AI practice)"
     )
+
+    @field_validator("motion")
+    @classmethod
+    def motion_not_blank(cls, v: str) -> str:
+        return _motion_not_blank(v)
 
     @field_validator("turns")
     @classmethod
@@ -304,7 +324,7 @@ class RoundEvaluationResult(BaseModel):
     raw_model_output: Optional[str] = None
     scoring_version: str = Field(
         default=SCORING_VERSION_LEGACY,
-        description="Phien ban cong thuc diem tong (v1_5x20 cu, v2_4x25 moi); Session ghim theo round dau tien",
+        description="Phien ban cong thuc diem tong (v1_5x20 cu, v2_4x25 moi); Session tra 422 neu cac round khac phien ban",
     )
     evidence_checks: list[TurnEvidenceCheck] = Field(
         default_factory=list, description="Kiem chung tung luot learner; rong khi khong co topic / RAG tat / check_evidence=false"
@@ -329,12 +349,37 @@ class SessionEvaluationRequest(BaseModel):
     tranh ton chi phi cham lai va dam bao diem tong minh bach, kiem chung duoc.
     """
 
-    motion: str
+    motion: str = Field(..., min_length=1, description=MOTION_DESCRIPTION)
     side: DebateSide
-    rounds: list[RoundEvaluationResult] = Field(..., min_length=1)
+    rounds: list[RoundEvaluationResult] = Field(
+        ...,
+        min_length=1,
+        description=(
+            "Ket qua cac round da cham. TAT CA round phai co CUNG scoring_version (v2_4x25 hien hanh, v1_5x20 cu); "
+            "neu khac nhau tra 422 vi diem tong Session la trung binh round_score, khong the tron hai thang diem"
+        ),
+    )
     skipped_stages: list[DebateStage] = Field(
         default_factory=list, description="Cac giai doan learner khong phat bieu; moi giai doan tinh 0 diem trong overall_score"
     )
+
+    @field_validator("motion")
+    @classmethod
+    def motion_not_blank(cls, v: str) -> str:
+        return _motion_not_blank(v)
+
+    @model_validator(mode="after")
+    def rounds_must_share_scoring_version(self):
+        """[EVA-34] Khong ghim theo round dau: round khac scoring_version -> 422 voi message ro rang."""
+        versions = {r.scoring_version for r in self.rounds}
+        if len(versions) > 1:
+            by_round = ", ".join(f"rounds[{i}]={r.scoring_version}" for i, r in enumerate(self.rounds))
+            raise ValueError(
+                f"Cac round co scoring_version khac nhau ({by_round}): diem tong Session la trung binh round_score "
+                "nen khong the tron hai thang diem. Hay chi gui cac round cung scoring_version "
+                "(cham lai cac round cu bang phien ban hien hanh)."
+            )
+        return self
 
     @model_validator(mode="after")
     def skipped_stages_must_be_consistent(self) -> "SessionEvaluationRequest":
@@ -364,7 +409,7 @@ class SessionEvaluationResult(BaseModel):
     overall_suggestions: list[str] = Field(default_factory=list)
     raw_model_output: Optional[str] = None
     scoring_version: str = Field(
-        default=SCORING_VERSION_LEGACY, description="Phien ban cong thuc diem tong cua ROUND DAU TIEN (Session ghim theo round dau; khong kiem tra/loai cac round khac phien ban)"
+        default=SCORING_VERSION_LEGACY, description="Phien ban cong thuc diem tong, chung cho tat ca round dau vao (Session tu choi round khac phien ban bang 422)"
     )
 
 

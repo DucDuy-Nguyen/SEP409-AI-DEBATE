@@ -16,6 +16,8 @@ namespace SystemService.DAL.Configurations.Competition
             builder.Property(e => e.CompetitionType).HasMaxLength(30).IsRequired();
             builder.Property(e => e.Status).HasMaxLength(30).HasDefaultValue("Draft").IsRequired();
             builder.Property(e => e.IsPublic).HasDefaultValue(true);
+            builder.Property(e => e.ForfeitAfterMinutes).HasDefaultValue(10);
+            builder.Property(e => e.AllowSpectators).HasDefaultValue(true);
             builder.Property(e => e.CreatedAt).HasDefaultValueSql("GETDATE()");
 
             builder.HasOne(e => e.Creator)

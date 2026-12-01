@@ -67,3 +67,6 @@ appsettings.Local.json
 *.pem
 *.key
 secrets.json
+
+# Debate recordings (camera / voice) stored on the dev server disk
+**/App_Data/

@@ -16,10 +16,11 @@ public sealed class CompetitionTournamentController : ControllerBase
 
     private int? ActorId => int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ? id : null;
 
+    /// <summary>GET bracket?preview=true: before the draw, the tree sized for the approved entrants (IsPreview).</summary>
     [HttpGet("bracket")]
-    public async Task<IActionResult> GetBracket(int competitionId, CancellationToken ct)
+    public async Task<IActionResult> GetBracket(int competitionId, [FromQuery] bool preview, CancellationToken ct)
     {
-        var result = await _service.GetBracketAsync(competitionId, ct, ActorId);
+        var result = await _service.GetBracketAsync(competitionId, ct, ActorId, preview);
         return result.Success ? Ok(result) : CompetitionHttpErrors.Map(this, result);
     }
 
@@ -30,12 +31,37 @@ public sealed class CompetitionTournamentController : ControllerBase
         return result.Success ? Ok(result) : CompetitionHttpErrors.Map(this, result);
     }
 
+    /// <summary>
+    /// The official result of a decided match (Status Completed): winner, total per side, score of each criterion in each
+    /// round with feedback, and the AI analysis. 409 until the result is published. Same audience as the bracket,
+    /// plus the match's players, the judges and the organiser.
+    /// </summary>
+    [HttpGet("matches/{matchId:int}/result")]
+    public async Task<IActionResult> GetMatchResult(int competitionId, int matchId, CancellationToken ct)
+    {
+        var result = await _service.GetMatchResultAsync(competitionId, matchId, ActorId, ct);
+        return result.Success ? Ok(result) : CompetitionHttpErrors.Map(this, result);
+    }
+
+    /// <summary>Creates the bracket: random draw without a body, or the owner's placement with { seats: [...] }.</summary>
     [Authorize]
     [HttpPost("bracket")]
-    public async Task<IActionResult> GenerateBracket(int competitionId, CancellationToken ct)
+    public async Task<IActionResult> GenerateBracket(int competitionId,
+        [FromBody(EmptyBodyBehavior = Microsoft.AspNetCore.Mvc.ModelBinding.EmptyBodyBehavior.Allow)] GenerateBracketRequest? request,
+        CancellationToken ct)
     {
         if (ActorId is not int actor) return Unauthorized(ApiResponse<object>.FailureResponse("Unauthorized access."));
-        var result = await _service.GenerateBracketAsync(competitionId, actor, ct);
+        var result = await _service.GenerateBracketAsync(competitionId, actor, ct, request?.Seats);
+        return result.Success ? Ok(result) : CompetitionHttpErrors.Map(this, result);
+    }
+
+    /// <summary>Owner only, before the start and before any debate: removes the bracket so it can be placed again.</summary>
+    [Authorize]
+    [HttpDelete("bracket")]
+    public async Task<IActionResult> DeleteBracket(int competitionId, CancellationToken ct)
+    {
+        if (ActorId is not int actor) return Unauthorized(ApiResponse<object>.FailureResponse("Unauthorized access."));
+        var result = await _service.DeleteBracketAsync(competitionId, actor, ct);
         return result.Success ? Ok(result) : CompetitionHttpErrors.Map(this, result);
     }
 
@@ -45,6 +71,26 @@ public sealed class CompetitionTournamentController : ControllerBase
     {
         if (ActorId is not int actor) return Unauthorized(ApiResponse<object>.FailureResponse("Unauthorized access."));
         var result = await _service.AssignJudgeAsync(competitionId, matchId, actor, request.JudgeUserId, ct);
+        return result.Success ? Ok(result) : CompetitionHttpErrors.Map(this, result);
+    }
+
+    /// <summary>A player of the match checks in ("I am here").</summary>
+    [Authorize]
+    [HttpPost("matches/{matchId:int}/check-in")]
+    public async Task<IActionResult> CheckIn(int competitionId, int matchId, CancellationToken ct)
+    {
+        if (ActorId is not int actor) return Unauthorized(ApiResponse<object>.FailureResponse("Unauthorized access."));
+        var result = await _service.CheckInAsync(competitionId, matchId, actor, ct);
+        return result.Success ? Ok(result) : CompetitionHttpErrors.Map(this, result);
+    }
+
+    /// <summary>Organizer or panel judge: a side forfeits (absent, withdrew...); the other side wins.</summary>
+    [Authorize]
+    [HttpPost("matches/{matchId:int}/forfeit")]
+    public async Task<IActionResult> Forfeit(int competitionId, int matchId, [FromBody] ForfeitMatchRequest request, CancellationToken ct)
+    {
+        if (ActorId is not int actor) return Unauthorized(ApiResponse<object>.FailureResponse("Unauthorized access."));
+        var result = await _service.ForfeitMatchAsync(competitionId, matchId, actor, request?.ForfeitSide ?? "", request?.Reason, ct);
         return result.Success ? Ok(result) : CompetitionHttpErrors.Map(this, result);
     }
 

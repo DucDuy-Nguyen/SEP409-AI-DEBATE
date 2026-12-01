@@ -95,6 +95,38 @@ namespace SystemService.BLL.DTOs.Competition.Management
             }
         }
 
+        private int? _forfeitAfterMinutes;
+
+        /// <summary>No-show rule in minutes after the scheduled time (1-120). Can change until the competition ends.</summary>
+        public int? ForfeitAfterMinutes
+        {
+            get => _forfeitAfterMinutes;
+            set
+            {
+                _forfeitAfterMinutes = value;
+                HasForfeitAfterMinutes = true;
+            }
+        }
+
+        [JsonIgnore]
+        public bool HasForfeitAfterMinutes { get; private set; }
+
+        private bool? _allowSpectators;
+
+        /// <summary>Let spectators watch the match rooms. Can change until the competition ends.</summary>
+        public bool? AllowSpectators
+        {
+            get => _allowSpectators;
+            set
+            {
+                _allowSpectators = value;
+                HasAllowSpectators = true;
+            }
+        }
+
+        [JsonIgnore]
+        public bool HasAllowSpectators { get; private set; }
+
         public bool? IsPublic
         {
             get => _isPublic;
@@ -135,6 +167,6 @@ namespace SystemService.BLL.DTOs.Competition.Management
         [JsonIgnore]
         public bool HasAnyProperty => HasTitle || HasDescription || HasFormatId || HasMaxParticipants ||
                                       HasRegistrationStart || HasRegistrationEnd || HasStartDate ||
-                                      HasEndDate || HasIsPublic;
+                                      HasEndDate || HasIsPublic || HasForfeitAfterMinutes || HasAllowSpectators;
     }
 }

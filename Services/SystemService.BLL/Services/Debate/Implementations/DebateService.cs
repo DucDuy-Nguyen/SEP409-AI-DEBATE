@@ -72,8 +72,12 @@ namespace SystemService.BLL.Services.Debate.Implementations
             IWalletRepository? walletRepository = null,
             ICreditService? creditService = null,
             ICreditRealtimeNotifier? creditNotifier = null,
-            IEntitlementService? entitlementService = null)
+            IEntitlementService? entitlementService = null,
+            SystemService.BLL.Services.Competition.Interfaces.ICompetitionRealtimeNotifier? competitionNotifier = null,
+            SystemService.BLL.Services.Competition.Interfaces.ICompetitionTournamentService? competitionTournament = null)
         {
+            _competitionNotifier = competitionNotifier;
+            _competitionTournament = competitionTournament;
             _debateRepository = debateRepository;
             _userRepository = userRepository;
             _aiEvaluatorClient = aiEvaluatorClient;
@@ -89,6 +93,38 @@ namespace SystemService.BLL.Services.Debate.Implementations
                 _logger?.LogWarning("DebateEvaluationCoordinator is not registered: concurrent requests may evaluate the same debate twice.");
             }
             _evaluationCoordinator = evaluationCoordinator ?? new DebateEvaluationCoordinator();
+        }
+
+        private readonly SystemService.BLL.Services.Competition.Interfaces.ICompetitionRealtimeNotifier? _competitionNotifier;
+        // Competition match: a player leaving a running debate forfeits it
+        private readonly SystemService.BLL.Services.Competition.Interfaces.ICompetitionTournamentService? _competitionTournament;
+
+        /// <summary>
+        /// Competition room: tells the players, the organizer and the judges the match's new state
+        /// ("CompetitionMatchStatusChanged"). Best effort, never throws; no-op for practice rooms.
+        /// </summary>
+        private async Task NotifyCompetitionMatchStatusAsync(int sessionId)
+        {
+            if (_competitionNotifier == null) return;
+            try
+            {
+                var match = await _debateRepository.GetCompetitionMatchAudienceAsync(sessionId, CancellationToken.None);
+                if (match == null) return;
+                await _competitionNotifier.NotifyMatchEventAsync("CompetitionMatchStatusChanged", new
+                {
+                    competitionId = match.CompetitionId,
+                    matchId = match.MatchId,
+                    debateSessionId = sessionId,
+                    status = match.Status,
+                    evaluationStatus = match.EvaluationStatus,
+                    winnerUserId = match.WinnerUserId,
+                    winnerTeamId = match.WinnerTeamId,
+                }, match.UserIds, CancellationToken.None);
+            }
+            catch (Exception ex)
+            {
+                _logger?.LogWarning(ex, "Failed to send CompetitionMatchStatusChanged for session {SessionId}", sessionId);
+            }
         }
 
         public async Task<ApiResponse<DebateSessionResponse>> CreateAiPracticeSessionAsync(
@@ -413,6 +449,12 @@ namespace SystemService.BLL.Services.Debate.Implementations
             {
                 return ApiResponse<DebateSessionResponse>.FailureResponse("Debate session not found.");
             }
+            if (!await _debateRepository.CanWatchSessionAsync(sessionId, userId, cancellationToken))
+            {
+                return ApiResponse<DebateSessionResponse>.FailureResponse("Bạn không có quyền xem trận đấu này.", new ApiErrorDetail(DebateErrorCodes.NotParticipant));
+            }
+            if (await _debateRepository.GetEndedMatchForPlayerAsync(sessionId, userId, cancellationToken) is { } ended)
+                return CompetitionMatchEnded<DebateSessionResponse>(ended);
 
             bool isParticipant = session.Participants.Any(p => p.UserId == userId);
             if (!isParticipant)
@@ -545,10 +587,12 @@ namespace SystemService.BLL.Services.Debate.Implementations
                     if (isSessionCompleted)
                     {
                         _ = _realtimeNotifier.NotifySessionStatusChangedAsync(sessionId, "Completed", "All rounds completed", CancellationToken.None);
+                        await NotifyCompetitionMatchStatusAsync(sessionId);
                     }
                 }
 
-                if (!isSessionCompleted && mappedResponse.CurrentTurn?.TurnOrder > nextTurn.RoundNumber)
+                // a new round, or the next speaker's preparation minute in this round
+                if (!isSessionCompleted && (mappedResponse.CurrentTurn?.TurnOrder > nextTurn.RoundNumber || mappedResponse.IsPreparing))
                 {
                     NotifyRoundStarted(mappedResponse);
                 }
@@ -672,7 +716,7 @@ namespace SystemService.BLL.Services.Debate.Implementations
                     alreadyRecorded: false, "AI argument recorded successfully.", cancellationToken);
 
                 var mappedSession = response.Data?.Session;
-                if (!isSessionCompleted && mappedSession?.CurrentTurn?.TurnOrder > turn.RoundNumber)
+                if (!isSessionCompleted && (mappedSession?.CurrentTurn?.TurnOrder > turn.RoundNumber || mappedSession?.IsPreparing == true))
                 {
                     NotifyRoundStarted(mappedSession);
                 }
@@ -798,11 +842,21 @@ namespace SystemService.BLL.Services.Debate.Implementations
                 return ApiResponse<DebateSessionResponse>.SuccessResponse(MapToSessionResponse(session, userId), "Debate session was already cancelled.");
             }
 
+            bool isCompetitionSession = await _debateRepository.IsSessionInCompetitionAsync(sessionId, cancellationToken);
+
+            // Competition match being played: leaving is a forfeit, the debate is not replayed
+            if (session.Status == SessionStatus.InProgress && _competitionTournament != null && isCompetitionSession)
+            {
+                // The forfeit takes the competition lock in its own transaction
+                await transaction.RollbackAsync(cancellationToken);
+                _debateRepository.ClearChangeTracker(); // the forfeit reloads the session under its own lock
+                return await ForfeitByLeavingAsync(userId, sessionId, cancellationToken);
+            }
+
             // Non-host leaving a non-competition P2P/2v2 room (whether Waiting OR InProgress):
             // remove only the leaving participant and return the host (and any remaining players) to the Waiting lobby
             // instead of cancelling the host's room.
             bool isAiSession = session.Participants.Any(p => p.ParticipantType == ParticipantType.AI);
-            bool isCompetitionSession = await _debateRepository.IsSessionInCompetitionAsync(sessionId, cancellationToken);
             if (!isAiSession && !isCompetitionSession && session.CreatedBy != userId &&
                 (session.Status == SessionStatus.Waiting || session.Status == SessionStatus.InProgress))
             {
@@ -955,6 +1009,7 @@ namespace SystemService.BLL.Services.Debate.Implementations
                 NotifyPublicRoomsIfApplicable(sessionId, "cancelled");
                 SessionIsPublicMap.TryRemove(sessionId, out _);
             }
+            await NotifyCompetitionMatchStatusAsync(sessionId);
 
             var resp = MapToSessionResponse(session, userId);
             if (refundInfo.HasValue)
@@ -962,6 +1017,31 @@ namespace SystemService.BLL.Services.Debate.Implementations
                 resp.CurrentUserBalance = refundInfo.Value.newBalance;
             }
             return ApiResponse<DebateSessionResponse>.SuccessResponse(resp, "Left the debate session. It has been cancelled.");
+        }
+
+        public const string LeftCompetitionMatchMessage = "Bạn đã rời trận đấu khi đang thi đấu nên bị xử thua.";
+
+        private async Task<ApiResponse<DebateSessionResponse>> ForfeitByLeavingAsync(int userId, int sessionId, CancellationToken cancellationToken)
+        {
+            var forfeit = await _competitionTournament!.ForfeitLeavingPlayerAsync(sessionId, userId, cancellationToken);
+            _debateRepository.ClearChangeTracker();
+            var session = await _debateRepository.GetSessionWithDetailsAsync(sessionId, cancellationToken);
+            if (!forfeit.Success)
+            {
+                // The last turn ended the debate first: it is judged as usual
+                if (session?.Status == SessionStatus.Completed)
+                    return ApiResponse<DebateSessionResponse>.FailureResponse("Debate session is already completed and cannot be left.", new ApiErrorDetail(DebateErrorCodes.SessionCompleted));
+                return ApiResponse<DebateSessionResponse>.FailureResponse(forfeit.Message, new ApiErrorDetail(DebateErrorCodes.SessionNotInProgress));
+            }
+
+            if (_realtimeNotifier != null)
+            {
+                var leavingUser = await _userRepository.GetByIdAsync(userId, cancellationToken);
+                _ = _realtimeNotifier.NotifyUserLeftAsync(sessionId, userId, leavingUser?.FullName ?? "Thí sinh", CancellationToken.None);
+                _ = _realtimeNotifier.NotifySessionStatusChangedAsync(sessionId, "Cancelled",
+                    $"{leavingUser?.FullName ?? "Một thí sinh"} đã rời trận đấu và bị xử thua.", CancellationToken.None);
+            }
+            return ApiResponse<DebateSessionResponse>.SuccessResponse(MapToSessionResponse(session!, userId), LeftCompetitionMatchMessage);
         }
 
         private async Task<ApiResponse<DebateSessionResponse>> SubmitTeamArgumentAsync(
@@ -1033,7 +1113,17 @@ namespace SystemService.BLL.Services.Debate.Implementations
                 currentRound.Arguments.Add(argument);
             }
 
-            if (currentRound.Arguments.Count >= maxArgsPerRound)
+            if (currentRound.Arguments.Count < maxArgsPerRound)
+            {
+                // The next speaker of this round (the other side) gets their own preparation minute
+                var nextSide = participant.Side == DebateSide.PRO ? DebateSide.CON : DebateSide.PRO;
+                if (!IsAiSide(session, nextSide))
+                {
+                    currentRound.StartTime = DebatePreparation.RoundStart(DateTime.UtcNow);
+                    await _debateRepository.UpdateRoundAsync(currentRound, cancellationToken);
+                }
+            }
+            else
             {
                 currentRound.EndTime = DateTime.UtcNow;
                 await _debateRepository.UpdateRoundAsync(currentRound, cancellationToken);
@@ -1087,10 +1177,11 @@ namespace SystemService.BLL.Services.Debate.Implementations
                 if (isSessionCompleted)
                 {
                     _ = _realtimeNotifier.NotifySessionStatusChangedAsync(sessionId, "Completed", "All rounds completed", CancellationToken.None);
+                    await NotifyCompetitionMatchStatusAsync(sessionId);
                 }
             }
 
-            if (!isSessionCompleted && mappedResponse.CurrentTurn?.TurnOrder > currentRound.RoundNumber)
+            if (!isSessionCompleted && (mappedResponse.CurrentTurn?.TurnOrder > currentRound.RoundNumber || mappedResponse.IsPreparing))
             {
                 NotifyRoundStarted(mappedResponse);
             }
@@ -1269,6 +1360,10 @@ namespace SystemService.BLL.Services.Debate.Implementations
             if (session == null)
             {
                 return ApiResponse<DebateTranscriptResponse>.FailureResponse("Debate session not found.");
+            }
+            if (!await _debateRepository.CanWatchSessionAsync(sessionId, userId, cancellationToken))
+            {
+                return ApiResponse<DebateTranscriptResponse>.FailureResponse("Bạn không có quyền xem trận đấu này.", new ApiErrorDetail(DebateErrorCodes.NotParticipant));
             }
 
             var transcript = new DebateTranscriptResponse
@@ -1467,6 +1562,16 @@ namespace SystemService.BLL.Services.Debate.Implementations
                 .ToList();
         }
 
+        /// <summary>Only the AI speaks for this side (AI practice): its turns need no preparation minute.</summary>
+        private static bool IsAiSide(DebateSession session, DebateSide side)
+        {
+            bool isPro = side == DebateSide.PRO || side == DebateSide.Affirmative;
+            var speakers = session.Participants.Where(p => isPro
+                ? p.Side == DebateSide.PRO || p.Side == DebateSide.Affirmative
+                : p.Side == DebateSide.CON || p.Side == DebateSide.Negative).ToList();
+            return speakers.Count > 0 && speakers.All(p => p.ParticipantType == ParticipantType.AI);
+        }
+
         // DebateSide has duplicate values (PRO/Affirmative, CON/Negative), so ToString() is ambiguous.
         private static string SideName(DebateSide side)
         {
@@ -1519,12 +1624,18 @@ namespace SystemService.BLL.Services.Debate.Implementations
             }
 
             var followingTurn = DebateTurnOrder.GetNextTurn(submittedCount + 1);
+            var now = DateTime.UtcNow;
             if (followingTurn != null && followingTurn.RoundNumber == turn.RoundNumber)
             {
+                // The next speaker of this round gets their own preparation minute (the AI speaks at once)
+                if (!IsAiSide(session, followingTurn.Side))
+                {
+                    round.StartTime = DebatePreparation.RoundStart(now);
+                    await _debateRepository.UpdateRoundAsync(round, cancellationToken);
+                }
                 return argument;
             }
 
-            var now = DateTime.UtcNow;
             round.EndTime = now;
             await _debateRepository.UpdateRoundAsync(round, cancellationToken);
 
@@ -1534,8 +1645,8 @@ namespace SystemService.BLL.Services.Debate.Implementations
 
             if (nextRound != null)
             {
-                // the next round opens with its preparation minute
-                nextRound.StartTime = DebatePreparation.RoundStart(now);
+                // the next round opens with its first speaker's preparation minute; the AI speaks at once
+                nextRound.StartTime = IsAiSide(session, followingTurn!.Side) ? now : DebatePreparation.RoundStart(now);
                 await _debateRepository.UpdateRoundAsync(nextRound, cancellationToken);
             }
             else
@@ -2042,9 +2153,9 @@ namespace SystemService.BLL.Services.Debate.Implementations
                 .Where(p => p.ParticipantType == ParticipantType.AI)
                 .Select(p => p.ParticipantId)
                 .ToHashSet();
-            // Right after the AI's turns: the AI spoke last and the learner has not spoken in this round (Rounds 2-3;
-            // the round is empty, or the AI opened it, possibly during its preparation)
-            bool learnerNextAfterTheAi = round is not null && round.RoundNumber > 1 && lastArgument != null
+            // Right after the AI's turns: the AI spoke last and the learner has not spoken in this round (the round
+            // is empty, or the AI opened it; Round 1 too, where the AI may open after the first minute)
+            bool learnerNextAfterTheAi = round is not null && lastArgument != null
                 && aiParticipantIds.Contains(lastArgument.ParticipantId)
                 && round.Arguments.All(a => aiParticipantIds.Contains(a.ParticipantId));
             // Once per AI turn: the AI's last argument came after StartTime was set (at most its SubmittedAt + 60 s); a
@@ -2134,13 +2245,15 @@ namespace SystemService.BLL.Services.Debate.Implementations
 
                 if (linkedMatch != null)
                 {
-                    bool isOrganizer = linkedMatch.Competition.CreatedBy == userId;
+                    // The organizer or any judge of the panel starts it, and whoever starts it judges it
+                    bool isOrganizer = linkedMatch.Competition.CreatedBy == userId
+                        || await _debateRepository.IsCompetitionJudgeAsync(linkedMatch.CompetitionId, userId, cancellationToken);
 
                     if (!isOrganizer)
                     {
                         await transaction.RollbackAsync(cancellationToken);
                         return ApiResponse<DebateSessionResponse>.FailureResponse(
-                            "Chỉ Ban tổ chức giải đấu mới có quyền bắt đầu trận đấu giải đấu.");
+                            "Chỉ Ban tổ chức hoặc giám khảo của giải mới có quyền bắt đầu trận đấu giải đấu.");
                     }
 
                     if (linkedMatch.Status != "Ready")
@@ -2148,6 +2261,13 @@ namespace SystemService.BLL.Services.Debate.Implementations
                         await transaction.RollbackAsync(cancellationToken);
                         return ApiResponse<DebateSessionResponse>.FailureResponse(
                             $"Trận đấu không ở trạng thái sẵn sàng để bắt đầu (Hiện tại: {linkedMatch.Status}).");
+                    }
+
+                    if (!await _debateRepository.AreMatchPlayersCheckedInAsync(linkedMatch.CompetitionMatchId, cancellationToken))
+                    {
+                        await transaction.RollbackAsync(cancellationToken);
+                        return ApiResponse<DebateSessionResponse>.FailureResponse(
+                            "Cả hai bên phải check-in (có mặt) trước khi bắt đầu trận đấu.");
                     }
                 }
                 else
@@ -2243,7 +2363,8 @@ namespace SystemService.BLL.Services.Debate.Implementations
                 var now = DateTime.UtcNow;
                 // Round 1 starts after the preparation minute (DebatePreparation).
                 var claimed = await _debateRepository.ClaimAndStartSessionAsync(
-                    sessionId, now, DebatePreparation.RoundStart(now), linkedMatch?.CompetitionMatchId, cancellationToken);
+                    sessionId, now, DebatePreparation.RoundStart(now), linkedMatch?.CompetitionMatchId, cancellationToken,
+                    judgeUserId: linkedMatch != null ? userId : null);
 
                 if (!claimed)
                 {
@@ -2299,6 +2420,7 @@ namespace SystemService.BLL.Services.Debate.Implementations
                     _ = _realtimeNotifier.NotifySessionStartedAsync(sessionId, mapped, CancellationToken.None);
                     NotifyPublicRoomsIfApplicable(sessionId, "started");
                 }
+                await NotifyCompetitionMatchStatusAsync(sessionId);
                 ScheduleTeamCallEnd(mapped); // Round 1's preparation minute
                 return ApiResponse<DebateSessionResponse>.SuccessResponse(mapped, "Bắt đầu cuộc tranh biện thành công.");
             }
@@ -2340,10 +2462,14 @@ namespace SystemService.BLL.Services.Debate.Implementations
                 return ApiResponse<DebateEvaluationResponse>.FailureResponse("Debate session not found.");
             }
 
+            if (await IsCompetitionResultHiddenAsync(sessionId, userId, cancellationToken))
+                return CompetitionResultHidden<DebateEvaluationResponse>();
+
             bool isParticipant = session.Participants.Any(p => p.UserId == userId);
             bool isCreator = session.CreatedBy == userId;
             var linkedMatch = await _debateRepository.GetLinkedCompetitionMatchAsync(sessionId, cancellationToken);
-            bool isMatchJudge = linkedMatch?.Competition?.CreatedBy == userId;
+            bool isMatchJudge = linkedMatch != null && (linkedMatch.Competition?.CreatedBy == userId || linkedMatch.AssignedJudgeUserId == userId
+                || await _debateRepository.IsCompetitionJudgeAsync(linkedMatch.CompetitionId, userId, cancellationToken));
 
             if (!isParticipant && !isCreator && !isMatchJudge)
             {
@@ -2368,6 +2494,32 @@ namespace SystemService.BLL.Services.Debate.Implementations
             }
         }
 
+        /// <summary>Shown to a player who asks for the AI evaluation of a competition match.</summary>
+        public const string CompetitionResultHiddenMessage =
+            "Cảm ơn bạn đã tham gia trận đấu! Phần chấm điểm do Ban tổ chức đảm nhận, kết quả sẽ được công bố sau.";
+
+        /// <summary>
+        /// A competition match's AI evaluation is for the organiser, the panel judges and the assigned judge only.
+        /// Everyone else (the players included) gets a thank-you. Practice rooms are not affected.
+        /// </summary>
+        private async Task<bool> IsCompetitionResultHiddenAsync(int sessionId, int userId, CancellationToken cancellationToken)
+        {
+            var linked = await _debateRepository.GetLinkedCompetitionMatchAsync(sessionId, cancellationToken);
+            if (linked == null) return false;
+            if (linked.Competition?.CreatedBy == userId || linked.AssignedJudgeUserId == userId) return false;
+            return !await _debateRepository.IsCompetitionJudgeAsync(linked.CompetitionId, userId, cancellationToken);
+        }
+
+        public const string CompetitionMatchEndedMessage = "Trận đấu đã kết thúc. Bạn có thể xem kết quả khi Ban tổ chức công bố.";
+
+        /// <summary>A player opens the room of a competition match that is over: only the result is offered.</summary>
+        private static ApiResponse<T> CompetitionMatchEnded<T>(CompetitionMatch match)
+            => ApiResponse<T>.FailureResponse(CompetitionMatchEndedMessage,
+                new CompetitionMatchEndedError(match.CompetitionId, match.CompetitionMatchId, match.Status));
+
+        private static ApiResponse<T> CompetitionResultHidden<T>()
+            => ApiResponse<T>.FailureResponse(CompetitionResultHiddenMessage, new ApiErrorDetail(DebateErrorCodes.CompetitionResultHidden));
+
         public async Task<ApiResponse<DebateEvaluationResponse>> GetSessionEvaluationAsync(
             int userId, int sessionId, CancellationToken cancellationToken = default)
         {
@@ -2382,6 +2534,9 @@ namespace SystemService.BLL.Services.Debate.Implementations
             {
                 return ApiResponse<DebateEvaluationResponse>.FailureResponse("Debate session not found.");
             }
+
+            if (await IsCompetitionResultHiddenAsync(sessionId, userId, cancellationToken))
+                return CompetitionResultHidden<DebateEvaluationResponse>();
 
             var existingJudgement = session.AIJudgements.OrderByDescending(j => j.CreatedAt).FirstOrDefault();
             if (existingJudgement != null)
@@ -2411,6 +2566,9 @@ namespace SystemService.BLL.Services.Debate.Implementations
             {
                 return ApiResponse<SingleArgumentEvaluationResponse>.FailureResponse("Debate session not found.");
             }
+
+            if (await IsCompetitionResultHiddenAsync(sessionId, userId, cancellationToken))
+                return CompetitionResultHidden<SingleArgumentEvaluationResponse>();
 
             var found = session.DebateRounds
                 .SelectMany(r => r.Arguments.Select(a => new { Round = r, Argument = a }))
@@ -2746,6 +2904,7 @@ namespace SystemService.BLL.Services.Debate.Implementations
                         _debateRepository.ClearChangeTracker();
                         throw;
                     }
+                    await NotifyCompetitionMatchStatusAsync(sessionId); // after the commit
                 }
                 else
                 {
@@ -2762,6 +2921,7 @@ namespace SystemService.BLL.Services.Debate.Implementations
                 if (linkedMatch != null)
                 {
                     await RecordEvaluationFailureAsync(linkedMatch.CompetitionMatchId, ex);
+                    await NotifyCompetitionMatchStatusAsync(sessionId);
                 }
                 throw;
             }

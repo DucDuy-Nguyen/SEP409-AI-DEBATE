@@ -13,13 +13,13 @@ using SystemService.DAL.Entities.Debate.Enums;
 namespace SystemService.BLL.Services.Identity.Implementations
 {
     /// <summary>
-    /// Featured learners: active Members (not Admin / Lecturer) ranked by the AI score of their side over the completed
+    /// Featured learners: active Members (not Admin / Lecturer / Organizer) ranked by the AI score of their side over the completed
     /// debates of the window (the latest AIJudgement of each debate), then by wins, then by debates. In a 2v2 both
     /// teammates get their side's score. A debate without a score for that side does not count.
     /// </summary>
     public class FeaturedLearnerService : IFeaturedLearnerService
     {
-        private static readonly string[] StaffRoles = { "Admin", "Lecturer" };
+        private static readonly string[] StaffRoles = { "Admin", "Lecturer", "Organizer" };
 
         private readonly SystemDbContext _db;
 

@@ -4,9 +4,40 @@ using System.Text.Json.Serialization;
 
 namespace SystemService.BLL.DTOs.Competition.Tournament;
 
-public sealed record BracketResponse(int CompetitionId, IReadOnlyList<RoundResponse> Rounds, int? ChampionUserId, int? ChampionTeamId);
-public sealed record RoundResponse(int RoundNumber, string Status, IReadOnlyList<MatchResponse> Matches);
-public sealed record MatchResponse(int MatchId, int BracketPosition, int? NextMatchId, string Status, int? ProUserId, int? ProTeamId, int? ConUserId, int? ConTeamId, int? WinnerUserId, int? WinnerTeamId, int? DebateSessionId = null, string? DebateSessionStatus = null);
+/// <summary>
+/// The bracket tree. Before the draw (no bracket yet) IsPreview is true: the tree is sized for the approved entrants,
+/// round-1 slots are "Draw" (seat decided by the draw) or "Bye", match ids are 0, and Entrants lists who is in
+/// (registration order, Seed null). A "Draw" seat is not tied to anyone: the draw is random, so the preview never
+/// places a person. Only offered while the competition has not started (Draft, OpenRegistration, RegistrationClosed).
+/// </summary>
+public sealed record BracketResponse(int CompetitionId, IReadOnlyList<RoundResponse> Rounds, int? ChampionUserId, int? ChampionTeamId,
+    bool IsPreview = false, string? CompetitionType = null, string? CompetitionStatus = null, int BracketSize = 0, int EntrantCount = 0,
+    BracketEntrantResponse? Champion = null, IReadOnlyList<BracketEntrantResponse>? Entrants = null);
+public sealed record RoundResponse(int RoundNumber, string Status, IReadOnlyList<MatchResponse> Matches, string? RoundName = null);
+public sealed record MatchResponse(int MatchId, int BracketPosition, int? NextMatchId, string Status, int? ProUserId, int? ProTeamId, int? ConUserId, int? ConTeamId, int? WinnerUserId, int? WinnerTeamId, int? DebateSessionId = null, string? DebateSessionStatus = null, int? AssignedJudgeUserId = null,
+    BracketSlotResponse? Pro = null, BracketSlotResponse? Con = null, DateTime? ScheduledAt = null,
+    MatchCheckInResponse? CheckIn = null, string? DecisionType = null);
+
+/// <summary>
+/// Who is here for a ready match. A side is ready when all its players checked in. OpensAt / Deadline are null when
+/// the match is not scheduled (check-in open, no automatic forfeit). After Deadline a side that is not ready forfeits.
+/// Side = the caller's side (check-in response only).
+/// </summary>
+public sealed record MatchCheckInResponse(int MatchId, string? Side, bool ProReady, bool ConReady, DateTime? OpensAt, DateTime? Deadline);
+
+/// <summary>POST matches/{id}/forfeit: the side that forfeits (PRO or CON) and why.</summary>
+public sealed record ForfeitMatchRequest(string ForfeitSide, string? Reason);
+
+/// <summary>A player (INDIVIDUAL) or a team (TEAM) shown on the bracket.</summary>
+public sealed record BracketEntrantResponse(int? UserId, int? TeamId, string DisplayName, string? AvatarUrl, int? Seed,
+    IReadOnlyList<MatchMemberResponse> Members);
+
+/// <summary>
+/// One side of a match. Kind: "Entrant" (Entrant is set), "Bye" (no opponent, the other side advances),
+/// "TBD" (winner of the previous match, not known yet), "Draw" (preview: seat decided by the draw; Seed is the seat's
+/// seed number in the standard pairing 1-vs-N, not a person).
+/// </summary>
+public sealed record BracketSlotResponse(string Kind, int? Seed, BracketEntrantResponse? Entrant, decimal? Score, bool IsWinner);
 public sealed record MatchDetailResponse(
     int MatchId,
     int RoundId,
@@ -19,12 +50,33 @@ public sealed record MatchDetailResponse(
     MatchSideResponse? ProSide,
     MatchSideResponse? ConSide,
     int? WinnerUserId,
-    int? WinnerTeamId);
+    int? WinnerTeamId,
+    DateTime? ScheduledAt = null);
 public sealed record MatchTopicResponse(int TopicId, string Title);
 public sealed record MatchDebateSessionResponse(int DebateSessionId, string Status);
 public sealed record MatchSideResponse(string Side, int? UserId, string? DisplayName, int? TeamId, string? TeamName, IReadOnlyList<MatchMemberResponse> Members);
 public sealed record MatchMemberResponse(int UserId, string DisplayName);
 public sealed record AssignJudgeRequest(int JudgeUserId);
+
+/// <summary>PUT matches/{id}/schedule: the planned time (UTC); null clears it.</summary>
+public sealed record ScheduleMatchRequest(DateTime? ScheduledAt);
+
+/// <summary>
+/// POST bracket body (optional). No Seats: random draw. Seats: the organiser's own placement, round-1 seats from top
+/// to bottom (seat 2k is PRO and 2k+1 is CON of match k+1). A null seat is a BYE. Length = the bracket size (the
+/// smallest power of two >= entrants); each eligible entrant exactly once; no match may have two BYEs.
+/// </summary>
+public sealed class GenerateBracketRequest
+{
+    public List<BracketSeatInput?>? Seats { get; set; }
+}
+
+/// <summary>UserId for INDIVIDUAL competitions, TeamId for TEAM competitions.</summary>
+public sealed class BracketSeatInput
+{
+    public int? UserId { get; set; }
+    public int? TeamId { get; set; }
+}
 
 // Legacy ScoreInput for backward compatibility
 public sealed record ScoreInput(long MatchParticipantId, int CriteriaId, decimal Score, string? Feedback);
@@ -126,3 +178,77 @@ public sealed class FinalizeMatchRequest
         LegacyScores = legacyScores;
     }
 }
+
+/// <summary>
+/// GET matches/{id}/result: the official result of a decided match (Status Completed), for anyone who may view the
+/// competition. ScoreSource: AI (the judge accepted the AI rubric), JUDGE (OVERRIDE / MANUAL_FINALIZE: the judge's own
+/// rubric) or NONE (FORFEIT: no debate was scored). The AI analysis (strengths, weaknesses...) is shown whenever the AI
+/// evaluated the debate, also when the judge overrode its scores (then it is advice, not the official score).
+/// </summary>
+public sealed record MatchResultResponse(
+    int MatchId,
+    int CompetitionId,
+    int RoundNumber,
+    string? RoundName,
+    string Status,
+    string? DecisionType,
+    string? DecisionReason,
+    DateTime? CompletedAt,
+    string? WinnerSide,
+    string ScoreSource,
+    int? DebateSessionId,
+    MatchTopicResponse? Topic,
+    IReadOnlyList<CriterionReview> Criteria,
+    MatchResultSideResponse? Pro,
+    MatchResultSideResponse? Con,
+    string? AiSummary,
+    string? AiOverallFeedback);
+
+/// <summary>
+/// One side's result. FinalScore = sum over rounds and criteria of score x weight (the official total).
+/// IsMe: the caller plays on this side. AiAnalysis is null when the AI did not evaluate the debate.
+/// </summary>
+public sealed record MatchResultSideResponse(
+    string Side,
+    long MatchParticipantId,
+    int? UserId,
+    int? TeamId,
+    string? DisplayName,
+    IReadOnlyList<MatchMemberResponse> Members,
+    decimal? FinalScore,
+    bool IsWinner,
+    bool IsMe,
+    IReadOnlyList<CriterionTotalResponse> CriteriaTotals,
+    IReadOnlyList<RoundResultResponse> Rounds,
+    SideAnalysisResponse? AiAnalysis);
+
+/// <summary>A criterion over all rounds: Score = sum of round scores, MaxScore = criterion max x scored rounds, WeightedScore = Score x Weight.</summary>
+public sealed record CriterionTotalResponse(int CriteriaId, string? CriterionCode, string Name, decimal Score, decimal MaxScore, decimal Weight, decimal WeightedScore);
+
+/// <summary>
+/// One debate round (opening, rebuttal, closing) for one side: the official score of each criterion with its feedback,
+/// WeightedScore = sum of score x weight, and the AI's notes on the round (empty when not evaluated).
+/// </summary>
+public sealed record RoundResultResponse(
+    int? DebateRoundId,
+    int RoundNumber,
+    string Stage,
+    decimal WeightedScore,
+    IReadOnlyList<RoundCriterionScoreResponse> Criteria,
+    decimal? AiRoundScore,
+    string? ConsistencyNote,
+    IReadOnlyList<string> Strengths,
+    IReadOnlyList<string> Weaknesses,
+    IReadOnlyList<string> Suggestions);
+
+public sealed record RoundCriterionScoreResponse(int CriteriaId, string? CriterionCode, string Name, decimal Score, decimal MaxScore, string? Feedback);
+
+/// <summary>The AI's view of the whole debate for one side (0-10 scale), StageBreakdown by stage.</summary>
+public sealed record SideAnalysisResponse(
+    decimal OverallScore,
+    IReadOnlyDictionary<string, decimal> StageBreakdown,
+    IReadOnlyList<string> SkippedStages,
+    string? ProgressTrend,
+    IReadOnlyList<string> Strengths,
+    IReadOnlyList<string> Weaknesses,
+    IReadOnlyList<string> Suggestions);

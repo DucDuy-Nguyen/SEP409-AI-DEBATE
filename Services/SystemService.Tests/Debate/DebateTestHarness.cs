@@ -113,7 +113,8 @@ namespace SystemService.Tests.Debate
             var creditService = new CreditService(context, rewardRepo, walletRepo, debateRepo, evaluator);
             return new DebateService(debateRepo, new UserRepository(context),
                 evaluator, logger: null, evaluationCoordinator: Coordinator, realtimeNotifier: Notifier,
-                walletRepository: walletRepo, creditService: creditService);
+                walletRepository: walletRepo, creditService: creditService,
+                competitionTournament: new SystemService.BLL.Services.Competition.Implementations.CompetitionTournamentService(context));
         }
 
         public async Task<int> StartAiSessionAsync(DebateSide userSide, bool endPreparation = true)
