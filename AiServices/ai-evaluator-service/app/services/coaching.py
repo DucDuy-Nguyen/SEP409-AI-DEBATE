@@ -45,7 +45,7 @@ def _retrieve_coaching_facts(query: str, topic: str | None, settings: Settings) 
         from app.rag.store import FactStore
 
         embedder = get_default_embedder()
-        with FactStore(settings.rag_database_url) as store:
+        with FactStore(settings.rag_database_url, connect_timeout=2) as store:
             return retrieve(query.strip(), topic, k=COACHING_RAG_TOP_K, mode="hybrid", store=store, embedder=embedder)
     except Exception as exc:
         logger.warning("RAG retrieval for coaching skipped (%s): %s", topic, exc)
