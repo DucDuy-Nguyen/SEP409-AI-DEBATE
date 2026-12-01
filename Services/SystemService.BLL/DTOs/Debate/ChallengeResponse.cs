@@ -6,6 +6,8 @@ namespace SystemService.BLL.DTOs.Debate
     public class ChallengeUserSummaryDto
     {
         public int UserId { get; set; }
+        /// <summary>Public id of the user (e.g. "47th5"), shown instead of the numeric id.</summary>
+        public string? UserCode { get; set; }
         public string FullName { get; set; } = string.Empty;
         public string Email { get; set; } = string.Empty;
     }

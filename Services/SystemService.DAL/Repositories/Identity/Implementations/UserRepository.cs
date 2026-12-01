@@ -16,6 +16,11 @@ namespace SystemService.DAL.Repositories.Identity.Implementations
             _context = context;
         }
 
+        public async Task<User?> GetByUserCodeAsync(string userCode, CancellationToken cancellationToken = default)
+        {
+            return await _context.Users.FirstOrDefaultAsync(u => u.UserCode == userCode, cancellationToken);
+        }
+
         public async Task<User?> GetByIdAsync(int id, CancellationToken cancellationToken = default)
         {
             return await _context.Users
@@ -66,7 +71,7 @@ namespace SystemService.DAL.Repositories.Identity.Implementations
             if (!string.IsNullOrWhiteSpace(searchTerm))
             {
                 var term = searchTerm.Trim().ToLower();
-                query = query.Where(u => u.FullName.ToLower().Contains(term) || u.Email.ToLower().Contains(term));
+                query = query.Where(u => u.FullName.ToLower().Contains(term) || u.Email.ToLower().Contains(term) || u.UserCode == term);
             }
 
             var totalCount = await query.CountAsync(cancellationToken);

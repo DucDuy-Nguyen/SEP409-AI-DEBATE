@@ -235,6 +235,27 @@ namespace SystemService.Tests.Payment
         }
 
         [Fact]
+        public async Task E2E_NoDebatePass_CreateAiPractice_Returns400WithPassNumbers_AndNoRoom()
+        {
+            var (memberId, _) = await SeedAsync();
+            using var ctx = CreateContext();
+            var debateCtrl = CreateDebateController(CreateDebateService(ctx, new SpyRealtimeNotifier()), memberId);
+
+            var res = await debateCtrl.CreateAiPracticeSession(new CreateAiPracticeSessionRequest
+            {
+                TopicId = 1, Title = "AI", Topic = "AI", IsAI = true, UserSide = DebateSide.PRO
+            }, CancellationToken.None);
+
+            var bad = Assert.IsType<BadRequestObjectResult>(res);
+            var body = Assert.IsType<ApiResponse<InsufficientDebatePassesData>>(bad.Value);
+            Assert.Equal(PackageConstants.ErrorInsufficientDebatePasses, body.Code);
+            Assert.Equal(1, body.Data!.RequiredPasses);
+            Assert.Equal(0, body.Data.CurrentPasses);
+            Assert.Equal(1, body.Data.MissingPasses);
+            Assert.False(await ctx.DebateSessions.AnyAsync());
+        }
+
+        [Fact]
         public async Task E2E_OrganizerSmall_Purchase_Webhook_CreateCompetition_ExhaustedBlocksSecond_ParticipantFree()
         {
             var (memberId, participantId) = await SeedAsync();

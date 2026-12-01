@@ -32,6 +32,8 @@ namespace SystemService.BLL.DTOs.Competition.Organizer
         public string? DebateSessionStatus { get; set; }
         public int? AssignedJudgeUserId { get; set; }
         public string? AssignedJudgeName { get; set; }
+        /// <summary>Public id of the user (e.g. "47th5"), shown instead of the numeric id.</summary>
+        public string? AssignedJudgeUserCode { get; set; }
         public string? DecisionType { get; set; }
         public SessionSideDto? Pro { get; set; }
         public SessionSideDto? Con { get; set; }
@@ -65,6 +67,8 @@ namespace SystemService.BLL.DTOs.Competition.Organizer
     public class SessionPlayerDto
     {
         public int UserId { get; set; }
+        /// <summary>Public id of the user (e.g. "47th5"), shown instead of the numeric id.</summary>
+        public string? UserCode { get; set; }
         public string FullName { get; set; } = string.Empty;
         public string? AvatarUrl { get; set; }
         /// <summary>Has the debate room open now.</summary>

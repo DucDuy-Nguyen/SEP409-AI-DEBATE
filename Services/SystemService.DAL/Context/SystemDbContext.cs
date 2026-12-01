@@ -1,3 +1,7 @@
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
 using SystemService.DAL.Entities.Identity;
 using SystemService.DAL.Entities.Debate;
@@ -50,6 +54,49 @@ namespace SystemService.DAL.Context
 
         public DbSet<DebateCriteria> DebateCriteria { get; set; } = null!;
         public DbSet<AIJudgement> AIJudgements { get; set; } = null!;
+
+        public override int SaveChanges(bool acceptAllChangesOnSuccess)
+        {
+            foreach (var user in UsersNeedingCode())
+                user.UserCode = NextFreeCode(code => Users.AsNoTracking().Any(u => u.UserCode == code));
+            return base.SaveChanges(acceptAllChangesOnSuccess);
+        }
+
+        public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+        {
+            foreach (var user in UsersNeedingCode())
+            {
+                string code;
+                do code = NextFreeCode(_ => false);
+                while (await Users.AsNoTracking().AnyAsync(u => u.UserCode == code, cancellationToken));
+                user.UserCode = code;
+            }
+            return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+        }
+
+        private HashSet<string>? _codesInThisSave;
+
+        /// <summary>
+        /// Every new user gets a unique public code (UserCodes), whichever code path creates them,
+        /// including users added through a navigation (DetectChanges runs first).
+        /// Two saves racing for the same random code would hit the unique index; with ~26M codes this is left as a known, very rare case.
+        /// </summary>
+        private List<User> UsersNeedingCode()
+        {
+            ChangeTracker.DetectChanges();
+            var entries = ChangeTracker.Entries<User>().ToList();
+            _codesInThisSave = new HashSet<string>(entries.Select(e => e.Entity.UserCode).Where(c => !string.IsNullOrEmpty(c))!);
+            return entries.Where(e => e.State == EntityState.Added && string.IsNullOrEmpty(e.Entity.UserCode)).Select(e => e.Entity).ToList();
+        }
+
+        private string NextFreeCode(System.Func<string, bool> takenInDatabase)
+        {
+            string code;
+            do code = UserCodes.Generate();
+            while (_codesInThisSave!.Contains(code) || takenInDatabase(code));
+            _codesInThisSave.Add(code);
+            return code;
+        }
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {

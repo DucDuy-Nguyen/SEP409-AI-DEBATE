@@ -99,6 +99,28 @@ namespace SystemService.Controllers.Competition
             return result.Success ? Ok(result) : CompetitionHttpErrors.Map(this, result);
         }
 
+        /// <summary>
+        /// Creator and judges: the teams of a TEAM competition with captain, teammate (name, userCode), pending invitation
+        /// and status. Optional ?status=Pending|Active|Forming|Rejected|Withdrawn|Removed. Approve / reject a submitted team with
+        /// PUT api/competitions/{id}/teams/{teamId}/approve|reject.
+        /// </summary>
+        [HttpGet("api/organizer/competitions/{id:int}/teams")]
+        public async Task<IActionResult> GetTeams(int id, [FromQuery] string? status, CancellationToken ct)
+        {
+            if (ActorId is not int actor) return NoUser();
+            var result = await _service.GetTeamsAsync(id, actor, status, ct);
+            return result.Success ? Ok(result) : CompetitionHttpErrors.Map(this, result);
+        }
+
+        /// <summary>Creator only: remove a team from the competition (before the bracket and the start).</summary>
+        [HttpPut("api/competitions/{id:int}/teams/{teamId:int}/remove")]
+        public async Task<IActionResult> RemoveTeam(int id, int teamId, CancellationToken ct)
+        {
+            if (ActorId is not int actor) return NoUser();
+            var result = await _service.RemoveTeamAsync(id, teamId, actor, ct);
+            return result.Success ? Ok(result) : CompetitionHttpErrors.Map(this, result);
+        }
+
         /// <summary>Creator only: add a participant to an INDIVIDUAL competition, approved at once
         /// ({ userId } or { email }, optional note). Allowed before the bracket exists.</summary>
         [HttpPost("api/competitions/{id:int}/participants")]

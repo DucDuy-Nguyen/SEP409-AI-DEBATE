@@ -31,6 +31,7 @@ namespace SystemService.BLL.Services.Identity.Implementations
             var response = new UserProfileResponse
             {
                 UserId = user.UserId,
+                UserCode = user.UserCode,
                 FullName = user.FullName,
                 Email = user.Email,
                 AvatarUrl = user.AvatarUrl,
@@ -69,6 +70,7 @@ namespace SystemService.BLL.Services.Identity.Implementations
             var response = new UserProfileResponse
             {
                 UserId = user.UserId,
+                UserCode = user.UserCode,
                 FullName = user.FullName,
                 Email = user.Email,
                 AvatarUrl = user.AvatarUrl,

@@ -25,7 +25,7 @@ namespace SystemService.BLL.Services.Competition
 
         /// <summary>Registration and team statuses that mean the user takes part in the competition.</summary>
         public static readonly string[] ActiveRegistrationStatuses = { "Pending", "Approved" };
-        public static readonly string[] ActiveTeamStatuses = { "Pending", "Active" };
+        public static readonly string[] ActiveTeamStatuses = SystemService.DAL.Entities.Competition.CompetitionTeamStatuses.Holding;
 
         /// <summary>No-show rule bounds (Competition.ForfeitAfterMinutes).</summary>
         public const int DefaultForfeitMinutes = 10;

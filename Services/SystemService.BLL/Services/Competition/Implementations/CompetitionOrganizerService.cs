@@ -67,7 +67,7 @@ namespace SystemService.BLL.Services.Competition.Implementations
                 .Concat(matches.SelectMany(m => m.Participants).Where(p => p.Team != null).Select(p => p.Team!.CaptainUserId))
                 .Concat(teamMembers.Select(m => m.UserId)).Distinct().ToList();
             var users = await _db.Users.AsNoTracking().Where(u => userIds.Contains(u.UserId))
-                .Select(u => new { u.UserId, u.FullName, u.AvatarUrl }).ToDictionaryAsync(u => u.UserId, ct);
+                .Select(u => new { u.UserId, u.UserCode, u.FullName, u.AvatarUrl }).ToDictionaryAsync(u => u.UserId, ct);
 
             var now = DateTime.UtcNow;
             var result = matches.Select(m =>
@@ -86,6 +86,7 @@ namespace SystemService.BLL.Services.Competition.Implementations
                         return new SessionPlayerDto
                         {
                             UserId = id,
+                            UserCode = users.TryGetValue(id, out var c) ? c.UserCode : null,
                             FullName = users.TryGetValue(id, out var u) ? u.FullName : string.Empty,
                             AvatarUrl = users.TryGetValue(id, out var a) ? a.AvatarUrl : null,
                             Online = online.Contains(id),
@@ -125,6 +126,7 @@ namespace SystemService.BLL.Services.Competition.Implementations
                     DebateSessionStatus = m.DebateSession?.Status.ToString(),
                     AssignedJudgeUserId = m.AssignedJudgeUserId,
                     AssignedJudgeName = m.AssignedJudgeUser?.FullName,
+                    AssignedJudgeUserCode = m.AssignedJudgeUser?.UserCode,
                     DecisionType = m.DecisionType,
                     Pro = pro,
                     Con = con,
@@ -223,7 +225,9 @@ namespace SystemService.BLL.Services.Competition.Implementations
                     StartedAt = c.StartedAt,
                     CompletedAt = c.CompletedAt,
                     CreatedAt = c.CreatedAt,
-                    PendingRegistrations = c.Registrations.Count(r => r.Status == "Pending"),
+                    PendingRegistrations = c.CompetitionType == "TEAM"
+                        ? c.Teams.Count(t => t.Status == "Pending")
+                        : c.Registrations.Count(r => r.Status == "Pending"),
                     Participants = c.CompetitionType == "TEAM"
                         ? c.Teams.Count(t => t.Status == "Active")
                         : c.Registrations.Count(r => r.Status == "Approved"),
@@ -391,6 +395,7 @@ namespace SystemService.BLL.Services.Competition.Implementations
                 CompetitionJudgeId = judge.CompetitionJudgeId,
                 CompetitionId = competitionId,
                 UserId = user.UserId,
+                UserCode = user.UserCode,
                 FullName = user.FullName,
                 Email = user.Email,
                 AssignedAt = judge.AssignedAt,
@@ -489,6 +494,7 @@ namespace SystemService.BLL.Services.Competition.Implementations
                 CompetitionId = competitionId,
                 UserId = user.UserId,
                 UserName = user.FullName,
+                UserCode = user.UserCode,
                 UserEmail = user.Email,
                 Status = registration.Status,
                 Note = registration.Note,
@@ -543,6 +549,99 @@ namespace SystemService.BLL.Services.Competition.Implementations
             return ApiResponse<OrganizerMatchDto>.SuccessResponse(row, when.HasValue ? "Match scheduled." : "Match schedule cleared.");
         }
 
+        /// <summary>Teams of a TEAM competition with their players, for the creator and the judges.</summary>
+        public async Task<ApiResponse<OrganizerTeamsDto>> GetTeamsAsync(int competitionId, int actorId, string? status, CancellationToken ct = default)
+        {
+            var competition = await _db.Competitions.AsNoTracking().SingleOrDefaultAsync(c => c.CompetitionId == competitionId, ct);
+            if (competition == null) return Fail<OrganizerTeamsDto>("Competition not found.", CompetitionErrorCodes.NotFound);
+            if (competition.CompetitionType != "TEAM")
+                return Fail<OrganizerTeamsDto>("Only TEAM competitions have teams.", CompetitionErrorCodes.BadRequest);
+            bool isOwner = competition.CreatedBy == actorId;
+            if (!isOwner && !await _db.CompetitionJudges.AnyAsync(j => j.CompetitionId == competitionId && j.UserId == actorId, ct))
+                return Fail<OrganizerTeamsDto>("Only the organizer and the judges of this competition can see its teams.", CompetitionErrorCodes.Forbidden);
+
+            var teams = await _db.CompetitionTeams.AsNoTracking()
+                .Include(t => t.Captain)
+                .Include(t => t.TeamMembers).ThenInclude(m => m.User)
+                .Where(t => t.CompetitionId == competitionId)
+                .OrderBy(t => t.CreatedAt).ThenBy(t => t.TeamId)
+                .ToListAsync(ct);
+            var invitations = await _db.CompetitionTeamRequests.AsNoTracking()
+                .Include(r => r.User)
+                .Where(r => r.Team.CompetitionId == competitionId && r.RequestType == "Invitation" && r.Status == "Pending")
+                .ToListAsync(ct);
+            bool hasBracket = await _db.CompetitionRounds.AnyAsync(r => r.CompetitionId == competitionId, ct);
+            var now = DateTime.UtcNow;
+
+            static TeamPlayerDto Player(User u) => new()
+            {
+                UserId = u.UserId, UserCode = u.UserCode, FullName = u.FullName, Email = u.Email, AvatarUrl = u.AvatarUrl, IsActive = u.IsActive,
+            };
+
+            var rows = teams.Select(t =>
+            {
+                var member = t.TeamMembers.FirstOrDefault(m => m.UserId != t.CaptainUserId); // the captain is not a member row today; stay safe if it ever is
+                var invited = invitations.FirstOrDefault(r => r.TeamId == t.TeamId);
+                return new OrganizerTeamDto
+                {
+                    TeamId = t.TeamId,
+                    TeamName = t.TeamName,
+                    Status = t.Status,
+                    CreatedAt = t.CreatedAt,
+                    Captain = Player(t.Captain),
+                    Member = member?.User == null ? null : Player(member.User),
+                    IsComplete = member != null,
+                    InvitedUser = invited?.User == null ? null : Player(invited.User),
+                };
+            }).ToList();
+
+            var filter = status?.Trim();
+            return ApiResponse<OrganizerTeamsDto>.SuccessResponse(new OrganizerTeamsDto
+            {
+                CompetitionId = competitionId,
+                CompetitionStatus = competition.Status,
+                Capacity = competition.MaxParticipants / 2,
+                ApprovedCount = teams.Count(t => t.Status == CompetitionTeamStatuses.Active),
+                Counts = teams.GroupBy(t => t.Status).ToDictionary(g => g.Key, g => g.Count()),
+                CanReview = isOwner && competition.Status == "OpenRegistration" && now < competition.RegistrationEnd && !hasBracket,
+                CanRemove = isOwner && ParticipantAddStatuses.Contains(competition.Status) && !hasBracket,
+                Teams = string.IsNullOrEmpty(filter) ? rows : rows.Where(r => string.Equals(r.Status, filter, StringComparison.OrdinalIgnoreCase)).ToList(),
+            });
+        }
+
+        /// <summary>
+        /// Creator only: takes a team out of the competition (any status that still holds players), in the same window as
+        /// removing an individual participant: before the bracket exists and the competition starts. The players are free again.
+        /// </summary>
+        public async Task<ApiResponse<object>> RemoveTeamAsync(int competitionId, int teamId, int actorId, CancellationToken ct = default)
+        {
+            var competition = await _db.Competitions.SingleOrDefaultAsync(c => c.CompetitionId == competitionId, ct);
+            if (competition == null) return Fail<object>("Competition not found.", CompetitionErrorCodes.NotFound);
+            if (competition.CreatedBy != actorId)
+                return Fail<object>("Only the competition creator may remove teams.", CompetitionErrorCodes.Forbidden);
+            if (!ParticipantAddStatuses.Contains(competition.Status))
+                return Fail<object>("Teams cannot be removed once the competition has started or ended.", CompetitionErrorCodes.Conflict);
+            if (await _db.CompetitionRounds.AnyAsync(r => r.CompetitionId == competitionId, ct))
+                return Fail<object>("Teams cannot change after bracket creation. Reset the bracket first.", CompetitionErrorCodes.Conflict);
+
+            var team = await _db.CompetitionTeams.SingleOrDefaultAsync(t => t.TeamId == teamId && t.CompetitionId == competitionId, ct);
+            if (team == null) return Fail<object>("Team not found for the specified competition.", CompetitionErrorCodes.NotFound);
+            if (!CompetitionTeamStatuses.Holding.Contains(team.Status))
+                return Fail<object>($"The team is already {team.Status}.", CompetitionErrorCodes.Conflict);
+
+            team.Status = CompetitionTeamStatuses.Removed;
+            var waiting = await _db.CompetitionTeamRequests
+                .Where(r => r.TeamId == teamId && r.Status == "Pending").ToListAsync(ct);
+            foreach (var r in waiting)
+            {
+                r.Status = "Cancelled";
+                r.RespondedAt = DateTime.UtcNow;
+                r.RespondedByUserId = actorId;
+            }
+            await _db.SaveChangesAsync(ct);
+            return ApiResponse<object>.SuccessResponse(new { teamId, status = team.Status }, "Team removed from the competition.");
+        }
+
         private async Task<(User? user, string? error, string code)> ResolveUserAsync(CompetitionUserRefRequest? request, CancellationToken ct)
         {
             if (request?.UserId is int userId)
@@ -550,8 +649,13 @@ namespace SystemService.BLL.Services.Competition.Implementations
                 var byId = await _db.Users.SingleOrDefaultAsync(u => u.UserId == userId, ct);
                 return byId == null ? (null, "User not found.", CompetitionErrorCodes.NotFound) : (byId, null, string.Empty);
             }
+            if (UserCodes.Normalize(request?.UserCode) is string userCode)
+            {
+                var byCode = await _db.Users.SingleOrDefaultAsync(u => u.UserCode == userCode, ct);
+                return byCode == null ? (null, "Không tìm thấy người dùng có ID này.", CompetitionErrorCodes.NotFound) : (byCode, null, string.Empty);
+            }
             var email = request?.Email?.Trim();
-            if (string.IsNullOrEmpty(email)) return (null, "UserId or Email is required.", CompetitionErrorCodes.BadRequest);
+            if (string.IsNullOrEmpty(email)) return (null, "UserId, UserCode or Email is required.", CompetitionErrorCodes.BadRequest);
             var byEmail = await _db.Users.FirstOrDefaultAsync(u => u.Email == email, ct);
             return byEmail == null ? (null, "No user has this email.", CompetitionErrorCodes.NotFound) : (byEmail, null, string.Empty);
         }

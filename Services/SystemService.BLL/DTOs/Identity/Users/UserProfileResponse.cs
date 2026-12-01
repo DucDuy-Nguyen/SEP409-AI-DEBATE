@@ -6,6 +6,7 @@ namespace SystemService.BLL.DTOs.Identity.Users
     public class UserProfileResponse
     {
         public int UserId { get; set; }
+        public string? UserCode { get; set; }
         public string FullName { get; set; } = null!;
         public string Email { get; set; } = null!;
         public string? AvatarUrl { get; set; }

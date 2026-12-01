@@ -26,6 +26,7 @@ namespace SystemService.BLL.Services.Competition.Implementations
                 CompetitionJudgeId = j.CompetitionJudgeId,
                 CompetitionId = j.CompetitionId,
                 UserId = j.UserId,
+                UserCode = j.User?.UserCode,
                 FullName = j.User?.FullName ?? string.Empty,
                 Email = j.User?.Email ?? string.Empty,
                 AssignedAt = j.AssignedAt

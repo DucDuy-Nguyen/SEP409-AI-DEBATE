@@ -367,6 +367,7 @@ namespace SystemService.BLL.Services.Competition.Implementations
                 {
                     ParticipantId = p.ParticipantId,
                     UserId = p.UserId,
+                    UserCode = p.User?.UserCode,
                     SpeakerName = p.User?.FullName ?? "Unknown User",
                     IsAI = p.ParticipantType == ParticipantType.AI,
                     Side = p.Side,

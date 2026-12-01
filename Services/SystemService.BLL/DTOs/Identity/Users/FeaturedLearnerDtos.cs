@@ -23,6 +23,8 @@ namespace SystemService.BLL.DTOs.Identity.Users
     {
         public int Rank { get; set; }
         public int UserId { get; set; }
+        /// <summary>Public id of the user (e.g. "47th5"), shown instead of the numeric id.</summary>
+        public string? UserCode { get; set; }
         public string FullName { get; set; } = null!;
         public string? AvatarUrl { get; set; }
         // Completed debates with an AI score for this learner's side, in the window

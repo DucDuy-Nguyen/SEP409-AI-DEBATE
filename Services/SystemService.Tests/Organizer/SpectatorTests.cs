@@ -55,14 +55,44 @@ namespace SystemService.Tests.Organizer
             Assert.True((await _harness.NewService().GetTranscriptAsync(_judge, _session)).Success);
         }
 
+        // FBK-07: changing the session id in the URL must not open another debater's room or report.
         [Fact]
-        public async Task PracticeRooms_AreNotAffected()
+        public async Task PracticeRooms_OnlyTheirDebatersMayOpenThem()
         {
-            int practice = await _harness.StartP2pSessionAsync(DebateSide.PRO);
-            using var context = _harness.CreateContext();
-            Assert.True(await new DebateRepository(context).CanWatchSessionAsync(practice, _stranger));
-            Assert.True((await _harness.NewService().GetSessionDetailsAsync(_stranger, practice)).Success);
+            int p2p = await _harness.StartP2pSessionAsync(DebateSide.PRO);
+            int ai = await _harness.StartAiSessionAsync(DebateSide.PRO);
+
+            foreach (var session in new[] { p2p, ai })
+            {
+                using (var context = _harness.CreateContext())
+                    Assert.False(await new DebateRepository(context).CanWatchSessionAsync(session, _stranger));
+                AssertNotParticipant((await _harness.NewService().GetSessionDetailsAsync(_stranger, session)).Errors);
+                AssertNotParticipant((await _harness.NewService().GetTranscriptAsync(_stranger, session)).Errors);
+                AssertNotParticipant((await _harness.NewService().GetSessionEvaluationAsync(_stranger, session)).Errors);
+                Assert.True((await _harness.NewService().GetSessionDetailsAsync(UserA, session)).Success);
+            }
+            Assert.True((await _harness.NewService().GetSessionDetailsAsync(UserB, p2p)).Success);
+            Assert.False((await _harness.NewService().GetSessionDetailsAsync(UserB, ai)).Success);
         }
+
+        [Fact]
+        public async Task WaitingP2pRoom_LobbyIsOpen_ButItsReportIsNot()
+        {
+            var created = await _harness.NewService().CreateP2pSessionAsync(UserA, new SystemService.BLL.DTOs.Debate.CreateP2pSessionRequest
+            {
+                Category = "education", Title = "Motion", Topic = "Students should not have homework",
+                UserSide = DebateSide.PRO, IsAI = false
+            });
+            Assert.True(created.Success, created.Message);
+            int session = created.Data!.SessionId;
+
+            Assert.True((await _harness.NewService().GetSessionDetailsAsync(_stranger, session)).Success);
+            Assert.False((await _harness.NewService().GetSessionDetailsAsync(0, session)).Success);
+            AssertNotParticipant((await _harness.NewService().GetSessionEvaluationAsync(_stranger, session)).Errors);
+        }
+
+        private static void AssertNotParticipant(object? errors)
+            => Assert.Equal(SystemService.BLL.Common.Debate.DebateErrorCodes.NotParticipant, (errors as SystemService.BLL.Common.Responses.ApiErrorDetail)?.Code);
 
         private async Task<bool> CanWatch(int userId)
         {
