@@ -215,7 +215,7 @@ namespace SystemService.Tests.Organizer
             Assert.Equal("Admin", Roles(topics, "CreateTopic"));
             Assert.Equal("Admin", Roles(topics, "UpdateTopic"));
             Assert.Equal("Admin", Roles(topics, "DeleteTopic"));
-            Assert.Equal("Admin", Roles(typeof(SystemService.Controllers.KnowledgeBaseController)));
+            Assert.Equal("Organizer,Admin", Roles(typeof(SystemService.Controllers.KnowledgeBaseController)));
         }
 
         [Theory]
