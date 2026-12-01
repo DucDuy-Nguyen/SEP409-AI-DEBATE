@@ -39,6 +39,7 @@ namespace SystemService.Tests.Organizer
             Assert.Equal(CompetitionErrorCodes.Conflict, (await Service().AddJudgeAsync(comp, _owner, new() { UserId = _owner })).Errors);
             Assert.Equal(CompetitionErrorCodes.BadRequest, (await Service().AddJudgeAsync(comp, _owner, new())).Errors);
             Assert.Equal(CompetitionErrorCodes.NotFound, (await Service().AddJudgeAsync(comp, _owner, new() { Email = "nobody@test.local" })).Errors);
+            Assert.Equal(CompetitionErrorCodes.NotFound, (await Service().AddJudgeAsync(comp, _owner, new() { UserCode = "zz99z" })).Errors);
 
             // A Member who has organised a competition counts as an organiser, but not while registered in this one
             AddCompetition("Draft", owner: UserA);
@@ -120,7 +121,11 @@ namespace SystemService.Tests.Organizer
             Assert.True(a.Success, a.Message);
             Assert.Equal(("Approved", _owner, "Added by the organizer."), (a.Data!.Status, a.Data.ReviewedBy, a.Data.Note));
             Assert.Equal(CompetitionErrorCodes.Conflict, (await Service().AddParticipantAsync(comp, _owner, new() { UserId = UserA })).Errors);
-            Assert.True((await Service().AddParticipantAsync(comp, _owner, new() { Email = "b@test.local", Note = "Lớp 10A" })).Success);
+            string codeB;
+            using (var ctx = _harness.CreateContext()) codeB = ctx.Users.Single(u => u.UserId == UserB).UserCode!;
+            var b = await Service().AddParticipantAsync(comp, _owner, new() { UserCode = codeB.ToUpperInvariant(), Note = "Lớp 10A" }); // by public id
+            Assert.True(b.Success, b.Message);
+            Assert.Equal((UserB, codeB), (b.Data!.UserId, b.Data.UserCode));
             Assert.Equal(CompetitionErrorCodes.Conflict, (await Service().AddParticipantAsync(comp, _owner, new() { UserId = Outsider })).Errors); // full
 
             using (var context = _harness.CreateContext())

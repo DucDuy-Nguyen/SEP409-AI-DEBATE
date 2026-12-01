@@ -1,3 +1,4 @@
+using SystemService.DAL.Entities.Identity;
 using Microsoft.EntityFrameworkCore;
 using System;
 using System.Collections.Generic;
@@ -35,6 +36,16 @@ namespace SystemService.BLL.Services.Debate.Implementations
         public async Task<ApiResponse<ChallengeResponse>> CreateChallengeAsync(
             int challengerUserId, CreateChallengeRequest request, CancellationToken cancellationToken = default)
         {
+            if (UserCodes.Normalize(request.ChallengedUserCode) is string challengedCode)
+            {
+                var byCode = await _userRepository.GetByUserCodeAsync(challengedCode, cancellationToken);
+                if (byCode == null)
+                {
+                    return ApiResponse<ChallengeResponse>.FailureResponse("Không tìm thấy người dùng có ID này.");
+                }
+                request.ChallengedUserId = byCode.UserId;
+            }
+
             if (challengerUserId == request.ChallengedUserId)
             {
                 return ApiResponse<ChallengeResponse>.FailureResponse("You cannot challenge yourself.");
@@ -315,12 +326,14 @@ namespace SystemService.BLL.Services.Debate.Implementations
                 Challenger = new ChallengeUserSummaryDto
                 {
                     UserId = c.ChallengerUserId,
+                    UserCode = c.ChallengerUser?.UserCode,
                     FullName = c.ChallengerUser?.FullName ?? "User " + c.ChallengerUserId,
                     Email = c.ChallengerUser?.Email ?? string.Empty
                 },
                 Challenged = new ChallengeUserSummaryDto
                 {
                     UserId = c.ChallengedUserId,
+                    UserCode = c.ChallengedUser?.UserCode,
                     FullName = c.ChallengedUser?.FullName ?? "User " + c.ChallengedUserId,
                     Email = c.ChallengedUser?.Email ?? string.Empty
                 },

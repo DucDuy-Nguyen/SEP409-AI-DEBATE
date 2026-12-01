@@ -20,5 +20,12 @@ namespace SystemService.DAL.Repositories.Competition.Interfaces
         Task<bool> IsUserCaptainOrMemberInCompetitionAsync(int competitionId, int userId, CancellationToken cancellationToken = default);
         Task<int> GetActiveTeamCountAsync(int competitionId, CancellationToken cancellationToken = default);
         Task<int> GetTeamMemberCountAsync(int teamId, CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// Active, non-admin users matching the keyword by name (contains), exact user code or exact user id,
+        /// who could join a team of this competition: not its organizer or judges, not already in an active team.
+        /// An exact id match comes first.
+        /// </summary>
+        Task<List<SystemService.DAL.Entities.Identity.User>> SearchInvitationCandidatesAsync(int competitionId, string keyword, int take, CancellationToken cancellationToken = default);
     }
 }

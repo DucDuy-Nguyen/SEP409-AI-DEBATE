@@ -6,8 +6,11 @@ namespace SystemService.BLL.DTOs.Debate
 {
     public class CreateChallengeRequest
     {
-        [Required]
+        /// <summary>The user to challenge; may be left out (0) when ChallengedUserCode is given.</summary>
         public int ChallengedUserId { get; set; }
+        /// <summary>The challenged user's public id (e.g. "47th5"); used when present.</summary>
+        [MaxLength(10)]
+        public string? ChallengedUserCode { get; set; }
 
         // An existing topic, picked from the list. Takes priority over Topic (still required, then ignored).
         public int? TopicId { get; set; }

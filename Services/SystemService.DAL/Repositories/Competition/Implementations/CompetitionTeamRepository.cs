@@ -88,8 +88,31 @@ namespace SystemService.DAL.Repositories.Competition.Implementations
         public async Task<bool> IsUserCaptainOrMemberInCompetitionAsync(int competitionId, int userId, CancellationToken cancellationToken = default)
         {
             return await _context.CompetitionTeams
-                .AnyAsync(t => t.CompetitionId == competitionId && t.Status == "Active" &&
+                .AnyAsync(t => t.CompetitionId == competitionId && CompetitionTeamStatuses.Holding.Contains(t.Status) &&
                                (t.CaptainUserId == userId || t.TeamMembers.Any(tm => tm.UserId == userId)), cancellationToken);
+        }
+
+        public async Task<List<SystemService.DAL.Entities.Identity.User>> SearchInvitationCandidatesAsync(int competitionId, string keyword, int take, CancellationToken cancellationToken = default)
+        {
+            keyword = keyword.Trim();
+            int? id = int.TryParse(keyword, out var parsed) && parsed > 0 ? parsed : null;
+            string pattern = keyword.ToLower();
+            string? code = SystemService.DAL.Entities.Identity.UserCodes.IsValid(pattern) ? pattern : null;
+
+            var users = _context.Users.AsNoTracking()
+                .Where(u => u.IsActive && !u.UserRoles.Any(r => r.Role.RoleName == "Admin"))
+                .Where(u => (id.HasValue && u.UserId == id.Value) || (code != null && u.UserCode == code) || u.FullName.ToLower().Contains(pattern))
+                .Where(u => !_context.Competitions.Any(c => c.CompetitionId == competitionId
+                    && (c.CreatedBy == u.UserId || c.Judges.Any(j => j.UserId == u.UserId))))
+                .Where(u => !_context.CompetitionTeams.Any(t => t.CompetitionId == competitionId && CompetitionTeamStatuses.Holding.Contains(t.Status)
+                    && (t.CaptainUserId == u.UserId || t.TeamMembers.Any(tm => tm.UserId == u.UserId))));
+
+            return await users
+                .OrderByDescending(u => (id.HasValue && u.UserId == id.Value) || (code != null && u.UserCode == code))
+                .ThenBy(u => u.FullName)
+                .ThenBy(u => u.UserId)
+                .Take(take)
+                .ToListAsync(cancellationToken);
         }
 
         public async Task<int> GetActiveTeamCountAsync(int competitionId, CancellationToken cancellationToken = default)

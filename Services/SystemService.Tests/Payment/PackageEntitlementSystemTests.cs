@@ -327,6 +327,38 @@ namespace SystemService.Tests.Payment
             Assert.Equal(0, remaining.Data!.TotalRemainingRights);
         }
 
+        // The FE sends a hard-coded FormatId (4 for 2v2) that does not exist in every database:
+        // the format must follow the competition type instead.
+        [Theory]
+        [InlineData("TEAM", 4, "2 vs 2")]
+        [InlineData("INDIVIDUAL", 99, "1 vs 1")]
+        [InlineData("TEAM", null, "2 vs 2")]
+        public async Task CreateCompetition_FormatFollowsTheType_WhateverFormatIdTheClientSent(string type, int? sentFormatId, string expectedFormat)
+        {
+            using var ctx = CreateContext();
+            ctx.UserPackageEntitlements.Add(new UserPackageEntitlement
+            {
+                UserId = Member1Id, PackageId = 6, GrantSource = "ADMIN_GRANT", EntitlementType = "ORGANIZER_RIGHT",
+                GrantedUses = 1, RemainingUses = 1, CompetitionScale = "LARGE", PurchasedAt = DateTime.UtcNow
+            });
+            await ctx.SaveChangesAsync();
+
+            var created = await CreateCompetitionService(ctx).CreateAsync(Member1Id, new CreateCompetitionRequest
+            {
+                Title = "Format Cup",
+                CompetitionType = type,
+                FormatId = sentFormatId,
+                MaxParticipants = 8,
+                RegistrationStart = DateTime.UtcNow.AddDays(1),
+                RegistrationEnd = DateTime.UtcNow.AddDays(2),
+                StartDate = DateTime.UtcNow.AddDays(3)
+            });
+
+            Assert.True(created.Success, created.Message);
+            var formatId = ctx.Competitions.AsNoTracking().Single(c => c.CompetitionId == created.Data!.CompetitionId).FormatId;
+            Assert.Equal(expectedFormat, ctx.DebateFormats.Single(f => f.FormatId == formatId).FormatName);
+        }
+
         // 5. Member thường tạo Competition được khi có Organizer entitlement (và không mặc định làm Judge)
         [Fact]
         public async Task Test05_RegularMember_WithOrganizerEntitlement_CanCreateCompetition_NotAutoJudge()
@@ -355,14 +387,14 @@ namespace SystemService.Tests.Payment
             Assert.False(await ctx.CompetitionJudges.AnyAsync(j => j.CompetitionId == resp.Data.CompetitionId && j.UserId == Member1Id));
         }
 
-        // 6. Không đủ lượt không cho bắt đầu AI Practice
+        // 6. Không đủ lượt thì không tạo được phòng AI Practice (không vào phòng rồi mới bị chặn)
         [Fact]
-        public async Task Test06_InsufficientDebatePasses_CannotStartAiPractice_ReturnsErrorCode()
+        public async Task Test06_InsufficientDebatePasses_CannotCreateAiPractice_ReturnsErrorCode()
         {
             using var ctx = CreateContext();
             var debateService = CreateDebateService(ctx);
+            int sessionsBefore = await ctx.DebateSessions.CountAsync();
 
-            // Creating waiting room succeeds without passes
             var createResp = await debateService.CreateAiPracticeSessionAsync(Member2Id, new CreateAiPracticeSessionRequest
             {
                 TopicId = 1,
@@ -372,16 +404,28 @@ namespace SystemService.Tests.Payment
                 EnableRag = true,
                 UserSide = DebateSide.PRO
             });
-            Assert.True(createResp.Success);
-            int sessionId = createResp.Data!.SessionId;
+            Assert.False(createResp.Success);
+            Assert.Equal(PackageConstants.ErrorInsufficientDebatePasses, createResp.Code);
+            var detail = Assert.IsType<InsufficientDebatePassesErrorDetail>(createResp.Errors);
+            Assert.Equal(0, detail.CurrentPasses);
+            Assert.Equal(1, detail.MissingPasses);
 
-            // Starting fails with INSUFFICIENT_DEBATE_PASSES
-            var startResp = await debateService.StartDebateSessionAsync(Member2Id, sessionId);
-            Assert.False(startResp.Success);
-            Assert.Equal(PackageConstants.ErrorInsufficientDebatePasses, startResp.Code);
+            // The P2P endpoint with an AI opponent is refused the same way
+            var p2pAi = await debateService.CreateP2pSessionAsync(Member2Id, new CreateP2pSessionRequest
+            {
+                TopicId = 1, Title = "AI", Topic = "AI", IsAI = true, UserSide = DebateSide.PRO
+            });
+            Assert.False(p2pAi.Success);
+            Assert.Equal(PackageConstants.ErrorInsufficientDebatePasses, p2pAi.Code);
 
-            var session = await ctx.DebateSessions.FirstAsync(s => s.DebateSessionId == sessionId);
-            Assert.Equal(SessionStatus.Waiting, session.Status);
+            Assert.Equal(sessionsBefore, await ctx.DebateSessions.CountAsync());
+
+            // A P2P room against a person stays free
+            var p2p = await debateService.CreateP2pSessionAsync(Member2Id, new CreateP2pSessionRequest
+            {
+                TopicId = 1, Title = "P2P", Topic = "P2P", UserSide = DebateSide.PRO
+            });
+            Assert.True(p2p.Success);
         }
 
         // 7. Không đủ quyền Organizer không cho tạo Competition

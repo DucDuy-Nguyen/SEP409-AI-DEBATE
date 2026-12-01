@@ -1,11 +1,13 @@
+using System.Collections.Generic;
 using System;
 
 namespace SystemService.BLL.DTOs.Competition.Organizer
 {
-    /// <summary>Selects a user by UserId or, if UserId is missing, by email.</summary>
+    /// <summary>Selects a user by UserId, else by UserCode (public id, e.g. "k7m2p"), else by email.</summary>
     public class CompetitionUserRefRequest
     {
         public int? UserId { get; set; }
+        public string? UserCode { get; set; }
         public string? Email { get; set; }
     }
 
@@ -31,7 +33,7 @@ namespace SystemService.BLL.DTOs.Competition.Organizer
         public DateTime? StartedAt { get; set; }
         public DateTime? CompletedAt { get; set; }
         public DateTime CreatedAt { get; set; }
-        /// <summary>Pending individual registrations (owner's to-do).</summary>
+        /// <summary>Registrations waiting for the owner: individual registrations, or submitted teams for a TEAM competition.</summary>
         public int PendingRegistrations { get; set; }
         /// <summary>Approved registrations (INDIVIDUAL) or active teams (TEAM).</summary>
         public int Participants { get; set; }
@@ -96,5 +98,48 @@ namespace SystemService.BLL.DTOs.Competition.Organizer
         public string FullName { get; set; } = string.Empty;
         public string Email { get; set; } = string.Empty;
         public string? AvatarUrl { get; set; }
+    }
+
+    /// <summary>The organizer's view of the teams of a TEAM (2v2) competition.</summary>
+    public class OrganizerTeamsDto
+    {
+        public int CompetitionId { get; set; }
+        public string CompetitionStatus { get; set; } = string.Empty;
+        /// <summary>Teams the competition can take (MaxParticipants / 2); null = no limit.</summary>
+        public int? Capacity { get; set; }
+        public int ApprovedCount { get; set; }
+        /// <summary>Number of teams per status (Forming, Pending, Active, Rejected, Withdrawn, Removed).</summary>
+        public Dictionary<string, int> Counts { get; set; } = new();
+        /// <summary>The current user is the creator and submitted teams can be approved or rejected now.</summary>
+        public bool CanReview { get; set; }
+        /// <summary>The current user is the creator and teams can still be removed (before the bracket and the start).</summary>
+        public bool CanRemove { get; set; }
+        public List<OrganizerTeamDto> Teams { get; set; } = new();
+    }
+
+    public class OrganizerTeamDto
+    {
+        public int TeamId { get; set; }
+        public string TeamName { get; set; } = string.Empty;
+        /// <summary>Forming, Pending (waiting for review), Active (approved), Rejected, Withdrawn or Removed.</summary>
+        public string Status { get; set; } = string.Empty;
+        public DateTime CreatedAt { get; set; }
+        public TeamPlayerDto Captain { get; set; } = new();
+        /// <summary>The teammate, once they accepted the invitation.</summary>
+        public TeamPlayerDto? Member { get; set; }
+        /// <summary>Captain + teammate: the team can be submitted / approved.</summary>
+        public bool IsComplete { get; set; }
+        /// <summary>The user the captain is waiting on (pending invitation), if any.</summary>
+        public TeamPlayerDto? InvitedUser { get; set; }
+    }
+
+    public class TeamPlayerDto
+    {
+        public int UserId { get; set; }
+        public string? UserCode { get; set; }
+        public string FullName { get; set; } = string.Empty;
+        public string Email { get; set; } = string.Empty;
+        public string? AvatarUrl { get; set; }
+        public bool IsActive { get; set; }
     }
 }

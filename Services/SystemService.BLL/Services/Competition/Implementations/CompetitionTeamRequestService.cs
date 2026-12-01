@@ -8,6 +8,7 @@ using SystemService.BLL.Services.Competition;
 using SystemService.BLL.DTOs.Competition.Team;
 using SystemService.BLL.Services.Competition.Interfaces;
 using SystemService.DAL.Entities.Competition;
+using SystemService.DAL.Entities.Identity;
 using SystemService.DAL.Repositories.Competition.Interfaces;
 using SystemService.DAL.Repositories.Identity.Interfaces;
 
@@ -59,9 +60,9 @@ namespace SystemService.BLL.Services.Competition.Implementations
                 return ApiResponse<CompetitionTeamRequestResponse>.FailureResponse("Team not found for the specified competition.");
             }
 
-            if (team.Status != "Active")
+            if (!CompetitionTeamStatuses.Editable.Contains(team.Status))
             {
-                return ApiResponse<CompetitionTeamRequestResponse>.FailureResponse("Cannot send invitations for a non-active team.");
+                return ApiResponse<CompetitionTeamRequestResponse>.FailureResponse("Đội đã gửi đơn đăng ký hoặc đã được duyệt, không thể mời thêm.", CompetitionErrorCodes.Conflict);
             }
 
             if (team.CaptainUserId != captainUserId)
@@ -69,11 +70,22 @@ namespace SystemService.BLL.Services.Competition.Implementations
                 return ApiResponse<CompetitionTeamRequestResponse>.FailureResponse("Only the team captain can send invitations.");
             }
 
-            var targetUser = await _userRepository.GetByIdAsync(request.UserId, cancellationToken);
+            var waitingOn = await _requestRepository.GetPendingTeamInvitationAsync(teamId, cancellationToken);
+            if (waitingOn != null)
+            {
+                return ApiResponse<CompetitionTeamRequestResponse>.FailureResponse(
+                    $"Đội đang chờ {waitingOn.User?.FullName ?? "người được mời"} (ID {waitingOn.UserId}) trả lời lời mời. Hãy hủy lời mời đó trước khi mời người khác.",
+                    CompetitionErrorCodes.Conflict);
+            }
+
+            var targetUser = UserCodes.Normalize(request.UserCode) is string userCode
+                ? await _userRepository.GetByUserCodeAsync(userCode, cancellationToken)
+                : await _userRepository.GetByIdAsync(request.UserId, cancellationToken);
             if (targetUser == null)
             {
-                return ApiResponse<CompetitionTeamRequestResponse>.FailureResponse("User to invite not found.");
+                return ApiResponse<CompetitionTeamRequestResponse>.FailureResponse("Không tìm thấy người dùng có ID này.");
             }
+            request.UserId = targetUser.UserId;
 
             if (request.UserId == captainUserId)
             {
@@ -117,6 +129,79 @@ namespace SystemService.BLL.Services.Competition.Implementations
             return ApiResponse<CompetitionTeamRequestResponse>.SuccessResponse(MapToResponse(loaded ?? teamRequest), "Invitation sent successfully.");
         }
 
+        public const int InvitationCandidateLimit = 10;
+
+        /// <summary>Lets the captain find the user to invite by name or by user id (the invitation itself still takes the id).</summary>
+        public async Task<ApiResponse<List<TeamInvitationCandidateResponse>>> SearchInvitationCandidatesAsync(int competitionId, int teamId, int captainUserId, string? keyword, CancellationToken cancellationToken = default)
+        {
+            var competition = await _competitionRepository.GetByIdAsync(competitionId, cancellationToken);
+            if (competition == null)
+                return ApiResponse<List<TeamInvitationCandidateResponse>>.FailureResponse("Competition not found.");
+            if (competition.CompetitionType != "TEAM")
+                return ApiResponse<List<TeamInvitationCandidateResponse>>.FailureResponse("Team invitations are only allowed for TEAM competitions.");
+
+            var team = await _teamRepository.GetByIdAsync(teamId, cancellationToken);
+            if (team == null || team.CompetitionId != competitionId)
+                return ApiResponse<List<TeamInvitationCandidateResponse>>.FailureResponse("Team not found for the specified competition.");
+            if (team.CaptainUserId != captainUserId)
+                return ApiResponse<List<TeamInvitationCandidateResponse>>.FailureResponse("Only the team captain can send invitations.");
+
+            if (string.IsNullOrWhiteSpace(keyword))
+                return ApiResponse<List<TeamInvitationCandidateResponse>>.SuccessResponse(new List<TeamInvitationCandidateResponse>());
+
+            var users = await _teamRepository.SearchInvitationCandidatesAsync(competitionId, keyword.Trim(), InvitationCandidateLimit, cancellationToken);
+            bool teamIsWaiting = await _requestRepository.GetPendingTeamInvitationAsync(teamId, cancellationToken) != null;
+            var result = new List<TeamInvitationCandidateResponse>();
+            foreach (var u in users)
+            {
+                result.Add(new TeamInvitationCandidateResponse
+                {
+                    UserId = u.UserId,
+                    UserCode = u.UserCode,
+                    FullName = u.FullName,
+                    AvatarUrl = u.AvatarUrl,
+                    HasPendingRequest = await _requestRepository.HasPendingRequestAsync(teamId, u.UserId, cancellationToken)
+                });
+            }
+            foreach (var c in result) c.CanInvite = !teamIsWaiting && !c.HasPendingRequest;
+            return ApiResponse<List<TeamInvitationCandidateResponse>>.SuccessResponse(result);
+        }
+
+        /// <summary>The captain's view of the invitation the team is waiting on (null when none).</summary>
+        public async Task<ApiResponse<CompetitionTeamRequestResponse?>> GetTeamPendingInvitationAsync(int competitionId, int teamId, int captainUserId, CancellationToken cancellationToken = default)
+        {
+            var team = await _teamRepository.GetByIdAsync(teamId, cancellationToken);
+            if (team == null || team.CompetitionId != competitionId)
+                return ApiResponse<CompetitionTeamRequestResponse?>.FailureResponse("Team not found for the specified competition.", CompetitionErrorCodes.NotFound);
+            if (team.CaptainUserId != captainUserId)
+                return ApiResponse<CompetitionTeamRequestResponse?>.FailureResponse("Only the team captain can see the team's invitations.", CompetitionErrorCodes.Forbidden);
+
+            var pending = await _requestRepository.GetPendingTeamInvitationAsync(teamId, cancellationToken);
+            return ApiResponse<CompetitionTeamRequestResponse?>.SuccessResponse(pending == null ? null : MapToResponse(pending));
+        }
+
+        /// <summary>The captain withdraws the pending invitation, which lets them invite someone else.</summary>
+        public async Task<ApiResponse<object>> CancelInvitationAsync(int competitionId, int teamId, long requestId, int captainUserId, CancellationToken cancellationToken = default)
+        {
+            var team = await _teamRepository.GetByIdAsync(teamId, cancellationToken);
+            if (team == null || team.CompetitionId != competitionId)
+                return ApiResponse<object>.FailureResponse("Team not found for the specified competition.", CompetitionErrorCodes.NotFound);
+            if (team.CaptainUserId != captainUserId)
+                return ApiResponse<object>.FailureResponse("Only the team captain can cancel invitations.", CompetitionErrorCodes.Forbidden);
+
+            var request = await _requestRepository.GetByIdAsync(requestId, cancellationToken);
+            if (request == null || request.TeamId != teamId || request.RequestType != "Invitation")
+                return ApiResponse<object>.FailureResponse("Invitation not found for this team.", CompetitionErrorCodes.NotFound);
+            if (request.Status != "Pending")
+                return ApiResponse<object>.FailureResponse("Only Pending invitations can be cancelled.", CompetitionErrorCodes.Conflict);
+
+            request.Status = "Cancelled";
+            request.RespondedAt = DateTime.UtcNow;
+            request.RespondedByUserId = captainUserId;
+            await _requestRepository.UpdateRequestAsync(request, cancellationToken);
+            return ApiResponse<object>.SuccessResponse(new { }, "Invitation cancelled.");
+        }
+
         public async Task<ApiResponse<List<CompetitionTeamRequestResponse>>> GetMyInvitationsAsync(int competitionId, int currentUserId, CancellationToken cancellationToken = default)
         {
             var list = await _requestRepository.GetMyPendingInvitationsAsync(competitionId, currentUserId, cancellationToken);
@@ -151,9 +236,9 @@ namespace SystemService.BLL.Services.Competition.Implementations
             if (!await CanChangeRosterAsync(competitionId, cancellationToken))
                 return ApiResponse<object>.FailureResponse("Team registration is closed or the bracket already exists.", CompetitionErrorCodes.Conflict);
 
-            if (team.Status != "Active")
+            if (!CompetitionTeamStatuses.Editable.Contains(team.Status))
             {
-                return ApiResponse<object>.FailureResponse("Cannot join a non-active team.");
+                return ApiResponse<object>.FailureResponse("Đội không còn nhận thêm thành viên.", CompetitionErrorCodes.Conflict);
             }
 
             if (await _competitionRepository.IsStaffAsync(competitionId, currentUserId, cancellationToken))
@@ -212,184 +297,6 @@ namespace SystemService.BLL.Services.Competition.Implementations
             return ApiResponse<object>.SuccessResponse(new { }, "Invitation rejected successfully.");
         }
 
-        public async Task<ApiResponse<CompetitionTeamRequestResponse>> CreateJoinRequestAsync(int competitionId, int teamId, int currentUserId, CancellationToken cancellationToken = default)
-        {
-            var competition = await _competitionRepository.GetByIdAsync(competitionId, cancellationToken);
-            if (competition == null)
-            {
-                return ApiResponse<CompetitionTeamRequestResponse>.FailureResponse("Competition not found.");
-            }
-
-            if (competition.CompetitionType != "TEAM")
-            {
-                return ApiResponse<CompetitionTeamRequestResponse>.FailureResponse("Join requests are only allowed for TEAM competitions.");
-            }
-
-            if (competition.Status != "OpenRegistration")
-            {
-                return ApiResponse<CompetitionTeamRequestResponse>.FailureResponse("Competition registration is not open.");
-            }
-
-            if (!await CanChangeRosterAsync(competition, cancellationToken))
-                return ApiResponse<CompetitionTeamRequestResponse>.FailureResponse("Team registration is closed or the bracket already exists.", CompetitionErrorCodes.Conflict);
-
-            var team = await _teamRepository.GetByIdAsync(teamId, cancellationToken);
-            if (team == null || team.CompetitionId != competitionId)
-            {
-                return ApiResponse<CompetitionTeamRequestResponse>.FailureResponse("Team not found for the specified competition.");
-            }
-
-            if (team.Status != "Active")
-            {
-                return ApiResponse<CompetitionTeamRequestResponse>.FailureResponse("Cannot request to join a non-active team.");
-            }
-
-            if (team.CaptainUserId == currentUserId)
-            {
-                return ApiResponse<CompetitionTeamRequestResponse>.FailureResponse("Team captain cannot request to join their own team.");
-            }
-
-            if (await _competitionRepository.IsStaffAsync(competitionId, currentUserId, cancellationToken))
-                return ApiResponse<CompetitionTeamRequestResponse>.FailureResponse("The organizer and the judges of a competition cannot take part in it.", CompetitionErrorCodes.Conflict);
-
-            bool alreadyInAnyTeam = await _teamRepository.IsUserCaptainOrMemberInCompetitionAsync(competitionId, currentUserId, cancellationToken);
-            if (alreadyInAnyTeam)
-            {
-                return ApiResponse<CompetitionTeamRequestResponse>.FailureResponse("You are already a captain or member of an active team in this competition.");
-            }
-
-            int memberCount = await _teamRepository.GetTeamMemberCountAsync(teamId, cancellationToken);
-            if (memberCount >= 1)
-            {
-                return ApiResponse<CompetitionTeamRequestResponse>.FailureResponse("Team roster is full (maximum 1 ordinary member per team).");
-            }
-
-            bool hasPending = await _requestRepository.HasPendingRequestAsync(teamId, currentUserId, cancellationToken);
-            if (hasPending)
-            {
-                return ApiResponse<CompetitionTeamRequestResponse>.FailureResponse("You already have a pending request or invitation for this team.");
-            }
-
-            var teamRequest = new CompetitionTeamRequest
-            {
-                TeamId = teamId,
-                UserId = currentUserId,
-                CreatedByUserId = currentUserId,
-                RequestType = "JoinRequest",
-                Status = "Pending",
-                CreatedAt = DateTime.UtcNow
-            };
-
-            await _requestRepository.AddRequestAsync(teamRequest, cancellationToken);
-
-            var loaded = await _requestRepository.GetByIdAsync(teamRequest.RequestId, cancellationToken);
-            return ApiResponse<CompetitionTeamRequestResponse>.SuccessResponse(MapToResponse(loaded ?? teamRequest), "Join request submitted successfully.");
-        }
-
-        public async Task<ApiResponse<List<CompetitionTeamRequestResponse>>> GetTeamJoinRequestsAsync(int competitionId, int teamId, int captainUserId, CancellationToken cancellationToken = default)
-        {
-            var team = await _teamRepository.GetByIdAsync(teamId, cancellationToken);
-            if (team == null || team.CompetitionId != competitionId)
-            {
-                return ApiResponse<List<CompetitionTeamRequestResponse>>.FailureResponse("Team not found for the specified competition.");
-            }
-
-            if (team.CaptainUserId != captainUserId)
-            {
-                return ApiResponse<List<CompetitionTeamRequestResponse>>.FailureResponse("Only the team captain can view join requests.");
-            }
-
-            var list = await _requestRepository.GetTeamJoinRequestsAsync(teamId, cancellationToken);
-            var result = list.Select(MapToResponse).ToList();
-            return ApiResponse<List<CompetitionTeamRequestResponse>>.SuccessResponse(result);
-        }
-
-        public async Task<ApiResponse<object>> ApproveJoinRequestAsync(int competitionId, int teamId, long requestId, int captainUserId, CancellationToken cancellationToken = default)
-        {
-            var team = await _teamRepository.GetByIdAsync(teamId, cancellationToken);
-            if (team == null || team.CompetitionId != competitionId)
-            {
-                return ApiResponse<object>.FailureResponse("Team not found for the specified competition.");
-            }
-
-            if (team.CaptainUserId != captainUserId)
-            {
-                return ApiResponse<object>.FailureResponse("Only the team captain can approve join requests.");
-            }
-
-            if (!await CanChangeRosterAsync(competitionId, cancellationToken))
-                return ApiResponse<object>.FailureResponse("Team registration is closed or the bracket already exists.", CompetitionErrorCodes.Conflict);
-
-            var request = await _requestRepository.GetByIdAsync(requestId, cancellationToken);
-            if (request == null || request.RequestType != "JoinRequest" || request.TeamId != teamId)
-            {
-                return ApiResponse<object>.FailureResponse("Join request not found for this team.");
-            }
-
-            if (request.Status != "Pending")
-            {
-                return ApiResponse<object>.FailureResponse("Only Pending join requests can be approved.");
-            }
-
-            if (await _competitionRepository.IsStaffAsync(competitionId, request.UserId, cancellationToken))
-                return ApiResponse<object>.FailureResponse("The organizer and the judges of a competition cannot take part in it.", CompetitionErrorCodes.Conflict);
-
-            bool alreadyInAnyTeam = await _teamRepository.IsUserCaptainOrMemberInCompetitionAsync(competitionId, request.UserId, cancellationToken);
-            if (alreadyInAnyTeam)
-            {
-                return ApiResponse<object>.FailureResponse("User is already a captain or member of an active team in this competition.");
-            }
-
-            int memberCount = await _teamRepository.GetTeamMemberCountAsync(teamId, cancellationToken);
-            if (memberCount >= 1)
-            {
-                return ApiResponse<object>.FailureResponse("Team roster is full (maximum 1 ordinary member per team).");
-            }
-
-            var member = new CompetitionTeamMember
-            {
-                TeamId = teamId,
-                UserId = request.UserId,
-                JoinedAt = DateTime.UtcNow
-            };
-
-            await _requestRepository.ApproveJoinRequestWithMemberAsync(request, member, competitionId, request.UserId, captainUserId, cancellationToken);
-            return ApiResponse<object>.SuccessResponse(new { }, "Join request approved successfully.");
-        }
-
-        public async Task<ApiResponse<object>> RejectJoinRequestAsync(int competitionId, int teamId, long requestId, int captainUserId, RejectTeamRequestDto requestDto, CancellationToken cancellationToken = default)
-        {
-            var team = await _teamRepository.GetByIdAsync(teamId, cancellationToken);
-            if (team == null || team.CompetitionId != competitionId)
-            {
-                return ApiResponse<object>.FailureResponse("Team not found for the specified competition.");
-            }
-
-            if (team.CaptainUserId != captainUserId)
-            {
-                return ApiResponse<object>.FailureResponse("Only the team captain can reject join requests.");
-            }
-
-            var request = await _requestRepository.GetByIdAsync(requestId, cancellationToken);
-            if (request == null || request.RequestType != "JoinRequest" || request.TeamId != teamId)
-            {
-                return ApiResponse<object>.FailureResponse("Join request not found for this team.");
-            }
-
-            if (request.Status != "Pending")
-            {
-                return ApiResponse<object>.FailureResponse("Only Pending join requests can be rejected.");
-            }
-
-            request.Status = "Rejected";
-            request.Note = requestDto?.Reason?.Trim();
-            request.RespondedAt = DateTime.UtcNow;
-            request.RespondedByUserId = captainUserId;
-
-            await _requestRepository.UpdateRequestAsync(request, cancellationToken);
-            return ApiResponse<object>.SuccessResponse(new { }, "Join request rejected successfully.");
-        }
-
         private async Task<bool> CanChangeRosterAsync(int competitionId, CancellationToken cancellationToken)
         {
             var competition = await _competitionRepository.GetByIdAsync(competitionId, cancellationToken);
@@ -412,6 +319,7 @@ namespace SystemService.BLL.Services.Competition.Implementations
                 TeamId = r.TeamId,
                 TeamName = r.Team?.TeamName ?? string.Empty,
                 UserId = r.UserId,
+                UserCode = r.User?.UserCode,
                 UserName = r.User?.FullName ?? string.Empty,
                 CreatedByUserId = r.CreatedByUserId,
                 CreatedByName = r.Creator?.FullName ?? string.Empty,

@@ -7,6 +7,8 @@ namespace SystemService.DAL.Entities.Identity
     {
         public int UserId { get; set; }
         public string FullName { get; set; } = null!;
+        /// <summary>Public id (see UserCodes). Assigned automatically when the user is first saved.</summary>
+        public string? UserCode { get; set; }
         public string Email { get; set; } = null!;
         public string? PasswordHash { get; set; }
         public string? AvatarUrl { get; set; }

@@ -127,6 +127,22 @@ namespace SystemService.BLL.Services.Debate.Implementations
             }
         }
 
+        // Refuses an AI session up front when the learner has no pass left, so no room is created that
+        // could never start. Start still checks and consumes the pass: this check does not reserve one.
+        private async Task<ApiResponse<DebateSessionResponse>?> RequireDebatePassAsync(
+            int userId, CancellationToken cancellationToken)
+        {
+            if (_entitlementService == null)
+            {
+                return null;
+            }
+
+            int availablePasses = await _entitlementService.GetAvailableDebatePassCountAsync(userId, cancellationToken);
+            return availablePasses > 0
+                ? null
+                : ApiResponse<DebateSessionResponse>.InsufficientDebatePassesResponse(1, availablePasses);
+        }
+
         public async Task<ApiResponse<DebateSessionResponse>> CreateAiPracticeSessionAsync(
             int userId, CreateAiPracticeSessionRequest request, CancellationToken cancellationToken = default)
         {
@@ -134,6 +150,11 @@ namespace SystemService.BLL.Services.Debate.Implementations
             if (user == null)
             {
                 return ApiResponse<DebateSessionResponse>.FailureResponse("User not found.");
+            }
+
+            if (request.IsAI && await RequireDebatePassAsync(userId, cancellationToken) is { } noPass)
+            {
+                return noPass;
             }
 
             // Looking a known topic up by text creates a duplicate whenever the text differs from its description.
@@ -302,6 +323,11 @@ namespace SystemService.BLL.Services.Debate.Implementations
             if (user == null)
             {
                 return ApiResponse<DebateSessionResponse>.FailureResponse("User not found.");
+            }
+
+            if (request.IsAI && await RequireDebatePassAsync(userId, cancellationToken) is { } noPass)
+            {
+                return noPass;
             }
 
             var (topic, topicError) = await ResolveTopicAsync(request.TopicId, request.Title, request.Topic, request.Category, userId, cancellationToken);
@@ -1401,6 +1427,7 @@ namespace SystemService.BLL.Services.Debate.Implementations
                     Status = session.Status.ToString(),
                     HostUserId = session.CreatedBy,
                     HostName = hostName,
+                    HostUserCode = hostParticipant?.User?.UserCode ?? session.CreatedByUser?.UserCode,
                     CreatedAt = session.CreatedAt
                 });
             }
@@ -1726,6 +1753,7 @@ namespace SystemService.BLL.Services.Debate.Implementations
                 {
                     ParticipantId = p.ParticipantId,
                     UserId = p.UserId,
+                    UserCode = p.ParticipantType == ParticipantType.AI ? null : p.User?.UserCode,
                     SpeakerName = p.ParticipantType == ParticipantType.AI ? "AI Opponent" : (p.User?.FullName ?? "Unknown User"),
                     IsAI = p.ParticipantType == ParticipantType.AI,
                     Side = p.Side,
@@ -2416,7 +2444,7 @@ namespace SystemService.BLL.Services.Debate.Implementations
 
             if (!isParticipant && !isCreator && !isMatchJudge)
             {
-                return ApiResponse<DebateEvaluationResponse>.FailureResponse("You do not have permission to evaluate this debate session.");
+                return ApiResponse<DebateEvaluationResponse>.FailureResponse(NoReportAccessMessage, new ApiErrorDetail(DebateErrorCodes.NotParticipant));
             }
 
             bool hasArguments = session.DebateRounds.Any(r => r.Arguments.Any());
@@ -2453,6 +2481,16 @@ namespace SystemService.BLL.Services.Debate.Implementations
             return !await _debateRepository.IsCompetitionJudgeAsync(linked.CompetitionId, userId, cancellationToken);
         }
 
+        public const string NoReportAccessMessage = "Bạn không có quyền xem báo cáo của phiên tranh biện này.";
+
+        /// <summary>
+        /// FBK-07: a practice session's report is for its creator and debaters only.
+        /// A competition match's report has already been limited to its organiser and judges by IsCompetitionResultHiddenAsync.
+        /// </summary>
+        private async Task<bool> CanSeeReportAsync(DebateSession session, int userId, CancellationToken cancellationToken)
+            => userId > 0 && (session.CreatedBy == userId || session.Participants.Any(p => p.UserId == userId)
+                || await _debateRepository.GetLinkedCompetitionMatchAsync(session.DebateSessionId, cancellationToken) != null);
+
         public const string CompetitionMatchEndedMessage = "Trận đấu đã kết thúc. Bạn có thể xem kết quả khi Ban tổ chức công bố.";
 
         /// <summary>A player opens the room of a competition match that is over: only the result is offered.</summary>
@@ -2480,6 +2518,9 @@ namespace SystemService.BLL.Services.Debate.Implementations
 
             if (await IsCompetitionResultHiddenAsync(sessionId, userId, cancellationToken))
                 return CompetitionResultHidden<DebateEvaluationResponse>();
+
+            if (!await CanSeeReportAsync(session, userId, cancellationToken))
+                return ApiResponse<DebateEvaluationResponse>.FailureResponse(NoReportAccessMessage, new ApiErrorDetail(DebateErrorCodes.NotParticipant));
 
             var existingJudgement = session.AIJudgements.OrderByDescending(j => j.CreatedAt).FirstOrDefault();
             if (existingJudgement != null)
@@ -2512,6 +2553,9 @@ namespace SystemService.BLL.Services.Debate.Implementations
 
             if (await IsCompetitionResultHiddenAsync(sessionId, userId, cancellationToken))
                 return CompetitionResultHidden<SingleArgumentEvaluationResponse>();
+
+            if (!await CanSeeReportAsync(session, userId, cancellationToken))
+                return ApiResponse<SingleArgumentEvaluationResponse>.FailureResponse(NoReportAccessMessage, new ApiErrorDetail(DebateErrorCodes.NotParticipant));
 
             var found = session.DebateRounds
                 .SelectMany(r => r.Arguments.Select(a => new { Round = r, Argument = a }))

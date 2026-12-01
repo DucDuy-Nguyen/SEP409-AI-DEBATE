@@ -87,7 +87,7 @@ namespace SystemService.BLL.Services.Competition.Implementations
                 CompetitionId = competitionId,
                 TeamName = teamNameTrimmed,
                 CaptainUserId = captainUserId,
-                Status = "Active",
+                Status = CompetitionTeamStatuses.Forming, // the captain submits the registration once the teammate has joined
                 CreatedAt = DateTime.UtcNow
             };
 
@@ -119,12 +119,14 @@ namespace SystemService.BLL.Services.Competition.Implementations
                 TeamName = team.TeamName,
                 CaptainUserId = team.CaptainUserId,
                 CaptainName = team.Captain?.FullName ?? string.Empty,
+                CaptainUserCode = team.Captain?.UserCode,
                 Status = team.Status,
                 CreatedAt = team.CreatedAt,
                 Members = team.TeamMembers.Select(tm => new CompetitionTeamMemberResponse
                 {
                     TeamMemberId = tm.TeamMemberId,
                     UserId = tm.UserId,
+                    UserCode = tm.User?.UserCode,
                     FullName = tm.User?.FullName ?? string.Empty,
                     Email = tm.User?.Email ?? string.Empty,
                     AvatarUrl = tm.User?.AvatarUrl,
@@ -159,6 +161,7 @@ namespace SystemService.BLL.Services.Competition.Implementations
             }
 
             await _teamRepository.RemoveMemberAsync(member, cancellationToken);
+            await BackToFormingAsync(team, cancellationToken);
             return ApiResponse<object>.SuccessResponse(new { }, "Left team successfully.");
         }
 
@@ -191,6 +194,7 @@ namespace SystemService.BLL.Services.Competition.Implementations
             }
 
             await _teamRepository.RemoveMemberAsync(member, cancellationToken);
+            await BackToFormingAsync(team, cancellationToken);
             return ApiResponse<object>.SuccessResponse(new { }, "Member removed from team successfully.");
         }
 
@@ -215,6 +219,89 @@ namespace SystemService.BLL.Services.Competition.Implementations
             await _teamRepository.UpdateTeamAsync(team, cancellationToken);
 
             return ApiResponse<object>.SuccessResponse(new { }, "Team withdrawn successfully.");
+        }
+
+        /// <summary>The captain sends the team's registration to the organizer. The roster must be full (captain + 1 teammate).</summary>
+        public async Task<ApiResponse<CompetitionTeamResponse>> SubmitRegistrationAsync(int competitionId, int teamId, int captainUserId, CancellationToken cancellationToken = default)
+        {
+            var team = await _teamRepository.GetByIdAsync(teamId, cancellationToken);
+            if (team == null || team.CompetitionId != competitionId)
+                return ApiResponse<CompetitionTeamResponse>.FailureResponse("Team not found for the specified competition.", CompetitionErrorCodes.NotFound);
+            if (team.CaptainUserId != captainUserId)
+                return ApiResponse<CompetitionTeamResponse>.FailureResponse("Chỉ đội trưởng mới được gửi đơn đăng ký.", CompetitionErrorCodes.Forbidden);
+
+            var competition = await _competitionRepository.GetByIdAsync(competitionId, cancellationToken);
+            if (competition == null || !await CanChangeRosterAsync(competition, cancellationToken))
+                return ApiResponse<CompetitionTeamResponse>.FailureResponse("Team registration is closed or the bracket already exists.", CompetitionErrorCodes.Conflict);
+
+            if (team.Status == CompetitionTeamStatuses.Pending)
+                return ApiResponse<CompetitionTeamResponse>.FailureResponse("Đơn đăng ký của đội đang chờ ban tổ chức duyệt.", CompetitionErrorCodes.Conflict);
+            if (!CompetitionTeamStatuses.Editable.Contains(team.Status))
+                return ApiResponse<CompetitionTeamResponse>.FailureResponse($"Không thể gửi đơn khi đội đang ở trạng thái {team.Status}.", CompetitionErrorCodes.Conflict);
+
+            if (await _teamRepository.GetTeamMemberCountAsync(teamId, cancellationToken) != 1)
+                return ApiResponse<CompetitionTeamResponse>.FailureResponse("Đội cần đủ 2 người (đội trưởng và 1 đồng đội) trước khi gửi đơn đăng ký.", CompetitionErrorCodes.Conflict);
+
+            team.Status = CompetitionTeamStatuses.Pending;
+            await _teamRepository.UpdateTeamAsync(team, cancellationToken);
+            return ApiResponse<CompetitionTeamResponse>.SuccessResponse(MapToResponse(team), "Đã gửi đơn đăng ký, chờ ban tổ chức duyệt.");
+        }
+
+        /// <summary>The competition creator approves a submitted team: it takes part in the bracket.</summary>
+        public async Task<ApiResponse<CompetitionTeamResponse>> ApproveTeamAsync(int competitionId, int teamId, int reviewerUserId, CancellationToken cancellationToken = default)
+        {
+            var (team, competition, error) = await LoadForReviewAsync(competitionId, teamId, reviewerUserId, cancellationToken);
+            if (error != null) return error;
+
+            if (await _teamRepository.GetTeamMemberCountAsync(teamId, cancellationToken) != 1)
+                return ApiResponse<CompetitionTeamResponse>.FailureResponse("The team no longer has exactly 2 players.", CompetitionErrorCodes.Conflict);
+            if (competition!.MaxParticipants.HasValue
+                && await _teamRepository.GetActiveTeamCountAsync(competitionId, cancellationToken) >= competition.MaxParticipants.Value / 2)
+                return ApiResponse<CompetitionTeamResponse>.FailureResponse("Competition has reached maximum team capacity.", CompetitionErrorCodes.Conflict);
+
+            team!.Status = CompetitionTeamStatuses.Active;
+            await _teamRepository.UpdateTeamAsync(team, cancellationToken);
+            return ApiResponse<CompetitionTeamResponse>.SuccessResponse(MapToResponse(team), "Team approved.");
+        }
+
+        /// <summary>The competition creator turns a submitted team down; the captain may change the roster and submit again.</summary>
+        public async Task<ApiResponse<CompetitionTeamResponse>> RejectTeamAsync(int competitionId, int teamId, int reviewerUserId, CancellationToken cancellationToken = default)
+        {
+            var (team, _, error) = await LoadForReviewAsync(competitionId, teamId, reviewerUserId, cancellationToken);
+            if (error != null) return error;
+
+            team!.Status = CompetitionTeamStatuses.Rejected;
+            await _teamRepository.UpdateTeamAsync(team, cancellationToken);
+            return ApiResponse<CompetitionTeamResponse>.SuccessResponse(MapToResponse(team), "Team rejected.");
+        }
+
+        private async Task<(CompetitionTeam? Team, SystemService.DAL.Entities.Competition.Competition? Competition, ApiResponse<CompetitionTeamResponse>? Error)> LoadForReviewAsync(
+            int competitionId, int teamId, int reviewerUserId, CancellationToken cancellationToken)
+        {
+            var competition = await _competitionRepository.GetByIdAsync(competitionId, cancellationToken);
+            if (competition == null)
+                return (null, null, ApiResponse<CompetitionTeamResponse>.FailureResponse("Competition not found.", CompetitionErrorCodes.NotFound));
+            if (competition.CreatedBy != reviewerUserId)
+                return (null, null, ApiResponse<CompetitionTeamResponse>.FailureResponse("Only the competition creator may review team registrations.", CompetitionErrorCodes.Forbidden));
+
+            var team = await _teamRepository.GetByIdAsync(teamId, cancellationToken);
+            if (team == null || team.CompetitionId != competitionId)
+                return (null, null, ApiResponse<CompetitionTeamResponse>.FailureResponse("Team not found for the specified competition.", CompetitionErrorCodes.NotFound));
+            if (team.Status != CompetitionTeamStatuses.Pending)
+                return (null, null, ApiResponse<CompetitionTeamResponse>.FailureResponse("Only a submitted (Pending) team can be reviewed.", CompetitionErrorCodes.Conflict));
+            if (!await CanChangeRosterAsync(competition, cancellationToken))
+                return (null, null, ApiResponse<CompetitionTeamResponse>.FailureResponse("The bracket already exists.", CompetitionErrorCodes.Conflict));
+            return (team, competition, null);
+        }
+
+        /// <summary>A submitted or approved team that loses its teammate has to be completed and submitted again.</summary>
+        private async Task BackToFormingAsync(CompetitionTeam team, CancellationToken cancellationToken)
+        {
+            if (team.Status is CompetitionTeamStatuses.Pending or CompetitionTeamStatuses.Active)
+            {
+                team.Status = CompetitionTeamStatuses.Forming;
+                await _teamRepository.UpdateTeamAsync(team, cancellationToken);
+            }
         }
 
         private async Task<bool> CanChangeRosterAsync(SystemService.DAL.Entities.Competition.Competition competition, CancellationToken cancellationToken)

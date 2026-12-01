@@ -38,6 +38,63 @@ namespace SystemService.Controllers.Competition
             return Ok(result);
         }
 
+        /// <summary>Captain sends the team registration (roster must be full) to the organizer.</summary>
+        [Authorize]
+        [HttpPost("{teamId}/submit")]
+        public async Task<IActionResult> SubmitRegistration(int id, int teamId, CancellationToken cancellationToken)
+        {
+            var userIdClaim = User.FindFirstValue(ClaimTypes.NameIdentifier);
+            if (!int.TryParse(userIdClaim, out int userId))
+            {
+                return Unauthorized(ApiResponse<CompetitionTeamResponse>.FailureResponse("Unauthorized access."));
+            }
+
+            var result = await _teamService.SubmitRegistrationAsync(id, teamId, userId, cancellationToken);
+            if (!result.Success)
+            {
+                return CompetitionHttpErrors.Map(this, result);
+            }
+            return Ok(result);
+        }
+
+        /// <summary>Competition creator approves a submitted team.</summary>
+        [Authorize]
+        [HttpPut("{teamId}/approve")]
+        public async Task<IActionResult> ApproveTeam(int id, int teamId, CancellationToken cancellationToken)
+        {
+            var userIdClaim = User.FindFirstValue(ClaimTypes.NameIdentifier);
+            if (!int.TryParse(userIdClaim, out int userId))
+            {
+                return Unauthorized(ApiResponse<CompetitionTeamResponse>.FailureResponse("Unauthorized access."));
+            }
+
+            var result = await _teamService.ApproveTeamAsync(id, teamId, userId, cancellationToken);
+            if (!result.Success)
+            {
+                return CompetitionHttpErrors.Map(this, result);
+            }
+            return Ok(result);
+        }
+
+        /// <summary>Competition creator rejects a submitted team.</summary>
+        [Authorize]
+        [HttpPut("{teamId}/reject")]
+        public async Task<IActionResult> RejectTeam(int id, int teamId, CancellationToken cancellationToken)
+        {
+            var userIdClaim = User.FindFirstValue(ClaimTypes.NameIdentifier);
+            if (!int.TryParse(userIdClaim, out int userId))
+            {
+                return Unauthorized(ApiResponse<CompetitionTeamResponse>.FailureResponse("Unauthorized access."));
+            }
+
+            var result = await _teamService.RejectTeamAsync(id, teamId, userId, cancellationToken);
+            if (!result.Success)
+            {
+                return CompetitionHttpErrors.Map(this, result);
+            }
+            return Ok(result);
+        }
+
         [HttpGet]
         public async Task<IActionResult> GetList(int id, CancellationToken cancellationToken)
         {

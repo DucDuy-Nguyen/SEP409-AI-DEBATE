@@ -8,6 +8,7 @@ namespace SystemService.BLL.DTOs.Competition.Team
         public int TeamId { get; set; }
         public string TeamName { get; set; } = null!;
         public int UserId { get; set; }
+        public string? UserCode { get; set; }
         public string UserName { get; set; } = null!;
         public int CreatedByUserId { get; set; }
         public string CreatedByName { get; set; } = null!;
