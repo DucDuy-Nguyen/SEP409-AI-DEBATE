@@ -502,6 +502,10 @@ class CoachingResult(BaseModel):
 
     focus_criteria: list[CriterionCoaching]
     idea_development: IdeaDevelopment
+    suggested_evidence: list[EvidenceCitation] = Field(
+        default_factory=list,
+        description="Dan chung that (da approved) truy xuat tu kho fact_card khi RAG_ENABLED=true va co topic",
+    )
     raw_model_output: Optional[str] = Field(
         default=None, description="Output tho tu LLM — luu de debug / audit, khong hien thi cho learner"
     )

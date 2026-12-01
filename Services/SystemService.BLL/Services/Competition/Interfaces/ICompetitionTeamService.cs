@@ -13,6 +13,9 @@ namespace SystemService.BLL.Services.Competition.Interfaces
         Task<ApiResponse<CompetitionTeamDetailResponse>> GetByIdAsync(int competitionId, int teamId, CancellationToken cancellationToken = default);
         Task<ApiResponse<object>> LeaveTeamAsync(int competitionId, int teamId, int userId, CancellationToken cancellationToken = default);
         Task<ApiResponse<object>> RemoveMemberAsync(int competitionId, int teamId, int targetUserId, int currentUserId, CancellationToken cancellationToken = default);
+        Task<ApiResponse<CompetitionTeamResponse>> SubmitRegistrationAsync(int competitionId, int teamId, int captainUserId, CancellationToken cancellationToken = default);
+        Task<ApiResponse<CompetitionTeamResponse>> ApproveTeamAsync(int competitionId, int teamId, int reviewerUserId, CancellationToken cancellationToken = default);
+        Task<ApiResponse<CompetitionTeamResponse>> RejectTeamAsync(int competitionId, int teamId, int reviewerUserId, CancellationToken cancellationToken = default);
         Task<ApiResponse<object>> WithdrawTeamAsync(int competitionId, int teamId, int currentUserId, CancellationToken cancellationToken = default);
     }
 }

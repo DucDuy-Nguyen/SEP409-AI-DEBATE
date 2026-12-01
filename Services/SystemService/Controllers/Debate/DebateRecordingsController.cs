@@ -30,7 +30,7 @@ namespace SystemService.Controllers.Debate
             _ => BadRequest(result),
         };
 
-        public class UploadDebateRecordingForm
+        public sealed class UploadDebateRecordingFormRequest
         {
             public IFormFile? File { get; set; }
             public string? Kind { get; set; }
@@ -42,7 +42,7 @@ namespace SystemService.Controllers.Debate
         [Consumes("multipart/form-data")]
         [RequestSizeLimit(DebateRecordingService.MaxBytes + 1024 * 1024)]
         [RequestFormLimits(MultipartBodyLengthLimit = DebateRecordingService.MaxBytes + 1024 * 1024)]
-        public async Task<IActionResult> Upload(int sessionId, int argumentId, [FromForm] UploadDebateRecordingForm form, CancellationToken ct)
+        public async Task<IActionResult> Upload(int sessionId, int argumentId, [FromForm] UploadDebateRecordingFormRequest form, CancellationToken ct)
         {
             if (UserId is not int userId) return Unauthorized(ApiResponse<object>.FailureResponse("Unauthorized access."));
             if (form.File == null) return BadRequest(ApiResponse<object>.FailureResponse("file is required.", new ApiErrorDetail(DebateErrorCodes.InvalidRequest)));

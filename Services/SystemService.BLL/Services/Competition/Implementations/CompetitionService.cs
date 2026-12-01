@@ -97,19 +97,9 @@ namespace SystemService.BLL.Services.Competition.Implementations
                 return ApiResponse<CompetitionResponse>.FailureResponse("CompetitionType must be either INDIVIDUAL or TEAM.");
             }
 
-            if (request.FormatId.HasValue)
-            {
-                if (request.FormatId.Value <= 0)
-                {
-                    return ApiResponse<CompetitionResponse>.FailureResponse("FormatId must be greater than 0 or null.");
-                }
-
-                var formatExists = await _debateFormatRepository.ExistsAsync(request.FormatId.Value, cancellationToken);
-                if (!formatExists)
-                {
-                    return ApiResponse<CompetitionResponse>.FailureResponse($"Debate format with FormatId {request.FormatId.Value} does not exist.");
-                }
-            }
+            // The format follows the competition type (matches are played in "1 vs 1" / "2 vs 2" rooms);
+            // a FormatId sent by the client is ignored because format ids differ between databases.
+            int formatId = await _debateFormatRepository.GetOrCreateForCompetitionTypeAsync(type, cancellationToken);
 
             if (!CreditRuleCodes.TryResolveCompetitionScale(
                     type,
@@ -193,7 +183,7 @@ namespace SystemService.BLL.Services.Competition.Implementations
                         Description = request.Description,
                         CreatedBy = createdByUserId,
                         CompetitionType = type,
-                        FormatId = request.FormatId,
+                        FormatId = formatId,
                         MaxParticipants = normalizedMaxParticipants,
                         RegistrationStart = request.RegistrationStart,
                         RegistrationEnd = request.RegistrationEnd,
@@ -274,7 +264,7 @@ namespace SystemService.BLL.Services.Competition.Implementations
                 Description = request.Description,
                 CreatedBy = createdByUserId,
                 CompetitionType = type,
-                FormatId = request.FormatId,
+                FormatId = formatId,
                 MaxParticipants = normalizedMaxParticipants,
                 RegistrationStart = request.RegistrationStart,
                 RegistrationEnd = request.RegistrationEnd,
@@ -337,19 +327,11 @@ namespace SystemService.BLL.Services.Competition.Implementations
                 }
             }
 
-            if (request.HasFormatId && request.FormatId.HasValue)
-            {
-                if (request.FormatId.Value <= 0)
-                {
-                    return ApiResponse<CompetitionResponse>.FailureResponse("FormatId must be greater than 0 or null.");
-                }
 
-                var formatExists = await _debateFormatRepository.ExistsAsync(request.FormatId.Value, cancellationToken);
-                if (!formatExists)
-                {
-                    return ApiResponse<CompetitionResponse>.FailureResponse($"Debate format with FormatId {request.FormatId.Value} does not exist.");
-                }
-            }
+            // Same rule as on create: the format follows the competition type, whatever id the client sent.
+            int? patchedFormatId = request.HasFormatId
+                ? await _debateFormatRepository.GetOrCreateForCompetitionTypeAsync(competition.CompetitionType, cancellationToken)
+                : null;
 
             string? upgradedScale = null;
             string? upgradedRuleCode = null;
@@ -494,7 +476,7 @@ namespace SystemService.BLL.Services.Competition.Implementations
                     }
                 }
 
-                ApplyPatchFields(competition, request);
+                ApplyPatchFields(competition, request, patchedFormatId);
                 await _competitionRepository.UpdateAsync(competition, cancellationToken);
 
                 return ApiResponse<CompetitionResponse>.SuccessResponse(
@@ -502,14 +484,14 @@ namespace SystemService.BLL.Services.Competition.Implementations
                     "Competition updated successfully.");
             }
 
-            ApplyPatchFields(competition, request);
+            ApplyPatchFields(competition, request, patchedFormatId);
             await _competitionRepository.UpdateAsync(competition, cancellationToken);
 
             var response = MapToResponse(competition, upgradedScale, 0, null);
             return ApiResponse<CompetitionResponse>.SuccessResponse(response, "Competition updated successfully.");
         }
 
-        private static void ApplyPatchFields(SystemService.DAL.Entities.Competition.Competition competition, PatchCompetitionRequest request)
+        private static void ApplyPatchFields(SystemService.DAL.Entities.Competition.Competition competition, PatchCompetitionRequest request, int? formatId)
         {
             if (request.HasTitle)
             {
@@ -523,7 +505,7 @@ namespace SystemService.BLL.Services.Competition.Implementations
 
             if (request.HasFormatId)
             {
-                competition.FormatId = request.FormatId;
+                competition.FormatId = formatId;
             }
 
             if (request.HasMaxParticipants)

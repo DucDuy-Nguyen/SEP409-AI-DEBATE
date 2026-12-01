@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Net;
 using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Threading;
@@ -91,6 +93,110 @@ namespace SystemService.BLL.Services.KnowledgeBase.Implementations
             };
 
             return ForwardAsync(HttpMethod.Post, "rag/knowledge-base/sources", payload, cancellationToken);
+        }
+
+        public async Task<(int StatusCode, ApiResponse<JsonElement> Body)> UploadSourceFileAsync(
+            Stream fileStream,
+            string fileName,
+            string? contentType,
+            string? topic,
+            string? title,
+            string? url,
+            string? citation,
+            string? publishedDate,
+            bool autoApprove,
+            int chunkSentences,
+            int chunkOverlap,
+            CancellationToken cancellationToken = default)
+        {
+            string? normalizedTopic = null;
+            if (!string.IsNullOrWhiteSpace(topic))
+            {
+                normalizedTopic = TopicCategories.Normalize(topic);
+                if (normalizedTopic == null)
+                {
+                    return BadRequest(TopicCategories.InvalidMessage);
+                }
+            }
+
+            try
+            {
+                var client = _httpClientFactory.CreateClient(EvaluatorKbClientName);
+                using var form = new MultipartFormDataContent();
+
+                var streamContent = new StreamContent(fileStream);
+                streamContent.Headers.ContentType = new MediaTypeHeaderValue(
+                    string.IsNullOrWhiteSpace(contentType) ? "application/octet-stream" : contentType);
+                form.Add(streamContent, "file", fileName);
+
+                if (!string.IsNullOrWhiteSpace(normalizedTopic))
+                    form.Add(new StringContent(normalizedTopic), "topic");
+                if (!string.IsNullOrWhiteSpace(title))
+                    form.Add(new StringContent(title.Trim()), "title");
+                if (!string.IsNullOrWhiteSpace(url))
+                    form.Add(new StringContent(url.Trim()), "url");
+                if (!string.IsNullOrWhiteSpace(citation))
+                    form.Add(new StringContent(citation.Trim()), "citation");
+                if (!string.IsNullOrWhiteSpace(publishedDate))
+                    form.Add(new StringContent(publishedDate.Trim()), "published_date");
+
+                form.Add(new StringContent(autoApprove ? "true" : "false"), "auto_approve");
+                form.Add(new StringContent(Math.Clamp(chunkSentences, 1, 10).ToString()), "chunk_sentences");
+                form.Add(new StringContent(Math.Clamp(chunkOverlap, 0, 5).ToString()), "chunk_overlap");
+
+                using var resp = await client.PostAsync("rag/knowledge-base/sources/upload", form, cancellationToken);
+                var raw = await resp.Content.ReadAsStringAsync(cancellationToken);
+
+                if (resp.IsSuccessStatusCode)
+                {
+                    var doc = string.IsNullOrWhiteSpace(raw)
+                        ? JsonDocument.Parse("{}").RootElement
+                        : JsonDocument.Parse(raw).RootElement.Clone();
+                    return ((int)resp.StatusCode, ApiResponse<JsonElement>.SuccessResponse(doc, "Success"));
+                }
+
+                if (resp.StatusCode == HttpStatusCode.NotFound)
+                {
+                    return (503, ApiResponse<JsonElement>.FailureResponse(
+                        string.IsNullOrWhiteSpace(raw)
+                            ? "AI Evaluator chưa bật RAG_ENABLED=true hoặc chưa hỗ trợ upload file."
+                            : raw));
+                }
+
+                return ((int)resp.StatusCode, ApiResponse<JsonElement>.FailureResponse(
+                    string.IsNullOrWhiteSpace(raw) ? resp.ReasonPhrase ?? "Evaluator upload error" : raw));
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "KnowledgeBase file upload forward failed for {FileName}", fileName);
+                return (503, ApiResponse<JsonElement>.FailureResponse($"Không thể kết nối AI Evaluator RAG service: {ex.Message}"));
+            }
+        }
+
+        public async Task<(int StatusCode, byte[]? Bytes, string ContentType, string? ErrorMessage)> DownloadTemplateAsync(
+            CancellationToken cancellationToken = default)
+        {
+            try
+            {
+                var client = _httpClientFactory.CreateClient(EvaluatorKbClientName);
+                using var resp = await client.GetAsync("rag/knowledge-base/template", cancellationToken);
+                if (resp.IsSuccessStatusCode)
+                {
+                    var bytes = await resp.Content.ReadAsByteArrayAsync(cancellationToken);
+                    var ct = resp.Content.Headers.ContentType?.ToString()
+                        ?? "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+                    return ((int)resp.StatusCode, bytes, ct, null);
+                }
+
+                var raw = await resp.Content.ReadAsStringAsync(cancellationToken);
+                return ((int)resp.StatusCode, null, "application/json",
+                    string.IsNullOrWhiteSpace(raw) ? resp.ReasonPhrase ?? "Không thể tải file mẫu." : raw);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "KnowledgeBase template download failed");
+                return (503, null, "application/json", $"Không thể kết nối AI Evaluator RAG service: {ex.Message}");
+            }
         }
 
         public Task<(int StatusCode, ApiResponse<JsonElement> Body)> DeleteSourceAsync(

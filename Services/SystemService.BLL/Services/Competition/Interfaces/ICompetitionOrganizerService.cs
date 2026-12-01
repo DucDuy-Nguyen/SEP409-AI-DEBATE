@@ -21,6 +21,8 @@ namespace SystemService.BLL.Services.Competition.Interfaces
         Task<ApiResponse<SessionCompetitionMatchDto?>> GetMatchForSessionAsync(int debateSessionId, int userId, CancellationToken ct = default);
         /// <summary>Sends "CompetitionMatchPresence" for a competition room (no-op for other rooms).</summary>
         Task NotifyRoomPresenceAsync(int debateSessionId, CancellationToken ct = default);
+        Task<ApiResponse<OrganizerTeamsDto>> GetTeamsAsync(int competitionId, int actorId, string? status, CancellationToken ct = default);
+        Task<ApiResponse<object>> RemoveTeamAsync(int competitionId, int teamId, int actorId, CancellationToken ct = default);
         Task<ApiResponse<CompetitionRegistrationResponse>> AddParticipantAsync(int competitionId, int actorId, AddCompetitionParticipantRequest request, CancellationToken ct = default);
     }
 }

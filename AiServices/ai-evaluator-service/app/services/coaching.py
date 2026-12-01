@@ -17,8 +17,10 @@ from app.schemas import (
     CoachingResult,
     CriterionCoaching,
     CriterionScore,
+    EvidenceCitation,
     IdeaDevelopment,
     RoundCoachingRequest,
+    TurnSpeaker,
 )
 from app.services.json_utils import EvaluationParseError, call_llm_with_retry
 from app.services.llm_client import LLMClient, get_llm_client
@@ -29,6 +31,36 @@ __all__ = ["EvaluationParseError", "coach_argument", "coach_round"]
 
 WEAK_SCORE_THRESHOLD = 3
 MAX_FOCUS_CRITERIA = 3
+COACHING_RAG_TOP_K = 3
+COACHING_CITATION_MAX_CHARS = 300
+
+
+def _retrieve_coaching_facts(query: str, topic: str | None, settings: Settings) -> list:
+    """Lay toi da COACHING_RAG_TOP_K fact da approved tu kho RAG. Loi/tat RAG -> tra [] (khong lam hong coaching)."""
+    if not settings.rag_enabled or not topic or not query.strip():
+        return []
+    try:
+        from app.rag.embedder import get_default_embedder
+        from app.rag.retriever import retrieve
+        from app.rag.store import FactStore
+
+        embedder = get_default_embedder()
+        with FactStore(settings.rag_database_url, connect_timeout=2) as store:
+            return retrieve(query.strip(), topic, k=COACHING_RAG_TOP_K, mode="hybrid", store=store, embedder=embedder)
+    except Exception as exc:
+        logger.warning("RAG retrieval for coaching skipped (%s): %s", topic, exc)
+        return []
+
+
+def _to_citations(retrieved_facts: list) -> list[EvidenceCitation]:
+    return [
+        EvidenceCitation(
+            fact_id=str(f.fact_id),
+            content=str(f.content)[:COACHING_CITATION_MAX_CHARS],
+            citation=getattr(f, "citation", None),
+        )
+        for f in retrieved_facts
+    ]
 
 
 def _select_focus_criteria(criteria: list[CriterionScore]) -> list[CriterionScore]:
@@ -47,7 +79,12 @@ def _select_focus_criteria(criteria: list[CriterionScore]) -> list[CriterionScor
     return weak[:MAX_FOCUS_CRITERIA] if weak else ranked[:1]
 
 
-def _build_coaching_result(parsed: dict, raw_text: str, focus: list[CriterionScore]) -> CoachingResult:
+def _build_coaching_result(
+    parsed: dict,
+    raw_text: str,
+    focus: list[CriterionScore],
+    suggested_evidence: list[EvidenceCitation] | None = None,
+) -> CoachingResult:
     focus_scores = {c.name: c.score for c in focus}
     returned = parsed.get("focus_criteria", [])
     returned_names = [item.get("name") if isinstance(item, dict) else None for item in returned]
@@ -69,16 +106,23 @@ def _build_coaching_result(parsed: dict, raw_text: str, focus: list[CriterionSco
     return CoachingResult(
         focus_criteria=focus_criteria,
         idea_development=idea,
+        suggested_evidence=suggested_evidence or [],
         raw_model_output=raw_text,
     )
 
 
-def _run_coaching(system_prompt: str, user_prompt: str, focus: list[CriterionScore], client: LLMClient) -> CoachingResult:
+def _run_coaching(
+    system_prompt: str,
+    user_prompt: str,
+    focus: list[CriterionScore],
+    client: LLMClient,
+    suggested_evidence: list[EvidenceCitation] | None = None,
+) -> CoachingResult:
     return call_llm_with_retry(
         generate_fn=lambda up: client.generate(system_prompt, up),
         system_prompt=system_prompt,
         user_prompt=user_prompt,
-        build_result_fn=lambda parsed, raw: _build_coaching_result(parsed, raw, focus),
+        build_result_fn=lambda parsed, raw: _build_coaching_result(parsed, raw, focus, suggested_evidence),
         audit_label="coaching",
     )
 
@@ -92,8 +136,12 @@ def coach_argument(
     client = llm_client or get_llm_client(settings)
 
     focus = _select_focus_criteria(req.evaluation.criteria)
-    system_prompt, user_prompt = build_coaching_prompt(req, [c.name for c in focus])
-    return _run_coaching(system_prompt, user_prompt, focus, client)
+    query = f"{req.request.motion} ({req.request.side.value}): {req.request.argument_text[:400]}"
+    retrieved_facts = _retrieve_coaching_facts(query, req.request.topic, settings)
+    system_prompt, user_prompt = build_coaching_prompt(
+        req, [c.name for c in focus], retrieved_facts=retrieved_facts
+    )
+    return _run_coaching(system_prompt, user_prompt, focus, client, _to_citations(retrieved_facts))
 
 
 def coach_round(
@@ -105,5 +153,12 @@ def coach_round(
     client = llm_client or get_llm_client(settings)
 
     focus = _select_focus_criteria(req.evaluation.criteria)
-    system_prompt, user_prompt = build_round_coaching_prompt(req, [c.name for c in focus])
-    return _run_coaching(system_prompt, user_prompt, focus, client)
+    learner_text = " ".join(
+        t.text for t in req.request.turns if t.speaker == TurnSpeaker.LEARNER
+    )[:400]
+    query = f"{req.request.motion} ({req.request.side.value}): {learner_text}"
+    retrieved_facts = _retrieve_coaching_facts(query, req.request.topic, settings)
+    system_prompt, user_prompt = build_round_coaching_prompt(
+        req, [c.name for c in focus], retrieved_facts=retrieved_facts
+    )
+    return _run_coaching(system_prompt, user_prompt, focus, client, _to_citations(retrieved_facts))

@@ -2,7 +2,9 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using SystemService.BLL.Common.Responses;
 using SystemService.BLL.DTOs.KnowledgeBase;
 using SystemService.BLL.Services.KnowledgeBase.Interfaces;
 
@@ -10,7 +12,7 @@ namespace SystemService.Controllers
 {
     [ApiController]
     [Route("api/knowledge-base")]
-    [Authorize(Roles = "Admin")]
+    [Authorize(Roles = "Organizer,Admin")]
     public class KnowledgeBaseController : ControllerBase
     {
         private readonly IKnowledgeBaseService _knowledgeBaseService;
@@ -44,6 +46,60 @@ namespace SystemService.Controllers
             CancellationToken cancellationToken)
         {
             var (code, body) = await _knowledgeBaseService.CreateSourceAsync(request, cancellationToken);
+            return StatusCode(code, body);
+        }
+
+        [HttpGet("template")]
+        public async Task<IActionResult> DownloadTemplate(CancellationToken cancellationToken)
+        {
+            var (code, bytes, contentType, error) = await _knowledgeBaseService.DownloadTemplateAsync(cancellationToken);
+            if (bytes == null)
+            {
+                return StatusCode(code, ApiResponse<object>.FailureResponse(error ?? "Không thể tải file mẫu."));
+            }
+            return File(bytes, contentType, "knowledge_base_template.xlsx");
+        }
+
+        public sealed class UploadKnowledgeSourceFormRequest
+        {
+            public IFormFile? File { get; set; }
+            public string? Topic { get; set; }
+            public string? Title { get; set; }
+            public string? Url { get; set; }
+            public string? Citation { get; set; }
+            public string? PublishedDate { get; set; }
+            public bool AutoApprove { get; set; } = false;
+            public int ChunkSentences { get; set; } = 3;
+            public int ChunkOverlap { get; set; } = 1;
+        }
+
+        [HttpPost("sources/upload")]
+        [Consumes("multipart/form-data")]
+        [RequestSizeLimit(16 * 1024 * 1024)]
+        [RequestFormLimits(MultipartBodyLengthLimit = 16 * 1024 * 1024)]
+        public async Task<IActionResult> UploadSourceFile(
+            [FromForm] UploadKnowledgeSourceFormRequest form,
+            CancellationToken cancellationToken = default)
+        {
+            if (form.File == null || form.File.Length == 0)
+            {
+                return BadRequest(ApiResponse<object>.FailureResponse("Vui lòng chọn file (.xlsx, .csv, .docx, .txt) để tải lên."));
+            }
+
+            await using var stream = form.File.OpenReadStream();
+            var (code, body) = await _knowledgeBaseService.UploadSourceFileAsync(
+                stream,
+                form.File.FileName,
+                form.File.ContentType,
+                form.Topic,
+                form.Title,
+                form.Url,
+                form.Citation,
+                form.PublishedDate,
+                form.AutoApprove,
+                form.ChunkSentences,
+                form.ChunkOverlap,
+                cancellationToken);
             return StatusCode(code, body);
         }
 

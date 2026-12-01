@@ -45,6 +45,7 @@ namespace SystemService.DAL.Repositories.Debate.Implementations
         public async Task<List<DebateChallenge>> GetSentChallengesAsync(int userId, CancellationToken cancellationToken = default)
         {
             return await _context.DebateChallenges
+                .Include(c => c.ChallengerUser)
                 .Include(c => c.ChallengedUser)
                 .Include(c => c.Topic)
                 .Include(c => c.DebateSession)
@@ -56,6 +57,7 @@ namespace SystemService.DAL.Repositories.Debate.Implementations
         public async Task<List<DebateChallenge>> GetReceivedChallengesAsync(int userId, CancellationToken cancellationToken = default)
         {
             return await _context.DebateChallenges
+                .Include(c => c.ChallengedUser)
                 .Include(c => c.ChallengerUser)
                 .Include(c => c.Topic)
                 .Include(c => c.DebateSession)

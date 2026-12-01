@@ -169,6 +169,7 @@ namespace SystemService.BLL.Services.Identity.Implementations
                 User = new UserInfoDto
                 {
                     UserId = user.UserId,
+                    UserCode = user.UserCode,
                     FullName = user.FullName,
                     Email = user.Email,
                     Roles = roles
@@ -269,6 +270,7 @@ namespace SystemService.BLL.Services.Identity.Implementations
                 User = new UserInfoDto
                 {
                     UserId = user.UserId,
+                    UserCode = user.UserCode,
                     FullName = user.FullName,
                     Email = user.Email,
                     Roles = roles
@@ -391,6 +393,7 @@ namespace SystemService.BLL.Services.Identity.Implementations
                 User = new UserInfoDto
                 {
                     UserId = user.UserId,
+                    UserCode = user.UserCode,
                     FullName = user.FullName,
                     Email = user.Email,
                     Roles = roles

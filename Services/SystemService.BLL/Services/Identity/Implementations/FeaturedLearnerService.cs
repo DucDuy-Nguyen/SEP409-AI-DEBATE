@@ -98,7 +98,7 @@ namespace SystemService.BLL.Services.Identity.Implementations
             var ids = ranked.Select(x => x.UserId).ToList();
             var users = await _db.Users.AsNoTracking()
                 .Where(u => ids.Contains(u.UserId))
-                .Select(u => new { u.UserId, u.FullName, u.AvatarUrl })
+                .Select(u => new { u.UserId, u.UserCode, u.FullName, u.AvatarUrl })
                 .ToDictionaryAsync(u => u.UserId, cancellationToken);
 
             var result = ranked
@@ -107,6 +107,7 @@ namespace SystemService.BLL.Services.Identity.Implementations
                 {
                     Rank = i + 1,
                     UserId = x.UserId,
+                    UserCode = users[x.UserId].UserCode,
                     FullName = users[x.UserId].FullName,
                     AvatarUrl = users[x.UserId].AvatarUrl,
                     DebatesCompleted = x.Debates,

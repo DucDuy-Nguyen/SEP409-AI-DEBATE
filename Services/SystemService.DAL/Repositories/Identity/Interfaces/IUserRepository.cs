@@ -6,6 +6,8 @@ namespace SystemService.DAL.Repositories.Identity.Interfaces
 {
     public interface IUserRepository
     {
+        /// <summary>The user with this public code (already normalized: trimmed, lower-case).</summary>
+        Task<User?> GetByUserCodeAsync(string userCode, CancellationToken cancellationToken = default);
         Task<User?> GetByIdAsync(int id, CancellationToken cancellationToken = default);
         Task<User?> GetByEmailAsync(string email, CancellationToken cancellationToken = default);
         Task<User?> GetUserWithRolesAsync(int userId, CancellationToken cancellationToken = default);

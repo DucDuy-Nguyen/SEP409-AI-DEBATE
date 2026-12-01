@@ -12,6 +12,8 @@ namespace SystemService.DAL.Configurations.Identity
             builder.HasKey(e => e.UserId);
 
             builder.HasIndex(e => e.Email).IsUnique();
+            builder.HasIndex(e => e.UserCode).IsUnique().HasFilter("[UserCode] IS NOT NULL");
+            builder.Property(e => e.UserCode).HasMaxLength(10).IsUnicode(false);
 
             builder.Property(e => e.FullName).HasMaxLength(150).IsRequired();
             builder.Property(e => e.Email).HasMaxLength(255).IsRequired();

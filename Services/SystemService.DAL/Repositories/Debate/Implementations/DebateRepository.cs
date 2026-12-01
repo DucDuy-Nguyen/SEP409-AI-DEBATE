@@ -463,8 +463,8 @@ namespace SystemService.DAL.Repositories.Debate.Implementations
                 .Where(m => m.DebateSessionId == debateSessionId)
                 .Select(m => new { m.CompetitionId, m.AssignedJudgeUserId, m.Competition.CreatedBy, m.Competition.AllowSpectators, m.Competition.IsPublic })
                 .FirstOrDefaultAsync(cancellationToken);
-            if (match == null) return true;
             if (userId <= 0) return false;
+            if (match == null) return await CanWatchPracticeSessionAsync(debateSessionId, userId, cancellationToken);
             if (match.CreatedBy == userId || match.AssignedJudgeUserId == userId) return true;
             if (await _context.DebateParticipants.AnyAsync(p => p.DebateSessionId == debateSessionId && p.UserId == userId, cancellationToken)) return true;
             if (await _context.CompetitionJudges.AnyAsync(j => j.CompetitionId == match.CompetitionId && j.UserId == userId, cancellationToken)) return true;
@@ -473,6 +473,28 @@ namespace SystemService.DAL.Repositories.Debate.Implementations
             return await _context.CompetitionRegistrations.AnyAsync(r => r.CompetitionId == match.CompetitionId && r.UserId == userId && r.Status == "Approved", cancellationToken)
                 || await _context.CompetitionTeams.AnyAsync(t => t.CompetitionId == match.CompetitionId && t.Status == "Active"
                     && (t.CaptainUserId == userId || t.TeamMembers.Any(tm => tm.UserId == userId)), cancellationToken);
+        }
+
+        /// <summary>
+        /// A practice room (not a competition match) belongs to its creator and its debaters (FBK-07).
+        /// The only exception is a P2P room still waiting for players: it is listed publicly, so anyone signed in may open its lobby.
+        /// Reports are stricter: see DebateService.CanSeeReportAsync.
+        /// </summary>
+        private async Task<bool> CanWatchPracticeSessionAsync(int debateSessionId, int userId, CancellationToken cancellationToken)
+        {
+            var session = await _context.DebateSessions.AsNoTracking()
+                .Where(s => s.DebateSessionId == debateSessionId)
+                .Select(s => new
+                {
+                    s.CreatedBy,
+                    s.Status,
+                    IsMember = s.Participants.Any(p => p.UserId == userId),
+                    HasAi = s.Participants.Any(p => p.ParticipantType == ParticipantType.AI)
+                })
+                .FirstOrDefaultAsync(cancellationToken);
+            if (session == null) return false;
+            if (session.CreatedBy == userId || session.IsMember) return true;
+            return session.Status == SessionStatus.Waiting && !session.HasAi;
         }
 
         public async Task<bool> AreMatchPlayersCheckedInAsync(int competitionMatchId, CancellationToken cancellationToken = default)

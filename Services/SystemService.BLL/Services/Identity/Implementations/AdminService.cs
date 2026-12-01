@@ -41,6 +41,7 @@ namespace SystemService.BLL.Services.Identity.Implementations
             var userDtos = users.Select(u => new AdminUserListItemDto
             {
                 UserId = u.UserId,
+                UserCode = u.UserCode,
                 FullName = u.FullName,
                 Email = u.Email,
                 PhoneNumber = u.PhoneNumber,
@@ -74,6 +75,7 @@ namespace SystemService.BLL.Services.Identity.Implementations
             var dto = new AdminUserListItemDto
             {
                 UserId = user.UserId,
+                UserCode = user.UserCode,
                 FullName = user.FullName,
                 Email = user.Email,
                 PhoneNumber = user.PhoneNumber,

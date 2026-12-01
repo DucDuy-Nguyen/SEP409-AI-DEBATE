@@ -30,12 +30,13 @@ _KEYWORD_SEARCH_SQL = """
 class FactStore:
     """Dung voi `with FactStore() as store:`; thoat binh thuong thi commit, co loi thi rollback."""
 
-    def __init__(self, database_url: Optional[str] = None):
+    def __init__(self, database_url: Optional[str] = None, connect_timeout: int = 5):
         self.database_url = database_url or get_settings().rag_database_url
+        self.connect_timeout = connect_timeout
         self._conn: Optional[psycopg.Connection] = None
 
     def __enter__(self) -> "FactStore":
-        self._conn = psycopg.connect(self.database_url)
+        self._conn = psycopg.connect(self.database_url, connect_timeout=self.connect_timeout)
         register_vector(self._conn)
         return self
 

@@ -23,6 +23,8 @@ namespace SystemService.BLL.DTOs.Debate
         public string Status { get; set; } = "Waiting";
         public int HostUserId { get; set; }
         public string HostName { get; set; } = string.Empty;
+        /// <summary>Public id of the user (e.g. "47th5"), shown instead of the numeric id.</summary>
+        public string? HostUserCode { get; set; }
         public DateTime CreatedAt { get; set; }
     }
 }

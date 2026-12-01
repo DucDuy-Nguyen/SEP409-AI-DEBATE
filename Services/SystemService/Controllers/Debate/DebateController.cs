@@ -36,7 +36,7 @@ namespace SystemService.Controllers.Debate
             var result = await _debateService.CreateAiPracticeSessionAsync(userId.Value, request, cancellationToken);
             if (!result.Success)
             {
-                return BadRequest(result);
+                return MapPaidFailure(result);
             }
             return Ok(result);
         }
@@ -54,7 +54,7 @@ namespace SystemService.Controllers.Debate
             var result = await _debateService.CreateP2pSessionAsync(userId.Value, request, cancellationToken);
             if (!result.Success)
             {
-                return BadRequest(result);
+                return MapPaidFailure(result);
             }
             return Ok(result);
         }
@@ -316,39 +316,7 @@ namespace SystemService.Controllers.Debate
             var result = await _debateService.StartDebateSessionAsync(userId.Value, sessionId, cancellationToken);
             if (!result.Success)
             {
-                if (result.Errors is InsufficientDebatePassesErrorDetail insufficientPasses)
-                {
-                    return BadRequest(new ApiResponse<InsufficientDebatePassesData>
-                    {
-                        Success = false,
-                        Code = InsufficientDebatePassesErrorDetail.ErrorCode,
-                        Message = result.Message,
-                        Data = new InsufficientDebatePassesData
-                        {
-                            RequiredPasses = insufficientPasses.RequiredPasses,
-                            CurrentPasses = insufficientPasses.CurrentPasses,
-                            MissingPasses = insufficientPasses.MissingPasses
-                        },
-                        Errors = insufficientPasses
-                    });
-                }
-                if (result.Errors is InsufficientCreditsErrorDetail insufficient)
-                {
-                    return BadRequest(new ApiResponse<InsufficientCreditsData>
-                    {
-                        Success = false,
-                        Code = InsufficientCreditsErrorDetail.ErrorCode,
-                        Message = result.Message,
-                        Data = new InsufficientCreditsData
-                        {
-                            RequiredCredits = insufficient.RequiredCredits,
-                            CurrentCredits = insufficient.CurrentCredits,
-                            MissingCredits = insufficient.MissingCredits
-                        },
-                        Errors = insufficient
-                    });
-                }
-                return BadRequest(result);
+                return MapPaidFailure(result);
             }
             return Ok(result);
         }
@@ -483,8 +451,46 @@ namespace SystemService.Controllers.Debate
             return null;
         }
 
+        // A missing pass or credit goes out with its numbers in Data, whatever the response type was.
+        private IActionResult MapPaidFailure<T>(ApiResponse<T> result)
+        {
+            if (result.Errors is InsufficientDebatePassesErrorDetail insufficientPasses)
+            {
+                return BadRequest(new ApiResponse<InsufficientDebatePassesData>
+                {
+                    Success = false,
+                    Code = InsufficientDebatePassesErrorDetail.ErrorCode,
+                    Message = result.Message,
+                    Data = new InsufficientDebatePassesData
+                    {
+                        RequiredPasses = insufficientPasses.RequiredPasses,
+                        CurrentPasses = insufficientPasses.CurrentPasses,
+                        MissingPasses = insufficientPasses.MissingPasses
+                    },
+                    Errors = insufficientPasses
+                });
+            }
+            if (result.Errors is InsufficientCreditsErrorDetail insufficient)
+            {
+                return BadRequest(new ApiResponse<InsufficientCreditsData>
+                {
+                    Success = false,
+                    Code = InsufficientCreditsErrorDetail.ErrorCode,
+                    Message = result.Message,
+                    Data = new InsufficientCreditsData
+                    {
+                        RequiredCredits = insufficient.RequiredCredits,
+                        CurrentCredits = insufficient.CurrentCredits,
+                        MissingCredits = insufficient.MissingCredits
+                    },
+                    Errors = insufficient
+                });
+            }
+            return BadRequest(result);
+        }
+
         private static bool IsResultHidden<T>(ApiResponse<T> result)
-            => (result.Errors as ApiErrorDetail)?.Code == DebateErrorCodes.CompetitionResultHidden;
+            => (result.Errors as ApiErrorDetail)?.Code is DebateErrorCodes.CompetitionResultHidden or DebateErrorCodes.NotParticipant;
 
         private IActionResult MapTurnFailure<T>(ApiResponse<T> result)
         {

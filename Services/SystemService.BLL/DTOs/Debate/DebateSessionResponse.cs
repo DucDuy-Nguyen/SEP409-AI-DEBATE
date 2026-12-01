@@ -52,6 +52,8 @@ namespace SystemService.BLL.DTOs.Debate
     {
         public int ParticipantId { get; set; }
         public int? UserId { get; set; }
+        /// <summary>Public id of the user (e.g. "47th5"), shown instead of the numeric id.</summary>
+        public string? UserCode { get; set; }
         public string SpeakerName { get; set; } = null!;
         public bool IsAI { get; set; }
         public DebateSide Side { get; set; }

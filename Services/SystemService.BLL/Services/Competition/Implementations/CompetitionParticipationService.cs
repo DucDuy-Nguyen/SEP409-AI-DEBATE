@@ -17,7 +17,7 @@ namespace SystemService.BLL.Services.Competition.Implementations
     /// <summary>"My competitions" for a learner: the competitions they entered, now and in the past, with their matches.</summary>
     public sealed class CompetitionParticipationService : ICompetitionParticipationService
     {
-        private static readonly string[] ActiveEntryStatuses = { "Pending", "Approved", "Active" };
+        private static readonly string[] ActiveEntryStatuses = { "Pending", "Approved", "Active", "Forming" };
         private static readonly string[] PlayedMatchStatuses = { "Completed", "Bye" };
         private static readonly string[] UpcomingMatchStatuses = { "Scheduled", "Ready", "Ongoing", "Evaluating" };
 
@@ -125,7 +125,7 @@ namespace SystemService.BLL.Services.Competition.Implementations
                 };
                 bool champion = matches.Any(m => m.IsFinal && m.Dto.Outcome is "Won" or "Bye" && PlayedMatchStatuses.Contains(m.Dto.Status));
                 dto.Result = ResultOf(entry.Status, competition.Status, dto.Losses, champion);
-                dto.IsHistory = dto.Result is not ("Active" or "Pending");
+                dto.IsHistory = dto.Result is not ("Active" or "Pending" or "Forming");
                 return dto;
             })
             .Where(d => scope == "all" || (scope == "history") == d.IsHistory)
@@ -144,7 +144,7 @@ namespace SystemService.BLL.Services.Competition.Implementations
             if (losses > 0) return "Eliminated";
             if (champion) return "Champion";
             if (competitionStatus == "Completed") return "Completed";
-            return entryStatus == "Pending" ? "Pending" : "Active";
+            return entryStatus is "Pending" or "Forming" ? entryStatus : "Active";
         }
 
         private static (MyCompetitionMatchDto Dto, bool IsFinal) MapMatch(MatchParticipant mine, int userId, int? teamId)

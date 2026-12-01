@@ -8,6 +8,7 @@ namespace SystemService.BLL.DTOs.Competition.Registration
         public int CompetitionId { get; set; }
         public int UserId { get; set; }
         public string UserName { get; set; } = string.Empty;
+        public string? UserCode { get; set; }
         public string UserEmail { get; set; } = string.Empty;
         public string Status { get; set; } = null!;
         public string? Note { get; set; }

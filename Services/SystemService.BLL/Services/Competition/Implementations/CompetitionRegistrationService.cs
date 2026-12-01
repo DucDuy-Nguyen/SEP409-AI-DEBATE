@@ -267,6 +267,7 @@ namespace SystemService.BLL.Services.Competition.Implementations
                 CompetitionId = r.CompetitionId,
                 UserId = r.UserId,
                 UserName = r.User?.FullName ?? string.Empty,
+                UserCode = r.User?.UserCode,
                 UserEmail = r.User?.Email ?? string.Empty,
                 Status = r.Status,
                 Note = r.Note,
