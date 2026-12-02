@@ -48,6 +48,10 @@ namespace SystemService.Controllers.Payment
             var result = await _paymentService.CreatePackagePurchasePaymentAsync(userId.Value, request, cancellationToken);
             if (!result.Success)
             {
+                if (result.Code == "FORBIDDEN_PACKAGE_WORKSPACE")
+                {
+                    return StatusCode(StatusCodes.Status403Forbidden, result);
+                }
                 return BadRequest(result);
             }
             return Ok(result);
@@ -82,6 +86,10 @@ namespace SystemService.Controllers.Payment
             var result = await _paymentService.CreateCustomDebatePassesPaymentAsync(userId.Value, request, cancellationToken);
             if (!result.Success)
             {
+                if (result.Code == "FORBIDDEN_PACKAGE_WORKSPACE")
+                {
+                    return StatusCode(StatusCodes.Status403Forbidden, result);
+                }
                 return BadRequest(result);
             }
             return Ok(result);
@@ -137,6 +145,7 @@ namespace SystemService.Controllers.Payment
             [FromQuery] DateTime? toDate = null,
             [FromQuery] int page = 1,
             [FromQuery] int pageSize = 20,
+            [FromQuery] string? workspace = null,
             CancellationToken cancellationToken = default)
         {
             var userId = GetCurrentUserId();
@@ -146,7 +155,7 @@ namespace SystemService.Controllers.Payment
             }
 
             var result = await _paymentService.GetMyPaymentsAsync(
-                userId.Value, status, purpose, search, fromDate, toDate, page, pageSize, cancellationToken);
+                userId.Value, status, purpose, search, fromDate, toDate, page, pageSize, cancellationToken, workspace);
             return result.Success ? Ok(result) : BadRequest(result);
         }
 

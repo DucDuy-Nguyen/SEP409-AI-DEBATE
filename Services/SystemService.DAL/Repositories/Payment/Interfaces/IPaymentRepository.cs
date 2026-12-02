@@ -21,7 +21,8 @@ namespace SystemService.DAL.Repositories.Payment.Interfaces
             DateTime? toDate = null,
             int page = 1,
             int pageSize = 20,
-            CancellationToken cancellationToken = default);
+            CancellationToken cancellationToken = default,
+            string? workspace = null);
         Task UpdateAsync(PaymentTransaction payment, CancellationToken cancellationToken = default);
     }
 }

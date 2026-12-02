@@ -21,6 +21,8 @@ namespace SystemService.DAL.Configurations.Identity
             builder.Property(e => e.AvatarUrl).HasMaxLength(500);
             builder.Property(e => e.Gender).HasMaxLength(20);
             builder.Property(e => e.PhoneNumber).HasMaxLength(30);
+            builder.Property(e => e.OrganizationName).HasMaxLength(200);
+            builder.Property(e => e.OrganizationType).HasMaxLength(50);
             builder.Property(e => e.IsEmailVerified).HasDefaultValue(false);
             builder.Property(e => e.IsActive).HasDefaultValue(true);
         }

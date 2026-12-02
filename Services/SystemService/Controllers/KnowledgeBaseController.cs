@@ -12,7 +12,7 @@ namespace SystemService.Controllers
 {
     [ApiController]
     [Route("api/knowledge-base")]
-    [Authorize(Roles = "Organizer,Admin")]
+    [Authorize(Roles = "Lecturer,Organizer,Educator,Admin")]
     public class KnowledgeBaseController : ControllerBase
     {
         private readonly IKnowledgeBaseService _knowledgeBaseService;
@@ -45,6 +45,10 @@ namespace SystemService.Controllers
             [FromBody] CreateKnowledgeSourceRequest request,
             CancellationToken cancellationToken)
         {
+            if (!User.IsInRole("Admin"))
+            {
+                request.AutoApprove = false;
+            }
             var (code, body) = await _knowledgeBaseService.CreateSourceAsync(request, cancellationToken);
             return StatusCode(code, body);
         }
@@ -86,6 +90,7 @@ namespace SystemService.Controllers
                 return BadRequest(ApiResponse<object>.FailureResponse("Vui lòng chọn file (.xlsx, .csv, .docx, .txt) để tải lên."));
             }
 
+            var autoApprove = User.IsInRole("Admin") && form.AutoApprove;
             await using var stream = form.File.OpenReadStream();
             var (code, body) = await _knowledgeBaseService.UploadSourceFileAsync(
                 stream,
@@ -96,7 +101,7 @@ namespace SystemService.Controllers
                 form.Url,
                 form.Citation,
                 form.PublishedDate,
-                form.AutoApprove,
+                autoApprove,
                 form.ChunkSentences,
                 form.ChunkOverlap,
                 cancellationToken);
@@ -104,6 +109,7 @@ namespace SystemService.Controllers
         }
 
         [HttpDelete("sources/{sourceId:guid}")]
+        [Authorize(Roles = "Admin")]
         public async Task<IActionResult> DeleteSource(Guid sourceId, CancellationToken cancellationToken)
         {
             var (code, body) = await _knowledgeBaseService.DeleteSourceAsync(sourceId, cancellationToken);
@@ -126,6 +132,7 @@ namespace SystemService.Controllers
         }
 
         [HttpPatch("facts/{factId:guid}")]
+        [Authorize(Roles = "Admin")]
         public async Task<IActionResult> UpdateFact(
             Guid factId,
             [FromBody] UpdateFactRequest request,
@@ -136,6 +143,7 @@ namespace SystemService.Controllers
         }
 
         [HttpPatch("facts/{factId:guid}/status")]
+        [Authorize(Roles = "Admin")]
         public async Task<IActionResult> UpdateFactStatus(
             Guid factId,
             [FromBody] UpdateFactStatusRequest request,
@@ -146,6 +154,7 @@ namespace SystemService.Controllers
         }
 
         [HttpPost("facts/batch-status")]
+        [Authorize(Roles = "Admin")]
         public async Task<IActionResult> BatchUpdateFactStatus(
             [FromBody] BatchUpdateFactStatusRequest request,
             CancellationToken cancellationToken)
@@ -155,6 +164,7 @@ namespace SystemService.Controllers
         }
 
         [HttpDelete("facts/{factId:guid}")]
+        [Authorize(Roles = "Admin")]
         public async Task<IActionResult> DeleteFact(Guid factId, CancellationToken cancellationToken)
         {
             var (code, body) = await _knowledgeBaseService.DeleteFactAsync(factId, cancellationToken);

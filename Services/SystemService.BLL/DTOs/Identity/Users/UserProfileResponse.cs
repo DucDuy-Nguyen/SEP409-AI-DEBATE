@@ -13,6 +13,8 @@ namespace SystemService.BLL.DTOs.Identity.Users
         public DateTime? DateOfBirth { get; set; }
         public string? Gender { get; set; }
         public string? PhoneNumber { get; set; }
+        public string? OrganizationName { get; set; }
+        public string? OrganizationType { get; set; }
         public bool IsEmailVerified { get; set; }
         public bool IsActive { get; set; }
         public DateTime CreatedAt { get; set; }
