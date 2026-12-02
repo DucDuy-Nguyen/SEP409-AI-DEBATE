@@ -12,7 +12,7 @@ namespace SystemService.Controllers
 {
     [ApiController]
     [Route("api/knowledge-base")]
-    [Authorize(Roles = "Lecturer,Organizer,Educator,Admin")]
+    [Authorize(Roles = "Organizer,Admin")]
     public class KnowledgeBaseController : ControllerBase
     {
         private readonly IKnowledgeBaseService _knowledgeBaseService;

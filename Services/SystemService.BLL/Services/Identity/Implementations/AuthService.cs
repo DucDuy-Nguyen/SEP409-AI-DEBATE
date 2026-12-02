@@ -50,9 +50,9 @@ namespace SystemService.BLL.Services.Identity.Implementations
         private static readonly IReadOnlyDictionary<string, string> PublicAccountRoleMap =
             new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
             {
-                ["Debater"] = "Member",
-                ["Member"] = "Member",
-                ["Organizer"] = "Lecturer",
+                ["Debater"] = "Debater",
+                ["Member"] = "Debater",
+                ["Organizer"] = "Organizer",
             };
 
         private static readonly IReadOnlyDictionary<string, string> OrganizationTypeMap =
@@ -78,7 +78,7 @@ namespace SystemService.BLL.Services.Identity.Implementations
                 isOrganizer = false;
                 return false;
             }
-            isOrganizer = string.Equals(targetRoleName, "Lecturer", StringComparison.OrdinalIgnoreCase);
+            isOrganizer = string.Equals(targetRoleName, "Organizer", StringComparison.OrdinalIgnoreCase);
             return true;
         }
 
@@ -434,22 +434,22 @@ namespace SystemService.BLL.Services.Identity.Implementations
                 return ApiResponse<LoginResponse>.FailureResponse("User account is inactive. Please contact support.");
             }
 
-            var lecturerRole = await _roleRepository.GetByNameAsync("Lecturer", cancellationToken);
-            if (lecturerRole == null)
+            var organizerRole = await _roleRepository.GetByNameAsync("Organizer", cancellationToken);
+            if (organizerRole == null)
             {
-                throw new InvalidOperationException("Role 'Lecturer' is missing in the database configuration.");
+                throw new InvalidOperationException("Role 'Organizer' is missing in the database configuration.");
             }
 
-            bool alreadyHasLecturer = user.UserRoles.Any(ur =>
-                ur.Role != null && string.Equals(ur.Role.RoleName, "Lecturer", StringComparison.OrdinalIgnoreCase));
+            bool alreadyHasOrganizer = user.UserRoles.Any(ur =>
+                ur.Role != null && string.Equals(ur.Role.RoleName, "Organizer", StringComparison.OrdinalIgnoreCase));
 
-            if (!alreadyHasLecturer)
+            if (!alreadyHasOrganizer)
             {
                 user.UserRoles.Add(new UserRole
                 {
                     UserId = user.UserId,
-                    RoleId = lecturerRole.RoleId,
-                    Role = lecturerRole,
+                    RoleId = organizerRole.RoleId,
+                    Role = organizerRole,
                     AssignedAt = DateTime.UtcNow
                 });
             }

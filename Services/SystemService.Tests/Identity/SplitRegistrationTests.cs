@@ -83,7 +83,7 @@ namespace SystemService.Tests.Identity
 
         private static void EnsureRoles(SystemDbContext context)
         {
-            foreach (var roleName in new[] { "Admin", "Lecturer", "Member", "Moderator" })
+            foreach (var roleName in new[] { "Admin", "Organizer", "Debater" })
             {
                 if (!context.Roles.Any(r => r.RoleName == roleName))
                 {
@@ -116,7 +116,7 @@ namespace SystemService.Tests.Identity
                 .Select(ur => ur.Role.RoleName)
                 .ToList();
 
-            Assert.Equal(new[] { "Member" }, roleNames);
+            Assert.Equal(new[] { "Debater" }, roleNames);
             Assert.False(user.IsEmailVerified);
             Assert.Empty(context.UserPackageEntitlements.Where(e => e.UserId == user.UserId));
             Assert.Empty(context.PaymentTransactions.Where(p => p.UserId == user.UserId));
@@ -148,7 +148,7 @@ namespace SystemService.Tests.Identity
                 .Select(ur => ur.Role.RoleName)
                 .ToList();
 
-            Assert.Equal(new[] { "Lecturer" }, roleNames);
+            Assert.Equal(new[] { "Organizer" }, roleNames);
             Assert.Equal("0912345678", user.PhoneNumber);
             Assert.Equal("School", user.OrganizationType);
             Assert.Equal("Đại học FPT", user.OrganizationName);
@@ -364,8 +364,8 @@ namespace SystemService.Tests.Identity
             Assert.NotNull(upgradeRes.Data);
             Assert.NotNull(upgradeRes.Data!.AccessToken);
             Assert.NotNull(upgradeRes.Data.User);
-            Assert.Contains("Member", upgradeRes.Data.User!.Roles);
-            Assert.Contains("Lecturer", upgradeRes.Data.User.Roles);
+            Assert.Contains("Debater", upgradeRes.Data.User!.Roles);
+            Assert.Contains("Organizer", upgradeRes.Data.User.Roles);
 
             var refreshed = context.Users.Single(u => u.UserId == user.UserId);
             Assert.Equal("0901234567", refreshed.PhoneNumber);

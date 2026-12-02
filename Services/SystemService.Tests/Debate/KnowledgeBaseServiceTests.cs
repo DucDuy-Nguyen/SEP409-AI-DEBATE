@@ -138,10 +138,9 @@ namespace SystemService.Tests.Debate
             var classAttr = typeof(KnowledgeBaseController).GetCustomAttribute<AuthorizeAttribute>();
             Assert.NotNull(classAttr);
             var allowedRoles = (classAttr!.Roles ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-            Assert.Contains("Lecturer", allowedRoles);
             Assert.Contains("Organizer", allowedRoles);
             Assert.Contains("Admin", allowedRoles);
-            Assert.DoesNotContain("Member", allowedRoles);
+            Assert.DoesNotContain("Debater", allowedRoles);
 
             var adminOnlyMethods = new[]
             {
@@ -179,7 +178,7 @@ namespace SystemService.Tests.Debate
                         User = new ClaimsPrincipal(new ClaimsIdentity(new[]
                         {
                             new Claim(ClaimTypes.NameIdentifier, "606"),
-                            new Claim(ClaimTypes.Role, "Lecturer")
+                            new Claim(ClaimTypes.Role, "Organizer")
                         }, "Bearer"))
                     }
                 }

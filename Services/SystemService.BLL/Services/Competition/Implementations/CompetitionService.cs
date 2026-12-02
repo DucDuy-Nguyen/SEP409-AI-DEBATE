@@ -212,10 +212,10 @@ namespace SystemService.BLL.Services.Competition.Implementations
                     await _dbContext.Competitions.AddAsync(competition, cancellationToken);
                     await _dbContext.SaveChangesAsync(cancellationToken);
 
-                    // Only auto-assign creator as CompetitionJudge if creator already holds Lecturer or Admin role.
-                    // Regular Member/Debater organizers are not default-qualified as Judges.
+                    // Only auto-assign creator as CompetitionJudge if creator already holds Organizer or Admin role.
+                    // Regular Debater accounts are not default-qualified as Judges.
                     bool isQualifiedJudge = creator.UserRoles.Any(ur =>
-                        ur.Role != null && (ur.Role.RoleName == "Lecturer" || ur.Role.RoleName == "Admin"));
+                        ur.Role != null && (ur.Role.RoleName == "Organizer" || ur.Role.RoleName == "Admin"));
                     if (isQualifiedJudge)
                     {
                         var judge = new CompetitionJudge

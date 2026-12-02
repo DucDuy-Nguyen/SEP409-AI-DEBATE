@@ -92,16 +92,13 @@ namespace SystemService.BLL.Services.Payment.Implementations
                 .ToList();
 
             bool isAdmin = roleNames.Any(r =>
-                string.Equals(r, "Admin", StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(r, "Administrator", StringComparison.OrdinalIgnoreCase));
+                string.Equals(r, "Admin", StringComparison.OrdinalIgnoreCase));
             if (isAdmin) return null;
 
             if (isOrganizerPackage)
             {
                 bool isOrganizer = roleNames.Any(r =>
-                    string.Equals(r, "Lecturer", StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(r, "Organizer", StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(r, "Educator", StringComparison.OrdinalIgnoreCase));
+                    string.Equals(r, "Organizer", StringComparison.OrdinalIgnoreCase));
                 if (!isOrganizer)
                 {
                     return ApiResponse<PaymentLinkResponse>.FailureWithCode(
@@ -112,9 +109,7 @@ namespace SystemService.BLL.Services.Payment.Implementations
             else
             {
                 bool isDebater = roleNames.Any(r =>
-                    string.Equals(r, "Member", StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(r, "Debater", StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(r, "Learner", StringComparison.OrdinalIgnoreCase));
+                    string.Equals(r, "Debater", StringComparison.OrdinalIgnoreCase));
                 if (!isDebater)
                 {
                     return ApiResponse<PaymentLinkResponse>.FailureWithCode(
