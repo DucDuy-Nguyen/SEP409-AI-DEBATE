@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime
 from typing import Optional
 
-VALID_TOPICS = frozenset({"education", "technology", "society"})
+VALID_TOPICS = frozenset({"education", "technology", "society", "environment"})
 ALLOWED_EXTENSIONS = frozenset({".xlsx", ".csv", ".docx", ".txt"})
 MAX_UPLOAD_BYTES = 15 * 1024 * 1024  # 15 MB
 
@@ -164,7 +164,7 @@ def parse_tabular_file(
         raw_topic = str(row.get("topic") or default_topic or "").strip().lower()
         if raw_topic not in VALID_TOPICS:
             warnings.append(
-                f"Dong {idx}: bo qua vi topic '{raw_topic}' khong hop le (chon: education, technology, society)."
+                f"Dong {idx}: bo qua vi topic '{raw_topic}' khong hop le (chon: education, technology, society, environment)."
             )
             continue
 

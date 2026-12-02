@@ -153,6 +153,7 @@ builder.Services.AddScoped<ITeamCallService, TeamCallService>();
 builder.Services.AddScoped<IDebateChallengeService, DebateChallengeService>();
 builder.Services.AddScoped<ITopicService, TopicService>();
 builder.Services.AddScoped<IKnowledgeBaseService, KnowledgeBaseService>();
+builder.Services.AddScoped<IEvidenceBankService, EvidenceBankService>();
 
 // 5. AI Services Clients
 // An empty value (as appsettings.json ships them) means "not set", like a missing one: `??` alone would keep "" and

@@ -16,7 +16,7 @@ SCORING_VERSION_LEGACY = "v1_5x20"  # 5 tieu chi x 20%: (tong 5 tieu chi / 25) *
 SCORING_VERSION_CURRENT = "v2_4x25"  # Logic/Evidence/Relevance/Structure x 25%, Persuasiveness 0%
 
 # Chu de kho fact cho kiem chung so lieu (RAG Evidence). "society" chua co fact approved nao -> status "no_fact_base".
-EvidenceTopic = Literal["education", "technology", "society"]
+EvidenceTopic = Literal["education", "technology", "society", "environment"]
 
 
 class DebateSide(str, Enum):
