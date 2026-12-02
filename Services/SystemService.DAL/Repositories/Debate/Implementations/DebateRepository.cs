@@ -170,7 +170,8 @@ namespace SystemService.DAL.Repositories.Debate.Implementations
 
         public async Task<Topic?> GetTopicByIdAsync(int topicId, CancellationToken cancellationToken = default)
         {
-            return await _context.Topics.FirstOrDefaultAsync(t => t.TopicId == topicId, cancellationToken);
+            // Practice, challenges and rooms pick from the catalogue only, never a competition's private topic
+            return await _context.Topics.FirstOrDefaultAsync(t => t.TopicId == topicId && t.CompetitionId == null, cancellationToken);
         }
 
         /// <summary>
@@ -180,7 +181,7 @@ namespace SystemService.DAL.Repositories.Debate.Implementations
         public async Task<Topic> GetOrCreateTopicAsync(string title, string? description, string category, string difficulty, int createdBy, CancellationToken cancellationToken = default)
         {
             var existing = await _context.Topics.FirstOrDefaultAsync(
-                t => t.Title.ToLower() == title.ToLower() && (description == null || t.Description == description), cancellationToken);
+                t => t.CompetitionId == null && t.Title.ToLower() == title.ToLower() && (description == null || t.Description == description), cancellationToken);
             if (existing != null)
             {
                 if (string.IsNullOrWhiteSpace(existing.Category) || existing.Category.Trim().ToLower() == "general" || existing.Category.Trim().ToLower() == "chung")

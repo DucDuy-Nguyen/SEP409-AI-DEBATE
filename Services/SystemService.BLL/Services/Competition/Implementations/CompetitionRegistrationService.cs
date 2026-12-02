@@ -16,6 +16,7 @@ namespace SystemService.BLL.Services.Competition.Implementations
 {
     public class CompetitionRegistrationService : ICompetitionRegistrationService
     {
+        private readonly SystemService.BLL.Services.Terms.ITermsService? _terms;
         private readonly ICompetitionRegistrationRepository _registrationRepository;
         private readonly ICompetitionRepository _competitionRepository;
         private readonly INotificationService? _notifications;
@@ -23,8 +24,10 @@ namespace SystemService.BLL.Services.Competition.Implementations
         public CompetitionRegistrationService(
             ICompetitionRegistrationRepository registrationRepository,
             ICompetitionRepository competitionRepository,
-            INotificationService? notifications = null)
+            INotificationService? notifications = null,
+            SystemService.BLL.Services.Terms.ITermsService? terms = null)
         {
+            _terms = terms;
             _registrationRepository = registrationRepository;
             _competitionRepository = competitionRepository;
             _notifications = notifications;
@@ -43,10 +46,18 @@ namespace SystemService.BLL.Services.Competition.Implementations
                 return ApiResponse<CompetitionRegistrationResponse>.FailureResponse("Individual registration is only allowed for INDIVIDUAL competitions.");
             }
 
+            if (competition.IsBlocked)
+            {
+                return ApiResponse<CompetitionRegistrationResponse>.FailureResponse("Giải đấu đang bị quản trị viên tạm khóa.", CompetitionErrorCodes.Conflict);
+            }
+
             if (competition.Status != "OpenRegistration")
             {
                 return ApiResponse<CompetitionRegistrationResponse>.FailureResponse("Registration is not open for this competition.");
             }
+
+            if (_terms != null && !await _terms.HasAcceptedParticipantTermsAsync(currentUserId, competitionId, cancellationToken))
+                return ApiResponse<CompetitionRegistrationResponse>.FailureWithCode("Hãy đọc và đồng ý Quy định dành cho thí sinh trước khi tham gia giải này.", SystemService.BLL.Services.Terms.TermsErrorCodes.ParticipantTermsRequired, CompetitionErrorCodes.Conflict);
 
             var now = DateTime.UtcNow;
             if (now < competition.RegistrationStart || now >= competition.RegistrationEnd)

@@ -19,4 +19,9 @@
     <ProjectReference Include="..\SystemService.DAL\SystemService.DAL.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Terms shown to participants and organizers (TermsCatalog) -->
+    <EmbeddedResource Include="Resources\Terms\*.md" LogicalName="Terms.%(Filename).md" />
+  </ItemGroup>
+
 </Project>

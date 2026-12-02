@@ -18,6 +18,7 @@ namespace SystemService.BLL.Services.Competition.Implementations
 {
     public class CompetitionTeamRequestService : ICompetitionTeamRequestService
     {
+        private readonly SystemService.BLL.Services.Terms.ITermsService? _terms;
         private readonly ICompetitionTeamRequestRepository _requestRepository;
         private readonly ICompetitionTeamRepository _teamRepository;
         private readonly ICompetitionRepository _competitionRepository;
@@ -29,8 +30,10 @@ namespace SystemService.BLL.Services.Competition.Implementations
             ICompetitionTeamRepository teamRepository,
             ICompetitionRepository competitionRepository,
             IUserRepository userRepository,
-            INotificationService? notifications = null)
+            INotificationService? notifications = null,
+            SystemService.BLL.Services.Terms.ITermsService? terms = null)
         {
+            _terms = terms;
             _notifications = notifications;
             _requestRepository = requestRepository;
             _teamRepository = teamRepository;
@@ -237,6 +240,10 @@ namespace SystemService.BLL.Services.Competition.Implementations
                 return ApiResponse<object>.FailureResponse("Only Pending invitations can be accepted.");
             }
 
+            if (_terms != null && !await _terms.HasAcceptedParticipantTermsAsync(currentUserId, competitionId, cancellationToken))
+                return ApiResponse<object>.FailureWithCode("Hãy đọc và đồng ý Quy định dành cho thí sinh trước khi tham gia giải này.", SystemService.BLL.Services.Terms.TermsErrorCodes.ParticipantTermsRequired, CompetitionErrorCodes.Conflict);
+
+
             var team = await _teamRepository.GetByIdAsync(request.TeamId, cancellationToken);
             if (team == null || team.CompetitionId != competitionId)
             {
@@ -323,6 +330,7 @@ namespace SystemService.BLL.Services.Competition.Implementations
         {
             var now = DateTime.UtcNow;
             return competition.Status == "OpenRegistration"
+                && !competition.IsBlocked
                 && now >= competition.RegistrationStart && now < competition.RegistrationEnd
                 && (await _competitionRepository.GetRoundsWithMatchesAsync(competition.CompetitionId, cancellationToken)).Count == 0;
         }

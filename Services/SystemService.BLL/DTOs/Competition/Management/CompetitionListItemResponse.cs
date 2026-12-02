@@ -14,5 +14,10 @@ namespace SystemService.BLL.DTOs.Competition.Management
         public bool IsPublic { get; set; }
         public DateTime? StartedAt { get; set; }
         public DateTime? CompletedAt { get; set; }
+        /// <summary>Admin review: NotSubmitted, Pending, Approved or Rejected (others only ever see Approved).</summary>
+        public string ApprovalStatus { get; set; } = null!;
+        public DateTime? ExpectedReviewBy { get; set; }
+        public bool IsHidden { get; set; }
+        public bool IsBlocked { get; set; }
     }
 }

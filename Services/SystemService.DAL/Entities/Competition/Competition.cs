@@ -31,6 +31,34 @@ namespace SystemService.DAL.Entities.Competition
         public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
         public DateTime? UpdatedAt { get; set; }
 
+        /// <summary>
+        /// Admin review (CompetitionApprovalStatuses). New competitions start NotSubmitted (CompetitionService.CreateAsync);
+        /// the default Approved covers competitions made before the review existed.
+        /// </summary>
+        public string ApprovalStatus { get; set; } = CompetitionApprovalStatuses.Approved;
+        public DateTime? SubmittedForReviewAt { get; set; }
+        /// <summary>When the admins are expected to have decided (submission + the configured working days).</summary>
+        public DateTime? ExpectedReviewBy { get; set; }
+        /// <summary>What the organizer wrote to the admins when submitting.</summary>
+        public string? ReviewRequestNote { get; set; }
+        public DateTime? ReviewedAt { get; set; }
+        public int? ReviewedBy { get; set; }
+        /// <summary>The admin's note on approval, or the reason of a rejection.</summary>
+        public string? ReviewNote { get; set; }
+
+        /// <summary>
+        /// Admin moderation. Hidden: left out of the public lists, otherwise unchanged. Blocked: also left out, and frozen
+        /// (no status change, edit, registration, roster change or match start) until an admin unblocks it.
+        /// </summary>
+        public bool IsHidden { get; set; }
+        public DateTime? HiddenAt { get; set; }
+        public int? HiddenBy { get; set; }
+        public string? HiddenReason { get; set; }
+        public bool IsBlocked { get; set; }
+        public DateTime? BlockedAt { get; set; }
+        public int? BlockedBy { get; set; }
+        public string? BlockReason { get; set; }
+
         public User Creator { get; set; } = null!;
         public DebateFormat? Format { get; set; }
         public ICollection<CompetitionRegistration> Registrations { get; set; } = new List<CompetitionRegistration>();
@@ -38,5 +66,6 @@ namespace SystemService.DAL.Entities.Competition
         public ICollection<CompetitionJudge> Judges { get; set; } = new List<CompetitionJudge>();
         public ICollection<CompetitionRound> Rounds { get; set; } = new List<CompetitionRound>();
         public ICollection<CompetitionMatch> Matches { get; set; } = new List<CompetitionMatch>();
+        public ICollection<CompetitionDocument> Documents { get; set; } = new List<CompetitionDocument>();
     }
 }

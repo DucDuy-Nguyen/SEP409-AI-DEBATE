@@ -40,6 +40,9 @@ public sealed class CompetitionTournamentService : ICompetitionTournamentService
 
     public async Task<ApiResponse<BracketResponse>> GenerateBracketAsync(int competitionId, int actorId, CancellationToken ct = default, IReadOnlyList<BracketSeatInput?>? seats = null)
     {
+        if (await CompetitionStaff.IsBlockedAsync(_db, competitionId, ct))
+            return ApiResponse<BracketResponse>.FailureResponse(CompetitionStaff.BlockedMessage, CompetitionErrorCodes.Conflict);
+
         await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
         var competition = await LockCompetitionAsync(competitionId, ct);
         if (competition == null) return ApiResponse<BracketResponse>.FailureResponse("Competition not found.", CompetitionErrorCodes.NotFound);
@@ -200,6 +203,9 @@ public sealed class CompetitionTournamentService : ICompetitionTournamentService
     /// </summary>
     public async Task<ApiResponse<object>> DeleteBracketAsync(int competitionId, int actorId, CancellationToken ct = default)
     {
+        if (await CompetitionStaff.IsBlockedAsync(_db, competitionId, ct))
+            return ApiResponse<object>.FailureResponse(CompetitionStaff.BlockedMessage, CompetitionErrorCodes.Conflict);
+
         await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
         var competition = await LockCompetitionAsync(competitionId, ct);
         if (competition == null) return ApiResponse<object>.FailureResponse("Competition not found.", CompetitionErrorCodes.NotFound);
@@ -253,6 +259,9 @@ public sealed class CompetitionTournamentService : ICompetitionTournamentService
     /// until the no-show deadline (scheduled time + ForfeitAfterMinutes); any time when the match is not scheduled.</summary>
     public async Task<ApiResponse<MatchCheckInResponse>> CheckInAsync(int competitionId, int matchId, int userId, CancellationToken ct = default)
     {
+        if (await CompetitionStaff.IsBlockedAsync(_db, competitionId, ct))
+            return ApiResponse<MatchCheckInResponse>.FailureResponse(CompetitionStaff.BlockedMessage, CompetitionErrorCodes.Conflict);
+
         await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
         var competition = await LockCompetitionAsync(competitionId, ct);
         if (competition == null) return ApiResponse<MatchCheckInResponse>.FailureResponse("Competition not found.", CompetitionErrorCodes.NotFound);
@@ -708,6 +717,9 @@ public sealed class CompetitionTournamentService : ICompetitionTournamentService
 
     public async Task<ApiResponse<object>> AssignJudgeAsync(int competitionId, int matchId, int actorId, int judgeUserId, CancellationToken ct = default)
     {
+        if (await CompetitionStaff.IsBlockedAsync(_db, competitionId, ct))
+            return ApiResponse<object>.FailureResponse(CompetitionStaff.BlockedMessage, CompetitionErrorCodes.Conflict);
+
         await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
         var competition = await LockCompetitionAsync(competitionId, ct);
         if (competition == null) return ApiResponse<object>.FailureResponse("Competition not found.", CompetitionErrorCodes.NotFound);
@@ -978,6 +990,9 @@ public sealed class CompetitionTournamentService : ICompetitionTournamentService
 
     public async Task<ApiResponse<object>> FinalizeMatchAsync(int competitionId, int matchId, int actorId, FinalizeMatchRequest request, CancellationToken ct = default)
     {
+        if (await CompetitionStaff.IsBlockedAsync(_db, competitionId, ct))
+            return ApiResponse<object>.FailureResponse(CompetitionStaff.BlockedMessage, CompetitionErrorCodes.Conflict);
+
         await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
         var competition = await LockCompetitionAsync(competitionId, ct);
         if (competition == null) return ApiResponse<object>.FailureResponse("Competition not found.", CompetitionErrorCodes.NotFound);

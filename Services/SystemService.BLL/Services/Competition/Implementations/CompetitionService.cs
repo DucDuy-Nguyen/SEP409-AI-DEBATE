@@ -34,6 +34,7 @@ namespace SystemService.BLL.Services.Competition.Implementations
         private readonly SystemDbContext? _dbContext;
         private readonly ICreditRealtimeNotifier? _creditNotifier;
         private readonly IEntitlementService? _entitlementService;
+        private readonly SystemService.BLL.Services.Terms.ITermsService? _terms;
         private readonly ICompetitionRealtimeNotifier? _competitionNotifier;
         private readonly INotificationService? _notifications;
 
@@ -49,8 +50,10 @@ namespace SystemService.BLL.Services.Competition.Implementations
             ICreditRealtimeNotifier? creditNotifier = null,
             IEntitlementService? entitlementService = null,
             ICompetitionRealtimeNotifier? competitionNotifier = null,
-            INotificationService? notifications = null)
+            INotificationService? notifications = null,
+            SystemService.BLL.Services.Terms.ITermsService? terms = null)
         {
+            _terms = terms;
             _competitionNotifier = competitionNotifier;
             _notifications = notifications;
             _competitionRepository = competitionRepository;
@@ -77,6 +80,10 @@ namespace SystemService.BLL.Services.Competition.Implementations
             {
                 return ApiResponse<CompetitionResponse>.FailureResponse("User account is inactive.", CompetitionErrorCodes.Forbidden);
             }
+
+            if (_terms != null && !await _terms.HasAcceptedOrganizerTermsAsync(createdByUserId, cancellationToken))
+                return ApiResponse<CompetitionResponse>.FailureWithCode("Hãy đọc và xác nhận Quy định dành cho ban tổ chức trước khi tạo hoặc gửi duyệt giải.", SystemService.BLL.Services.Terms.TermsErrorCodes.OrganizerTermsRequired, CompetitionErrorCodes.Conflict);
+
 
             // Who may create one is decided by the Organizer package (entitlement check below), not by the role
             if (string.IsNullOrWhiteSpace(request.Title))
@@ -195,6 +202,7 @@ namespace SystemService.BLL.Services.Competition.Implementations
                         StartDate = request.StartDate,
                         EndDate = request.EndDate,
                         Status = "Draft",
+                        ApprovalStatus = CompetitionApprovalStatuses.NotSubmitted,
                         IsPublic = request.IsPublic,
                         ForfeitAfterMinutes = request.ForfeitAfterMinutes ?? CompetitionStaff.DefaultForfeitMinutes,
                         AllowSpectators = request.AllowSpectators,
@@ -276,6 +284,7 @@ namespace SystemService.BLL.Services.Competition.Implementations
                 StartDate = request.StartDate,
                 EndDate = request.EndDate,
                 Status = "Draft",
+                ApprovalStatus = CompetitionApprovalStatuses.NotSubmitted,
                 IsPublic = request.IsPublic,
                 ForfeitAfterMinutes = request.ForfeitAfterMinutes ?? CompetitionStaff.DefaultForfeitMinutes,
                         AllowSpectators = request.AllowSpectators,
@@ -310,6 +319,17 @@ namespace SystemService.BLL.Services.Competition.Implementations
             if (competition.Status == "Completed" || competition.Status == "Cancelled")
             {
                 return ApiResponse<CompetitionResponse>.FailureResponse("Completed or cancelled competitions cannot be changed.", CompetitionErrorCodes.Conflict);
+            }
+
+            if (competition.IsBlocked)
+            {
+                return ApiResponse<CompetitionResponse>.FailureResponse("Giải đấu đang bị quản trị viên tạm khóa.", CompetitionErrorCodes.Conflict);
+            }
+
+            if (competition.ApprovalStatus == CompetitionApprovalStatuses.Pending)
+            {
+                return ApiResponse<CompetitionResponse>.FailureResponse(
+                    "Giải đang chờ duyệt nên không sửa được. Rút lại yêu cầu duyệt nếu cần sửa.", CompetitionErrorCodes.Conflict);
             }
 
             var existingRounds = await _competitionRepository.GetRoundsWithMatchesAsync(competitionId, cancellationToken);
@@ -556,10 +576,15 @@ namespace SystemService.BLL.Services.Competition.Implementations
             competition.UpdatedAt = DateTime.UtcNow;
         }
 
-        public async Task<ApiResponse<CompetitionDetailResponse>> GetByIdAsync(int competitionId, CancellationToken cancellationToken = default)
+        public async Task<ApiResponse<CompetitionDetailResponse>> GetByIdAsync(int competitionId, CancellationToken cancellationToken = default,
+            int? viewerId = null, bool viewerIsAdmin = false)
         {
             var competition = await _competitionRepository.GetDetailByIdAsync(competitionId, cancellationToken);
-            if (competition == null)
+            bool mayView = competition != null
+                && (competition.ApprovalStatus == CompetitionApprovalStatuses.Approved
+                    || viewerIsAdmin
+                    || (viewerId is int viewer && (competition.CreatedBy == viewer || competition.Judges.Any(j => j.UserId == viewer))));
+            if (competition == null || !mayView)
             {
                 return ApiResponse<CompetitionDetailResponse>.FailureResponse("Competition not found.");
             }
@@ -586,13 +611,21 @@ namespace SystemService.BLL.Services.Competition.Implementations
                 ForfeitAfterMinutes = competition.ForfeitAfterMinutes,
                 AllowSpectators = competition.AllowSpectators,
                 StartedAt = competition.StartedAt,
-                CompletedAt = competition.CompletedAt
+                CompletedAt = competition.CompletedAt,
+                ApprovalStatus = competition.ApprovalStatus,
+                ExpectedReviewBy = competition.ExpectedReviewBy,
+                IsHidden = competition.IsHidden,
+                IsBlocked = competition.IsBlocked,
+                // the reason is between the admins and the organizer side
+                BlockReason = viewerIsAdmin || (viewerId is int v && (competition.CreatedBy == v || competition.Judges.Any(j => j.UserId == v)))
+                    ? competition.BlockReason : null
             };
 
             return ApiResponse<CompetitionDetailResponse>.SuccessResponse(response);
         }
 
-        public async Task<ApiResponse<List<CompetitionListItemResponse>>> GetListAsync(CompetitionQueryRequest query, CancellationToken cancellationToken = default)
+        public async Task<ApiResponse<List<CompetitionListItemResponse>>> GetListAsync(CompetitionQueryRequest query, CancellationToken cancellationToken = default,
+            bool viewerIsAdmin = false)
         {
             var list = await _competitionRepository.GetListAsync(
                 query.Status,
@@ -601,7 +634,10 @@ namespace SystemService.BLL.Services.Competition.Implementations
                 query.Keyword,
                 cancellationToken);
 
-            var result = list.Select(c => new CompetitionListItemResponse
+            // A competition is public only once an admin approved it; admins manage every competition
+            var visible = viewerIsAdmin ? list : list.Where(c => c.ApprovalStatus == CompetitionApprovalStatuses.Approved && !c.IsHidden && !c.IsBlocked);
+
+            var result = visible.Select(c => new CompetitionListItemResponse
             {
                 CompetitionId = c.CompetitionId,
                 Title = c.Title,
@@ -612,7 +648,11 @@ namespace SystemService.BLL.Services.Competition.Implementations
                 Status = c.Status,
                 IsPublic = c.IsPublic,
                 StartedAt = c.StartedAt,
-                CompletedAt = c.CompletedAt
+                CompletedAt = c.CompletedAt,
+                ApprovalStatus = c.ApprovalStatus,
+                ExpectedReviewBy = c.ExpectedReviewBy,
+                IsHidden = c.IsHidden,
+                IsBlocked = c.IsBlocked
             }).ToList();
 
             return ApiResponse<List<CompetitionListItemResponse>>.SuccessResponse(result);
@@ -661,12 +701,22 @@ namespace SystemService.BLL.Services.Competition.Implementations
                 return ApiResponse<object>.FailureResponse("Completed or cancelled competitions cannot be reopened.", CompetitionErrorCodes.Conflict);
             }
 
+            // A blocked competition is frozen; the organizer may still cancel it
+            if (competition.IsBlocked && newStatus != "Cancelled")
+            {
+                return ApiResponse<object>.FailureResponse("Giải đấu đang bị quản trị viên tạm khóa.", CompetitionErrorCodes.Conflict);
+            }
+
             var now = DateTime.UtcNow;
             // Registration dates and StartDate are the planned schedule: the organiser may open, close and start early.
             if (newStatus == "OpenRegistration")
             {
                 if (competition.Status != "Draft")
                     return ApiResponse<object>.FailureResponse("Registration can only be opened from Draft.", CompetitionErrorCodes.Conflict);
+                if (competition.ApprovalStatus != CompetitionApprovalStatuses.Approved)
+                    return ApiResponse<object>.FailureResponse(competition.ApprovalStatus == CompetitionApprovalStatuses.Pending
+                        ? "Giải đang chờ admin duyệt, chưa mở đăng ký được."
+                        : "Giải cần được admin duyệt trước khi mở đăng ký. Hãy gửi giải để duyệt.", CompetitionErrorCodes.Conflict);
                 if (now >= competition.RegistrationEnd)
                     return ApiResponse<object>.FailureResponse("The registration deadline has passed. Move RegistrationEnd later before opening registration.", CompetitionErrorCodes.Conflict);
                 if (now < competition.RegistrationStart) competition.RegistrationStart = now; // opened early
@@ -681,6 +731,11 @@ namespace SystemService.BLL.Services.Competition.Implementations
             {
                 if (competition.Status != "RegistrationClosed")
                     return ApiResponse<object>.FailureResponse("Competition can start only after registration closes.", CompetitionErrorCodes.Conflict);
+
+                // Competitions made under the review flow play on their own topics (older ones keep the catalogue)
+                if (_dbContext != null && competition.SubmittedForReviewAt != null
+                    && !await _dbContext.Topics.AnyAsync(t => t.CompetitionId == competitionId && t.IsActive && !t.IsBlockedByAdmin, cancellationToken))
+                    return ApiResponse<object>.FailureResponse("Hãy soạn ít nhất một đề thi cho giải trước khi bắt đầu.", CompetitionErrorCodes.Conflict);
 
                 var rounds = await _competitionRepository.GetRoundsWithMatchesAsync(competitionId, cancellationToken);
                 if (!await HasValidStartBracketAsync(competition, rounds, cancellationToken))
@@ -828,6 +883,8 @@ namespace SystemService.BLL.Services.Competition.Implementations
                 StartDate = c.StartDate,
                 EndDate = c.EndDate,
                 Status = c.Status,
+                ApprovalStatus = c.ApprovalStatus,
+                ExpectedReviewBy = c.ExpectedReviewBy,
                 IsPublic = c.IsPublic,
                 CreatedAt = c.CreatedAt,
                 UpdatedAt = c.UpdatedAt,

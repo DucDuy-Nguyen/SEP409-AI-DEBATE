@@ -221,6 +221,8 @@ namespace SystemService.BLL.Services.Competition.Implementations
                     Title = c.Title,
                     CompetitionType = c.CompetitionType,
                     Status = c.Status,
+                    ApprovalStatus = c.ApprovalStatus,
+                    ExpectedReviewBy = c.ExpectedReviewBy,
                     MyRole = c.CreatedBy == actorId ? "Owner" : "Judge",
                     MaxParticipants = c.MaxParticipants,
                     RegistrationStart = c.RegistrationStart,
@@ -371,6 +373,9 @@ namespace SystemService.BLL.Services.Competition.Implementations
 
         public async Task<ApiResponse<CompetitionJudgeResponse>> AddJudgeAsync(int competitionId, int actorId, CompetitionUserRefRequest request, CancellationToken ct = default)
         {
+            if (await CompetitionStaff.IsBlockedAsync(_db, competitionId, ct))
+                return ApiResponse<CompetitionJudgeResponse>.FailureResponse(CompetitionStaff.BlockedMessage, CompetitionErrorCodes.Conflict);
+
             await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
             var competition = await LockCompetitionAsync(competitionId, ct);
             if (competition == null) return Fail<CompetitionJudgeResponse>("Competition not found.", CompetitionErrorCodes.NotFound);
@@ -409,6 +414,9 @@ namespace SystemService.BLL.Services.Competition.Implementations
 
         public async Task<ApiResponse<object>> RemoveJudgeAsync(int competitionId, int actorId, int judgeUserId, CancellationToken ct = default)
         {
+            if (await CompetitionStaff.IsBlockedAsync(_db, competitionId, ct))
+                return ApiResponse<object>.FailureResponse(CompetitionStaff.BlockedMessage, CompetitionErrorCodes.Conflict);
+
             await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
             var competition = await LockCompetitionAsync(competitionId, ct);
             if (competition == null) return Fail<object>("Competition not found.", CompetitionErrorCodes.NotFound);
@@ -443,6 +451,9 @@ namespace SystemService.BLL.Services.Competition.Implementations
         public async Task<ApiResponse<CompetitionRegistrationResponse>> AddParticipantAsync(
             int competitionId, int actorId, AddCompetitionParticipantRequest request, CancellationToken ct = default)
         {
+            if (await CompetitionStaff.IsBlockedAsync(_db, competitionId, ct))
+                return ApiResponse<CompetitionRegistrationResponse>.FailureResponse(CompetitionStaff.BlockedMessage, CompetitionErrorCodes.Conflict);
+
             var note = request?.Note?.Trim();
             if (note?.Length > NoteMaxLength)
                 return Fail<CompetitionRegistrationResponse>($"Note must not exceed {NoteMaxLength} characters.", CompetitionErrorCodes.BadRequest);
@@ -514,6 +525,9 @@ namespace SystemService.BLL.Services.Competition.Implementations
 
         public async Task<ApiResponse<OrganizerMatchDto>> ScheduleMatchAsync(int competitionId, int matchId, int actorId, DateTime? scheduledAt, CancellationToken ct = default)
         {
+            if (await CompetitionStaff.IsBlockedAsync(_db, competitionId, ct))
+                return ApiResponse<OrganizerMatchDto>.FailureResponse(CompetitionStaff.BlockedMessage, CompetitionErrorCodes.Conflict);
+
             var competition = await _db.Competitions.SingleOrDefaultAsync(c => c.CompetitionId == competitionId, ct);
             if (competition == null) return Fail<OrganizerMatchDto>("Competition not found.", CompetitionErrorCodes.NotFound);
             if (competition.CreatedBy != actorId)
@@ -628,6 +642,9 @@ namespace SystemService.BLL.Services.Competition.Implementations
         /// </summary>
         public async Task<ApiResponse<object>> RemoveTeamAsync(int competitionId, int teamId, int actorId, CancellationToken ct = default)
         {
+            if (await CompetitionStaff.IsBlockedAsync(_db, competitionId, ct))
+                return ApiResponse<object>.FailureResponse(CompetitionStaff.BlockedMessage, CompetitionErrorCodes.Conflict);
+
             var competition = await _db.Competitions.SingleOrDefaultAsync(c => c.CompetitionId == competitionId, ct);
             if (competition == null) return Fail<object>("Competition not found.", CompetitionErrorCodes.NotFound);
             if (competition.CreatedBy != actorId)

@@ -16,6 +16,15 @@ namespace SystemService.BLL.DTOs.Competition.Management
         public DateTime StartDate { get; set; }
         public DateTime? EndDate { get; set; }
         public string Status { get; set; } = null!;
+        /// <summary>Admin review: NotSubmitted, Pending, Approved or Rejected. Registration opens only when Approved.</summary>
+        public string ApprovalStatus { get; set; } = null!;
+        /// <summary>When the admins are expected to decide (set on submission).</summary>
+        public DateTime? ExpectedReviewBy { get; set; }
+        /// <summary>Hidden by an admin: not in the public lists.</summary>
+        public bool IsHidden { get; set; }
+        /// <summary>Blocked by an admin: hidden and frozen. BlockReason says why.</summary>
+        public bool IsBlocked { get; set; }
+        public string? BlockReason { get; set; }
         public bool IsPublic { get; set; }
         public DateTime CreatedAt { get; set; }
         public DateTime? UpdatedAt { get; set; }
