@@ -247,6 +247,21 @@ namespace SystemService.BLL.DTOs.Payment
         public long DailyLoginAmount { get; set; }
         public bool CanClaimFirstLogin { get; set; }
         public long FirstLoginAmount { get; set; }
+        public long RedeemDebatePassCost { get; set; } = 200;
+    }
+
+    public class RedeemDebatePassRequest
+    {
+        public int Quantity { get; set; } = 1;
+    }
+
+    public class RedeemDebatePassResponse
+    {
+        public int PassesGranted { get; set; }
+        public long PointsSpent { get; set; }
+        public long NewRewardBalance { get; set; }
+        public int TotalRemainingPasses { get; set; }
+        public DateTime RedeemedAt { get; set; }
     }
 
     public class RewardClaimResponse

@@ -693,6 +693,16 @@ namespace SystemService.BLL.Services.Payment.Implementations
                     packageCode = PackageConstants.GrantSourceAdmin;
                     packageName = "Admin cấp lượt AI Debate";
                 }
+                else if (e.GrantSource == PackageConstants.GrantSourceWelcomeBonus)
+                {
+                    packageCode = PackageConstants.GrantSourceWelcomeBonus;
+                    packageName = "Quà chào mừng thành viên mới (5 lượt AI Debate)";
+                }
+                else if (e.GrantSource == PackageConstants.GrantSourceRewardRedeem)
+                {
+                    packageCode = PackageConstants.GrantSourceRewardRedeem;
+                    packageName = "Đổi từ Điểm thưởng";
+                }
                 else if (e.EntitlementType == PackageConstants.EntitlementTypeDebatePass)
                 {
                     packageCode = "CUSTOM_DEBATE_PASSES";
@@ -715,6 +725,47 @@ namespace SystemService.BLL.Services.Payment.Implementations
                 PurchasedAt = e.PurchasedAt,
                 ExpiresAt = e.ExpiresAt
             };
+        }
+
+        public async Task<bool> GrantWelcomeDebatePassesAsync(
+            int userId,
+            int passCount = PackageConstants.DefaultWelcomeDebatePasses,
+            CancellationToken cancellationToken = default)
+        {
+            if (passCount <= 0) return false;
+
+            var existing = await _entitlementRepository.GetUserEntitlementsAsync(
+                userId, PackageConstants.EntitlementTypeDebatePass, onlyActiveWithRemaining: false, cancellationToken: cancellationToken);
+            if (existing.Any(e => string.Equals(e.GrantSource, PackageConstants.GrantSourceWelcomeBonus, StringComparison.OrdinalIgnoreCase)))
+            {
+                return false;
+            }
+
+            var entitlement = new UserPackageEntitlement
+            {
+                UserId = userId,
+                PackageId = null,
+                PaymentId = null,
+                GrantSource = PackageConstants.GrantSourceWelcomeBonus,
+                EntitlementType = PackageConstants.EntitlementTypeDebatePass,
+                GrantedUses = passCount,
+                RemainingUses = passCount,
+                CompetitionScale = null,
+                PurchasedAt = DateTime.UtcNow,
+                ExpiresAt = null
+            };
+
+            await _entitlementRepository.AddEntitlementAsync(entitlement, cancellationToken);
+            _logger?.LogInformation("Granted {PassCount} welcome AI Debate passes to user {UserId}", passCount, userId);
+
+            if (_creditNotifier != null)
+            {
+                _ = _creditNotifier.NotifyEntitlementUpdatedAsync(
+                    userId, PackageConstants.EntitlementTypeDebatePass, passCount,
+                    paymentId: null, competitionScale: null, reason: "WELCOME_BONUS", cancellationToken: CancellationToken.None);
+            }
+
+            return true;
         }
     }
 }

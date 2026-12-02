@@ -13,6 +13,11 @@ namespace SystemService.BLL.Common.Payment
 
         public const string GrantSourcePayOS = "PAYOS";
         public const string GrantSourceAdmin = "ADMIN_GRANT";
+        public const string GrantSourceWelcomeBonus = "WELCOME_BONUS";
+        public const string GrantSourceRewardRedeem = "REWARD_REDEEM";
+
+        public const int DefaultWelcomeDebatePasses = 5;
+        public const long DefaultRedeemDebatePassPoints = 200;
 
         public const string PurposeDebaterPackage = "DEBATER_PACKAGE";
         public const string PurposeCustomDebatePasses = "CUSTOM_DEBATE_PASSES";

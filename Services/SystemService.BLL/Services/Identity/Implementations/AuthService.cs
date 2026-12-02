@@ -26,6 +26,7 @@ namespace SystemService.BLL.Services.Identity.Implementations
         private readonly IConfiguration _configuration;
         private readonly IWalletRepository _walletRepository;
         private readonly IRewardService _rewardService;
+        private readonly IEntitlementService? _entitlementService;
 
         public AuthService(
             IUserRepository userRepository,
@@ -35,7 +36,8 @@ namespace SystemService.BLL.Services.Identity.Implementations
             IOtpService otpService,
             IConfiguration configuration,
             IWalletRepository walletRepository,
-            IRewardService rewardService)
+            IRewardService rewardService,
+            IEntitlementService? entitlementService = null)
         {
             _userRepository = userRepository;
             _roleRepository = roleRepository;
@@ -45,6 +47,7 @@ namespace SystemService.BLL.Services.Identity.Implementations
             _configuration = configuration;
             _walletRepository = walletRepository;
             _rewardService = rewardService;
+            _entitlementService = entitlementService;
         }
 
         private static readonly IReadOnlyDictionary<string, string> PublicAccountRoleMap =
@@ -241,6 +244,12 @@ namespace SystemService.BLL.Services.Identity.Implementations
             await _userRepository.UpdateAsync(user, cancellationToken);
             await _walletRepository.GetOrCreateWalletByUserIdAsync(user.UserId, cancellationToken);
             await _rewardService.ClaimFirstLoginRewardAsync(user.UserId, cancellationToken);
+            var verifiedUserWithRoles = await _userRepository.GetUserWithRolesAsync(user.UserId, cancellationToken);
+            if (_entitlementService != null && verifiedUserWithRoles?.UserRoles.Any(ur =>
+                    ur.Role != null && string.Equals(ur.Role.RoleName, "Debater", StringComparison.OrdinalIgnoreCase)) == true)
+            {
+                await _entitlementService.GrantWelcomeDebatePassesAsync(user.UserId, Common.Payment.PackageConstants.DefaultWelcomeDebatePasses, cancellationToken);
+            }
 
             return ApiResponse<object>.SuccessResponse(new { }, "Email verified successfully.");
         }
@@ -272,9 +281,19 @@ namespace SystemService.BLL.Services.Identity.Implementations
 
             await _walletRepository.GetOrCreateWalletByUserIdAsync(user.UserId, cancellationToken);
             await _rewardService.ClaimFirstLoginRewardAsync(user.UserId, cancellationToken);
+            var verifiedUserWithRoles = await _userRepository.GetUserWithRolesAsync(user.UserId, cancellationToken);
+            if (_entitlementService != null && verifiedUserWithRoles?.UserRoles.Any(ur =>
+                    ur.Role != null && string.Equals(ur.Role.RoleName, "Debater", StringComparison.OrdinalIgnoreCase)) == true)
+            {
+                await _entitlementService.GrantWelcomeDebatePassesAsync(user.UserId, Common.Payment.PackageConstants.DefaultWelcomeDebatePasses, cancellationToken);
+            }
 
             var userWithRoles = await _userRepository.GetUserWithRolesAsync(user.UserId, cancellationToken);
             var roles = userWithRoles?.UserRoles.Select(ur => ur.Role.RoleName).ToList() ?? new List<string>();
+            if (_entitlementService != null && roles.Any(r => string.Equals(r, "Debater", StringComparison.OrdinalIgnoreCase)))
+            {
+                await _entitlementService.GrantWelcomeDebatePassesAsync(user.UserId, Common.Payment.PackageConstants.DefaultWelcomeDebatePasses, cancellationToken);
+            }
 
             var (token, expiresAt) = _tokenService.GenerateToken(user, roles);
             var (refreshToken, refreshTokenExpiresAt) = _tokenService.GenerateRefreshToken();
@@ -380,9 +399,19 @@ namespace SystemService.BLL.Services.Identity.Implementations
 
             await _walletRepository.GetOrCreateWalletByUserIdAsync(user.UserId, cancellationToken);
             await _rewardService.ClaimFirstLoginRewardAsync(user.UserId, cancellationToken);
+            var verifiedUserWithRoles = await _userRepository.GetUserWithRolesAsync(user.UserId, cancellationToken);
+            if (_entitlementService != null && verifiedUserWithRoles?.UserRoles.Any(ur =>
+                    ur.Role != null && string.Equals(ur.Role.RoleName, "Debater", StringComparison.OrdinalIgnoreCase)) == true)
+            {
+                await _entitlementService.GrantWelcomeDebatePassesAsync(user.UserId, Common.Payment.PackageConstants.DefaultWelcomeDebatePasses, cancellationToken);
+            }
 
             var userWithRoles = await _userRepository.GetUserWithRolesAsync(user.UserId, cancellationToken);
             var roles = userWithRoles?.UserRoles.Select(ur => ur.Role.RoleName).ToList() ?? new List<string>();
+            if (_entitlementService != null && roles.Any(r => string.Equals(r, "Debater", StringComparison.OrdinalIgnoreCase)))
+            {
+                await _entitlementService.GrantWelcomeDebatePassesAsync(user.UserId, Common.Payment.PackageConstants.DefaultWelcomeDebatePasses, cancellationToken);
+            }
 
             var (token, expiresAt) = _tokenService.GenerateToken(user, roles);
             var (refreshToken, refreshTokenExpiresAt) = _tokenService.GenerateRefreshToken();
@@ -568,6 +597,10 @@ namespace SystemService.BLL.Services.Identity.Implementations
 
             var userWithRoles = await _userRepository.GetUserWithRolesAsync(user.UserId, cancellationToken);
             var roles = userWithRoles?.UserRoles.Select(ur => ur.Role.RoleName).ToList() ?? new List<string>();
+            if (_entitlementService != null && roles.Any(r => string.Equals(r, "Debater", StringComparison.OrdinalIgnoreCase)))
+            {
+                await _entitlementService.GrantWelcomeDebatePassesAsync(user.UserId, Common.Payment.PackageConstants.DefaultWelcomeDebatePasses, cancellationToken);
+            }
 
             var (newAccessToken, accessExpiresAt) = _tokenService.GenerateToken(user, roles);
             var (newRefreshToken, refreshExpiresAt) = _tokenService.GenerateRefreshToken();
