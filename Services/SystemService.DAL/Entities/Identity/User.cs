@@ -15,6 +15,8 @@ namespace SystemService.DAL.Entities.Identity
         public DateTime? DateOfBirth { get; set; }
         public string? Gender { get; set; }
         public string? PhoneNumber { get; set; }
+        public string? OrganizationName { get; set; }
+        public string? OrganizationType { get; set; }
         public bool IsEmailVerified { get; set; } = false;
         public bool IsActive { get; set; } = true;
         public DateTime CreatedAt { get; set; } = DateTime.UtcNow;

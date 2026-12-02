@@ -7,6 +7,8 @@ using SystemService.BLL.Common.Responses;
 using SystemService.BLL.Services.Competition;
 using SystemService.BLL.DTOs.Competition.Team;
 using SystemService.BLL.Services.Competition.Interfaces;
+using SystemService.BLL.Services.Notifications;
+using SystemService.BLL.Services.Notifications.Interfaces;
 using SystemService.DAL.Entities.Competition;
 using SystemService.DAL.Entities.Identity;
 using SystemService.DAL.Repositories.Competition.Interfaces;
@@ -16,17 +18,23 @@ namespace SystemService.BLL.Services.Competition.Implementations
 {
     public class CompetitionTeamRequestService : ICompetitionTeamRequestService
     {
+        private readonly SystemService.BLL.Services.Terms.ITermsService? _terms;
         private readonly ICompetitionTeamRequestRepository _requestRepository;
         private readonly ICompetitionTeamRepository _teamRepository;
         private readonly ICompetitionRepository _competitionRepository;
         private readonly IUserRepository _userRepository;
+        private readonly INotificationService? _notifications;
 
         public CompetitionTeamRequestService(
             ICompetitionTeamRequestRepository requestRepository,
             ICompetitionTeamRepository teamRepository,
             ICompetitionRepository competitionRepository,
-            IUserRepository userRepository)
+            IUserRepository userRepository,
+            INotificationService? notifications = null,
+            SystemService.BLL.Services.Terms.ITermsService? terms = null)
         {
+            _terms = terms;
+            _notifications = notifications;
             _requestRepository = requestRepository;
             _teamRepository = teamRepository;
             _competitionRepository = competitionRepository;
@@ -126,6 +134,9 @@ namespace SystemService.BLL.Services.Competition.Implementations
             await _requestRepository.AddRequestAsync(teamRequest, cancellationToken);
 
             var loaded = await _requestRepository.GetByIdAsync(teamRequest.RequestId, cancellationToken);
+            if (_notifications != null)
+                await _notifications.NotifyAsync(request.UserId, Notices.TeamInvitationReceived(
+                    competitionId, teamRequest.RequestId, team.TeamName, team.Captain?.FullName, competition.Title), cancellationToken);
             return ApiResponse<CompetitionTeamRequestResponse>.SuccessResponse(MapToResponse(loaded ?? teamRequest), "Invitation sent successfully.");
         }
 
@@ -199,6 +210,8 @@ namespace SystemService.BLL.Services.Competition.Implementations
             request.RespondedAt = DateTime.UtcNow;
             request.RespondedByUserId = captainUserId;
             await _requestRepository.UpdateRequestAsync(request, cancellationToken);
+            if (_notifications != null)
+                await _notifications.NotifyAsync(request.UserId, Notices.TeamInvitationCancelled(competitionId, team.TeamName), cancellationToken);
             return ApiResponse<object>.SuccessResponse(new { }, "Invitation cancelled.");
         }
 
@@ -226,6 +239,10 @@ namespace SystemService.BLL.Services.Competition.Implementations
             {
                 return ApiResponse<object>.FailureResponse("Only Pending invitations can be accepted.");
             }
+
+            if (_terms != null && !await _terms.HasAcceptedParticipantTermsAsync(currentUserId, competitionId, cancellationToken))
+                return ApiResponse<object>.FailureWithCode("Hãy đọc và đồng ý Quy định dành cho thí sinh trước khi tham gia giải này.", SystemService.BLL.Services.Terms.TermsErrorCodes.ParticipantTermsRequired, CompetitionErrorCodes.Conflict);
+
 
             var team = await _teamRepository.GetByIdAsync(request.TeamId, cancellationToken);
             if (team == null || team.CompetitionId != competitionId)
@@ -264,6 +281,9 @@ namespace SystemService.BLL.Services.Competition.Implementations
             };
 
             await _requestRepository.AcceptInvitationWithMemberAsync(request, member, competitionId, currentUserId, cancellationToken);
+            if (_notifications != null)
+                await _notifications.NotifyAsync(team.CaptainUserId,
+                    Notices.TeamInvitationAccepted(competitionId, team.TeamId, team.TeamName, request.User?.FullName), cancellationToken);
             return ApiResponse<object>.SuccessResponse(new { }, "Invitation accepted and team member joined successfully.");
         }
 
@@ -294,6 +314,9 @@ namespace SystemService.BLL.Services.Competition.Implementations
             request.RespondedByUserId = currentUserId;
 
             await _requestRepository.UpdateRequestAsync(request, cancellationToken);
+            if (_notifications != null)
+                await _notifications.NotifyAsync(request.Team.CaptainUserId, Notices.TeamInvitationDeclined(
+                    competitionId, request.TeamId, request.Team.TeamName, request.User?.FullName, request.Note), cancellationToken);
             return ApiResponse<object>.SuccessResponse(new { }, "Invitation rejected successfully.");
         }
 
@@ -307,6 +330,7 @@ namespace SystemService.BLL.Services.Competition.Implementations
         {
             var now = DateTime.UtcNow;
             return competition.Status == "OpenRegistration"
+                && !competition.IsBlocked
                 && now >= competition.RegistrationStart && now < competition.RegistrationEnd
                 && (await _competitionRepository.GetRoundsWithMatchesAsync(competition.CompetitionId, cancellationToken)).Count == 0;
         }

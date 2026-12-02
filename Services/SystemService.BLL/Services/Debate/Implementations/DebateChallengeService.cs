@@ -9,6 +9,8 @@ using SystemService.BLL.Common.Debate;
 using SystemService.BLL.Common.Responses;
 using SystemService.BLL.DTOs.Debate;
 using SystemService.BLL.Services.Debate.Interfaces;
+using SystemService.BLL.Services.Notifications;
+using SystemService.BLL.Services.Notifications.Interfaces;
 using SystemService.DAL.Context;
 using SystemService.DAL.Entities.Debate;
 using SystemService.DAL.Entities.Debate.Enums;
@@ -22,15 +24,18 @@ namespace SystemService.BLL.Services.Debate.Implementations
         private readonly IDebateChallengeRepository _challengeRepository;
         private readonly IDebateRepository _debateRepository;
         private readonly IUserRepository _userRepository;
+        private readonly INotificationService? _notifications;
 
         public DebateChallengeService(
             IDebateChallengeRepository challengeRepository,
             IDebateRepository debateRepository,
-            IUserRepository userRepository)
+            IUserRepository userRepository,
+            INotificationService? notifications = null)
         {
             _challengeRepository = challengeRepository;
             _debateRepository = debateRepository;
             _userRepository = userRepository;
+            _notifications = notifications;
         }
 
         public async Task<ApiResponse<ChallengeResponse>> CreateChallengeAsync(
@@ -103,6 +108,9 @@ namespace SystemService.BLL.Services.Debate.Implementations
             await _challengeRepository.AddChallengeAsync(challenge, cancellationToken);
 
             var fullChallenge = await _challengeRepository.GetChallengeWithDetailsAsync(challenge.ChallengeId, cancellationToken);
+            if (_notifications != null)
+                await _notifications.NotifyAsync(challenge.ChallengedUserId,
+                    Notices.ChallengeReceived(challenge.ChallengeId, challenger.FullName, topic.Title), cancellationToken);
             return ApiResponse<ChallengeResponse>.SuccessResponse(MapToChallengeResponse(fullChallenge!), "Challenge sent successfully.");
         }
 
@@ -214,6 +222,10 @@ namespace SystemService.BLL.Services.Debate.Implementations
                 await _challengeRepository.UpdateChallengeAsync(challenge, cancellationToken);
                 await transaction.CommitAsync(cancellationToken);
 
+                if (_notifications != null)
+                    await _notifications.NotifyAsync(challenge.ChallengerUserId,
+                        Notices.ChallengeAccepted(challenge.ChallengeId, session.DebateSessionId, challenge.ChallengedUser?.FullName), cancellationToken);
+
                 var updatedChallenge = await _challengeRepository.GetChallengeWithDetailsAsync(challengeId, cancellationToken);
                 return ApiResponse<ChallengeResponse>.SuccessResponse(MapToChallengeResponse(updatedChallenge!), "Challenge accepted and 1v1 debate session created!");
             }
@@ -249,6 +261,9 @@ namespace SystemService.BLL.Services.Debate.Implementations
             challenge.RespondedAt = DateTime.UtcNow;
 
             await _challengeRepository.UpdateChallengeAsync(challenge, cancellationToken);
+            if (_notifications != null)
+                await _notifications.NotifyAsync(challenge.ChallengerUserId,
+                    Notices.ChallengeDeclined(challenge.ChallengeId, challenge.ChallengedUser?.FullName), cancellationToken);
 
             return ApiResponse<ChallengeResponse>.SuccessResponse(MapToChallengeResponse(challenge), "Challenge rejected.");
         }
@@ -278,6 +293,9 @@ namespace SystemService.BLL.Services.Debate.Implementations
             challenge.RespondedAt = DateTime.UtcNow;
 
             await _challengeRepository.UpdateChallengeAsync(challenge, cancellationToken);
+            if (_notifications != null)
+                await _notifications.NotifyAsync(challenge.ChallengedUserId,
+                    Notices.ChallengeCancelled(challenge.ChallengeId, challenge.ChallengerUser?.FullName), cancellationToken);
 
             return ApiResponse<ChallengeResponse>.SuccessResponse(MapToChallengeResponse(challenge), "Challenge cancelled.");
         }

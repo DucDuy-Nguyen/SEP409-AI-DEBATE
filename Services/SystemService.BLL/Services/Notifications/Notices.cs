@@ -1,0 +1,403 @@
+using System;
+using SystemService.BLL.DTOs.Notifications;
+
+namespace SystemService.BLL.Services.Notifications
+{
+    /// <summary>Notification.Type values. The front end picks the icon and the action from them.</summary>
+    public static class NotificationTypes
+    {
+        // Competitions and matches
+        public const string CompetitionStarted = "COMPETITION_STARTED";
+        public const string MatchReady = "COMPETITION_MATCH_READY";
+        public const string MatchScheduled = "COMPETITION_MATCH_SCHEDULED";
+        public const string MatchResult = "COMPETITION_MATCH_RESULT";
+        public const string RegistrationApproved = "COMPETITION_REGISTRATION_APPROVED";
+        public const string RegistrationRejected = "COMPETITION_REGISTRATION_REJECTED";
+        public const string RegistrationRemoved = "COMPETITION_REGISTRATION_REMOVED";
+        public const string ParticipantAdded = "COMPETITION_PARTICIPANT_ADDED";
+        /// <summary>Organizer: a learner registered and waits for review.</summary>
+        public const string RegistrationReceived = "COMPETITION_REGISTRATION_RECEIVED";
+        /// <summary>Organizer: an approved participant cancelled their registration.</summary>
+        public const string RegistrationWithdrawn = "COMPETITION_REGISTRATION_WITHDRAWN";
+
+        // 2v2 teams
+        public const string TeamInvitationReceived = "TEAM_INVITATION_RECEIVED";
+        public const string TeamInvitationAccepted = "TEAM_INVITATION_ACCEPTED";
+        public const string TeamInvitationDeclined = "TEAM_INVITATION_DECLINED";
+        public const string TeamInvitationCancelled = "TEAM_INVITATION_CANCELLED";
+        public const string TeamMemberLeft = "TEAM_MEMBER_LEFT";
+        public const string TeamMemberRemoved = "TEAM_MEMBER_REMOVED";
+        public const string TeamWithdrawn = "TEAM_WITHDRAWN";
+        public const string TeamApproved = "TEAM_APPROVED";
+        public const string TeamRejected = "TEAM_REJECTED";
+        public const string TeamRemoved = "TEAM_REMOVED";
+        /// <summary>Organizer: a team sent its registration.</summary>
+        public const string TeamRegistrationSubmitted = "TEAM_REGISTRATION_SUBMITTED";
+
+        // Wallet and packages
+        public const string WalletToppedUp = "WALLET_TOPPED_UP";
+        public const string PackagePurchased = "PACKAGE_PURCHASED";
+        public const string DebatePassesGranted = "DEBATE_PASSES_GRANTED";
+        public const string DebatePassRefunded = "DEBATE_PASS_REFUNDED";
+
+        // Competition review
+        /// <summary>Admins: an organizer submitted a competition for review.</summary>
+        public const string CompetitionReviewSubmitted = "COMPETITION_REVIEW_SUBMITTED";
+        public const string CompetitionApproved = "COMPETITION_APPROVED";
+        public const string CompetitionReviewRejected = "COMPETITION_REVIEW_REJECTED";
+
+        // Admin moderation (to the organizer)
+        public const string CompetitionBlocked = "COMPETITION_BLOCKED";
+        public const string CompetitionUnblocked = "COMPETITION_UNBLOCKED";
+        public const string CompetitionHidden = "COMPETITION_HIDDEN";
+        public const string CompetitionUnhidden = "COMPETITION_UNHIDDEN";
+        public const string CompetitionTopicBlocked = "COMPETITION_TOPIC_BLOCKED";
+
+        // 1v1 challenges
+        public const string ChallengeReceived = "CHALLENGE_RECEIVED";
+        public const string ChallengeAccepted = "CHALLENGE_ACCEPTED";
+        public const string ChallengeDeclined = "CHALLENGE_DECLINED";
+        public const string ChallengeCancelled = "CHALLENGE_CANCELLED";
+
+        // AI reports
+        public const string AiReportReady = "AI_REPORT_READY";
+        /// <summary>Organizer and judges: the AI scored a competition match, its result waits for review.</summary>
+        public const string MatchAiReviewReady = "COMPETITION_MATCH_AI_REVIEW_READY";
+    }
+
+    /// <summary>The text of each notification (Vietnamese, as the app is) and the front-end path it opens.</summary>
+    public static class Notices
+    {
+        /// <summary>Times are shown in Vietnam time (UTC+7, no daylight saving).</summary>
+        private static string VnTime(DateTime utc)
+            => DateTime.SpecifyKind(utc, DateTimeKind.Utc).AddHours(7).ToString("HH:mm 'ngày' dd/MM/yyyy");
+
+        /// <param name="tab">A tab of the learner competition page (?tab=): registration, teams, schedule…</param>
+        private static string LearnerCompetition(int competitionId, string? tab = null)
+            => tab == null ? $"/debater/competitions/{competitionId}" : $"/debater/competitions/{competitionId}?tab={tab}";
+
+        /// <param name="tab">A tab of the organizer competition page (/:tab): registrations, teams…</param>
+        private static string OrganizerCompetition(int competitionId, string? tab = null)
+            => tab == null ? $"/organizer/competitions/{competitionId}" : $"/organizer/competitions/{competitionId}/{tab}";
+
+        private const string LearnerPayments = "/debater/payments";
+
+        // ---------------------------------------------------------------- competitions and matches
+
+        public static NotificationMessage CompetitionStarted(int competitionId, string title) => new(
+            NotificationTypes.CompetitionStarted,
+            "Giải đấu đã bắt đầu",
+            $"Giải \"{title}\" đã bắt đầu. Xem lịch thi đấu và trận của bạn.",
+            LearnerCompetition(competitionId, "schedule"),
+            new { competitionId });
+
+        public static NotificationMessage MatchReady(int competitionId, int matchId, int debateSessionId, string? topicTitle) => new(
+            NotificationTypes.MatchReady,
+            "Trận đấu đã sẵn sàng",
+            string.IsNullOrWhiteSpace(topicTitle)
+                ? "Phòng thi đấu của bạn đã được mở. Vào phòng để bắt đầu."
+                : $"Phòng thi đấu đã mở với chủ đề \"{topicTitle}\". Vào phòng để bắt đầu.",
+            $"/debater/debate/{debateSessionId}",
+            new { competitionId, matchId, debateSessionId });
+
+        public static NotificationMessage MatchScheduled(int competitionId, int matchId, string competitionTitle, string? roundName, DateTime? scheduledAtUtc) => new(
+            NotificationTypes.MatchScheduled,
+            scheduledAtUtc.HasValue ? "Trận đấu đã có lịch" : "Lịch trận đấu đã bị hủy",
+            scheduledAtUtc.HasValue
+                ? $"{RoundPrefix(roundName)}giải \"{competitionTitle}\" sẽ diễn ra lúc {VnTime(scheduledAtUtc.Value)}. Nhớ check-in trước giờ thi đấu."
+                : $"{RoundPrefix(roundName)}giải \"{competitionTitle}\" chưa có giờ thi đấu mới. Ban tổ chức sẽ báo lại.",
+            LearnerCompetition(competitionId, "schedule"),
+            new { competitionId, matchId, scheduledAt = scheduledAtUtc });
+
+        private static string RoundPrefix(string? roundName)
+            => string.IsNullOrWhiteSpace(roundName) ? "Trận của bạn trong " : $"Trận {roundName} của bạn trong ";
+
+        public static NotificationMessage MatchResult(int competitionId, int matchId, string competitionTitle, bool won, bool forfeit, bool isFinal) => new(
+            NotificationTypes.MatchResult,
+            won ? (isFinal ? "Bạn đã vô địch!" : "Bạn đã thắng trận") : "Kết quả trận đấu",
+            (won, forfeit, isFinal) switch
+            {
+                (true, _, true) => $"Chúc mừng! Bạn đã thắng trận chung kết và vô địch giải \"{competitionTitle}\".",
+                (true, true, _) => $"Đối thủ bị xử thua. Bạn đi tiếp ở giải \"{competitionTitle}\".",
+                (true, false, _) => $"Bạn đã thắng trận và đi tiếp ở giải \"{competitionTitle}\".",
+                (false, true, _) => $"Bạn bị xử thua trận ở giải \"{competitionTitle}\". Xem lý do trong kết quả trận.",
+                _ => $"Bạn đã thua trận ở giải \"{competitionTitle}\". Xem điểm và nhận xét trong kết quả trận.",
+            },
+            $"/debater/competitions/{competitionId}/matches/{matchId}/result",
+            new { competitionId, matchId, won, forfeit });
+
+        public static NotificationMessage RegistrationApproved(int competitionId, string title) => new(
+            NotificationTypes.RegistrationApproved,
+            "Đăng ký giải đã được duyệt",
+            $"Bạn đã được duyệt tham gia giải \"{title}\".",
+            LearnerCompetition(competitionId, "registration"),
+            new { competitionId });
+
+        public static NotificationMessage RegistrationRejected(int competitionId, string title, string? reason) => new(
+            NotificationTypes.RegistrationRejected,
+            "Đăng ký giải bị từ chối",
+            $"Đơn đăng ký giải \"{title}\" bị từ chối.{Reason(reason)}",
+            LearnerCompetition(competitionId, "registration"),
+            new { competitionId });
+
+        public static NotificationMessage RegistrationRemoved(int competitionId, string title, string? reason) => new(
+            NotificationTypes.RegistrationRemoved,
+            "Bạn đã bị loại khỏi giải",
+            $"Ban tổ chức đã loại bạn khỏi giải \"{title}\".{Reason(reason)}",
+            LearnerCompetition(competitionId, "registration"),
+            new { competitionId });
+
+        public static NotificationMessage ParticipantAdded(int competitionId, string title) => new(
+            NotificationTypes.ParticipantAdded,
+            "Bạn đã được thêm vào giải",
+            $"Ban tổ chức đã thêm bạn vào giải \"{title}\".",
+            LearnerCompetition(competitionId, "registration"),
+            new { competitionId });
+
+        public static NotificationMessage RegistrationReceived(int competitionId, string title, string? learnerName) => new(
+            NotificationTypes.RegistrationReceived,
+            "Có đơn đăng ký mới",
+            $"{Name(learnerName, "Một người học")} đã đăng ký giải \"{title}\" và đang chờ duyệt.",
+            OrganizerCompetition(competitionId, "registrations"),
+            new { competitionId });
+
+        public static NotificationMessage RegistrationWithdrawn(int competitionId, string title, string? learnerName, string? reason) => new(
+            NotificationTypes.RegistrationWithdrawn,
+            "Thí sinh đã hủy đăng ký",
+            $"{Name(learnerName, "Một thí sinh đã được duyệt")} đã hủy đăng ký giải \"{title}\".{Reason(reason)}",
+            OrganizerCompetition(competitionId, "registrations"),
+            new { competitionId });
+
+        // ---------------------------------------------------------------- 2v2 teams
+
+        public static NotificationMessage TeamInvitationReceived(int competitionId, long requestId, string teamName, string? captainName, string competitionTitle) => new(
+            NotificationTypes.TeamInvitationReceived,
+            "Lời mời vào đội",
+            $"{Name(captainName, "Đội trưởng")} mời bạn vào đội \"{teamName}\" ở giải \"{competitionTitle}\".",
+            LearnerCompetition(competitionId, "teams"),
+            new { competitionId, requestId });
+
+        public static NotificationMessage TeamInvitationAccepted(int competitionId, int teamId, string teamName, string? memberName) => new(
+            NotificationTypes.TeamInvitationAccepted,
+            "Lời mời đã được chấp nhận",
+            $"{Name(memberName, "Người được mời")} đã vào đội \"{teamName}\". Bạn có thể gửi đơn đăng ký cho ban tổ chức.",
+            LearnerCompetition(competitionId, "teams"),
+            new { competitionId, teamId });
+
+        public static NotificationMessage TeamInvitationDeclined(int competitionId, int teamId, string teamName, string? inviteeName, string? reason) => new(
+            NotificationTypes.TeamInvitationDeclined,
+            "Lời mời bị từ chối",
+            $"{Name(inviteeName, "Người được mời")} đã từ chối vào đội \"{teamName}\".{Reason(reason)}",
+            LearnerCompetition(competitionId, "teams"),
+            new { competitionId, teamId });
+
+        public static NotificationMessage TeamInvitationCancelled(int competitionId, string teamName) => new(
+            NotificationTypes.TeamInvitationCancelled,
+            "Lời mời đã bị thu hồi",
+            $"Đội trưởng đội \"{teamName}\" đã thu hồi lời mời bạn vào đội.",
+            LearnerCompetition(competitionId, "teams"),
+            new { competitionId });
+
+        public static NotificationMessage TeamMemberLeft(int competitionId, int teamId, string teamName, string? memberName) => new(
+            NotificationTypes.TeamMemberLeft,
+            "Đồng đội đã rời đội",
+            $"{Name(memberName, "Đồng đội")} đã rời đội \"{teamName}\". Hãy mời người khác để đủ 2 người.",
+            LearnerCompetition(competitionId, "teams"),
+            new { competitionId, teamId });
+
+        public static NotificationMessage TeamMemberRemoved(int competitionId, int teamId, string teamName) => new(
+            NotificationTypes.TeamMemberRemoved,
+            "Bạn đã bị mời ra khỏi đội",
+            $"Đội trưởng đã mời bạn ra khỏi đội \"{teamName}\".",
+            LearnerCompetition(competitionId, "teams"),
+            new { competitionId, teamId });
+
+        public static NotificationMessage TeamWithdrawn(int competitionId, int teamId, string teamName, string competitionTitle) => new(
+            NotificationTypes.TeamWithdrawn,
+            "Đội đã rút khỏi giải",
+            $"Đội trưởng đã rút đội \"{teamName}\" khỏi giải \"{competitionTitle}\".",
+            LearnerCompetition(competitionId, "teams"),
+            new { competitionId, teamId });
+
+        public static NotificationMessage TeamApproved(int competitionId, int teamId, string teamName, string competitionTitle) => new(
+            NotificationTypes.TeamApproved,
+            "Đội đã được duyệt",
+            $"Đội \"{teamName}\" đã được duyệt tham gia giải \"{competitionTitle}\".",
+            LearnerCompetition(competitionId, "teams"),
+            new { competitionId, teamId });
+
+        public static NotificationMessage TeamRejected(int competitionId, int teamId, string teamName, string competitionTitle) => new(
+            NotificationTypes.TeamRejected,
+            "Đơn đăng ký của đội bị từ chối",
+            $"Đơn đăng ký của đội \"{teamName}\" ở giải \"{competitionTitle}\" bị từ chối. Đội trưởng có thể chỉnh đội và gửi lại.",
+            LearnerCompetition(competitionId, "teams"),
+            new { competitionId, teamId });
+
+        public static NotificationMessage TeamRemoved(int competitionId, int teamId, string teamName, string competitionTitle) => new(
+            NotificationTypes.TeamRemoved,
+            "Đội đã bị loại khỏi giải",
+            $"Ban tổ chức đã loại đội \"{teamName}\" khỏi giải \"{competitionTitle}\".",
+            LearnerCompetition(competitionId, "teams"),
+            new { competitionId, teamId });
+
+        public static NotificationMessage TeamRegistrationSubmitted(int competitionId, int teamId, string teamName, string competitionTitle) => new(
+            NotificationTypes.TeamRegistrationSubmitted,
+            "Có đội gửi đơn đăng ký",
+            $"Đội \"{teamName}\" đã gửi đơn đăng ký giải \"{competitionTitle}\" và đang chờ duyệt.",
+            OrganizerCompetition(competitionId, "teams"),
+            new { competitionId, teamId });
+
+        // ---------------------------------------------------------------- wallet and packages
+
+        public static NotificationMessage WalletToppedUp(long paymentId, long credits, long balance) => new(
+            NotificationTypes.WalletToppedUp,
+            "Nạp tiền thành công",
+            $"Đã cộng {credits:N0} credit vào ví. Số dư hiện tại: {balance:N0} credit.",
+            LearnerPayments + "?tab=payment-history",
+            new { paymentId, credits, balance });
+
+        /// <param name="forOrganizer">An organizer package: the organizer pages show it.</param>
+        public static NotificationMessage PackagePurchased(long paymentId, string entitlementType, int uses, bool forOrganizer) => new(
+            NotificationTypes.PackagePurchased,
+            "Thanh toán thành công",
+            forOrganizer
+                ? $"Đã thêm {uses} lượt tạo giải đấu vào tài khoản của bạn."
+                : $"Đã thêm {uses} lượt AI Debate vào tài khoản của bạn.",
+            (forOrganizer ? "/organizer/payments" : LearnerPayments) + "?tab=payment-history",
+            new { paymentId, entitlementType, uses });
+
+        /// <remarks>The admin's reason is an audit note and is not shown to the learner.</remarks>
+        public static NotificationMessage DebatePassesGranted(int amount) => new(
+            NotificationTypes.DebatePassesGranted,
+            "Bạn được tặng lượt AI Debate",
+            $"Quản trị viên đã cấp cho bạn {amount} lượt AI Debate.",
+            LearnerPayments + "?tab=usage-history",
+            new { amount });
+
+        public static NotificationMessage DebatePassRefunded(int debateSessionId) => new(
+            NotificationTypes.DebatePassRefunded,
+            "Đã hoàn 1 lượt AI Debate",
+            "Phiên AI Debate bị hủy trước khi bạn nộp lập luận nào, nên lượt đã dùng được hoàn lại.",
+            LearnerPayments + "?tab=usage-history",
+            new { debateSessionId });
+
+        // ---------------------------------------------------------------- competition review
+
+        public static NotificationMessage CompetitionReviewSubmitted(int competitionId, string title, string? organizerName, DateTime expectedReviewByUtc) => new(
+            NotificationTypes.CompetitionReviewSubmitted,
+            "Có giải đấu chờ duyệt",
+            $"{Name(organizerName, "Một ban tổ chức")} đã gửi giải \"{title}\" để duyệt. Hạn duyệt dự kiến: {VnTime(expectedReviewByUtc)}.",
+            $"/admin/competition-reviews/{competitionId}",
+            new { competitionId, expectedReviewBy = expectedReviewByUtc });
+
+        public static NotificationMessage CompetitionApproved(int competitionId, string title, string? note) => new(
+            NotificationTypes.CompetitionApproved,
+            "Giải đấu đã được duyệt",
+            $"Giải \"{title}\" đã được duyệt. Bạn có thể mở đăng ký.{(string.IsNullOrWhiteSpace(note) ? string.Empty : $" Ghi chú: {note.Trim()}")}",
+            OrganizerCompetition(competitionId, "review"),
+            new { competitionId });
+
+        public static NotificationMessage CompetitionReviewRejected(int competitionId, string title, string? reason) => new(
+            NotificationTypes.CompetitionReviewRejected,
+            "Giải đấu chưa được duyệt",
+            $"Giải \"{title}\" chưa được duyệt.{Reason(reason)} Hãy chỉnh sửa rồi gửi lại.",
+            OrganizerCompetition(competitionId, "review"),
+            new { competitionId });
+
+        // ---------------------------------------------------------------- admin moderation
+
+        public static NotificationMessage CompetitionBlocked(int competitionId, string title, string reason) => new(
+            NotificationTypes.CompetitionBlocked,
+            "Giải đấu bị tạm khóa",
+            $"Quản trị viên đã tạm khóa giải \"{title}\".{Reason(reason)} Giải bị ẩn khỏi trang chính và tạm dừng mọi thao tác.",
+            OrganizerCompetition(competitionId),
+            new { competitionId });
+
+        public static NotificationMessage CompetitionUnblocked(int competitionId, string title) => new(
+            NotificationTypes.CompetitionUnblocked,
+            "Giải đấu đã được mở khóa",
+            $"Quản trị viên đã mở khóa giải \"{title}\". Bạn có thể tiếp tục quản lý giải.",
+            OrganizerCompetition(competitionId),
+            new { competitionId });
+
+        public static NotificationMessage CompetitionHidden(int competitionId, string title, string? reason) => new(
+            NotificationTypes.CompetitionHidden,
+            "Giải đấu bị ẩn khỏi trang chính",
+            $"Quản trị viên đã ẩn giải \"{title}\" khỏi trang chính.{Reason(reason)} Người đã tham gia vẫn vào được giải.",
+            OrganizerCompetition(competitionId),
+            new { competitionId });
+
+        public static NotificationMessage CompetitionUnhidden(int competitionId, string title) => new(
+            NotificationTypes.CompetitionUnhidden,
+            "Giải đấu hiện lại trên trang chính",
+            $"Giải \"{title}\" đã hiện lại trên trang chính.",
+            OrganizerCompetition(competitionId),
+            new { competitionId });
+
+        public static NotificationMessage CompetitionTopicBlocked(int competitionId, string title, string topicTitle, string reason) => new(
+            NotificationTypes.CompetitionTopicBlocked,
+            "Một đề thi bị khóa",
+            $"Quản trị viên đã khóa đề \"{topicTitle}\" của giải \"{title}\".{Reason(reason)} Đề này không dùng được cho trận đấu.",
+            OrganizerCompetition(competitionId, "topics"),
+            new { competitionId });
+
+        // ---------------------------------------------------------------- 1v1 challenges
+
+        private const string ChallengesPage = "/debater/matches?tab=1v1";
+
+        public static NotificationMessage ChallengeReceived(int challengeId, string? challengerName, string? topicTitle) => new(
+            NotificationTypes.ChallengeReceived,
+            "Lời thách đấu 1v1",
+            string.IsNullOrWhiteSpace(topicTitle)
+                ? $"{Name(challengerName, "Một người chơi")} thách bạn tranh biện 1v1."
+                : $"{Name(challengerName, "Một người chơi")} thách bạn tranh biện 1v1 chủ đề \"{topicTitle.Trim()}\".",
+            ChallengesPage,
+            new { challengeId });
+
+        public static NotificationMessage ChallengeAccepted(int challengeId, int debateSessionId, string? challengedName) => new(
+            NotificationTypes.ChallengeAccepted,
+            "Lời thách đấu được chấp nhận",
+            $"{Name(challengedName, "Đối thủ")} đã nhận lời thách đấu. Phòng tranh biện đã mở, vào ngay nhé.",
+            $"/debater/debate/{debateSessionId}",
+            new { challengeId, debateSessionId });
+
+        public static NotificationMessage ChallengeDeclined(int challengeId, string? challengedName) => new(
+            NotificationTypes.ChallengeDeclined,
+            "Lời thách đấu bị từ chối",
+            $"{Name(challengedName, "Đối thủ")} đã từ chối lời thách đấu 1v1 của bạn.",
+            ChallengesPage,
+            new { challengeId });
+
+        public static NotificationMessage ChallengeCancelled(int challengeId, string? challengerName) => new(
+            NotificationTypes.ChallengeCancelled,
+            "Lời thách đấu đã bị hủy",
+            $"{Name(challengerName, "Người thách đấu")} đã hủy lời thách đấu 1v1 gửi bạn.",
+            ChallengesPage,
+            new { challengeId });
+
+        // ---------------------------------------------------------------- AI reports
+
+        public static NotificationMessage AiReportReady(int debateSessionId, string? topicTitle) => new(
+            NotificationTypes.AiReportReady,
+            "Báo cáo AI đã sẵn sàng",
+            string.IsNullOrWhiteSpace(topicTitle)
+                ? "AI đã chấm xong phiên tranh biện của bạn. Xem điểm và nhận xét."
+                : $"AI đã chấm xong phiên \"{topicTitle}\". Xem điểm và nhận xét.",
+            $"/debater/debate/{debateSessionId}/result",
+            new { debateSessionId });
+
+        public static NotificationMessage MatchAiReviewReady(int competitionId, int matchId, string competitionTitle) => new(
+            NotificationTypes.MatchAiReviewReady,
+            "Trận đấu chờ duyệt kết quả",
+            $"AI đã chấm xong một trận của giải \"{competitionTitle}\". Hãy xem lại và xác nhận kết quả.",
+            $"/organizer/competitions/{competitionId}/matches/{matchId}/review",
+            new { competitionId, matchId });
+
+        // ----------------------------------------------------------------
+
+        private static string Name(string? name, string fallback) => string.IsNullOrWhiteSpace(name) ? fallback : name.Trim();
+
+        private static string Reason(string? reason)
+            => string.IsNullOrWhiteSpace(reason) ? string.Empty : $" Lý do: {reason.Trim()}";
+    }
+}

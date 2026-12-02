@@ -71,14 +71,15 @@ namespace SystemService.Controllers.Competition
         [HttpGet]
         public async Task<IActionResult> GetList([FromQuery] CompetitionQueryRequest query, CancellationToken cancellationToken)
         {
-            var result = await _competitionService.GetListAsync(query, cancellationToken);
+            var result = await _competitionService.GetListAsync(query, cancellationToken, User.IsInRole("Admin"));
             return Ok(result);
         }
 
         [HttpGet("{id}")]
         public async Task<IActionResult> GetById(int id, CancellationToken cancellationToken)
         {
-            var result = await _competitionService.GetByIdAsync(id, cancellationToken);
+            int? viewerId = int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var uid) ? uid : null;
+            var result = await _competitionService.GetByIdAsync(id, cancellationToken, viewerId, User.IsInRole("Admin"));
             if (!result.Success)
             {
                 return NotFound(result);

@@ -232,7 +232,7 @@ async def upload_knowledge_source(
             if not topic:
                 raise HTTPException(
                     status_code=400,
-                    detail="Vui long chon danh muc (topic: education, technology hoac society) khi tai file Word/Text.",
+                    detail="Vui long chon danh muc (topic: education, technology, society hoac environment) khi tai file Word/Text.",
                 )
             raw_text = parse_docx_text(data) if ext == ".docx" else parse_txt_text(data)
             if not raw_text:

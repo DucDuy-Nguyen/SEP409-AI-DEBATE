@@ -21,7 +21,7 @@ namespace SystemService.BLL.Services.Competition
         /// Roles that may judge. Anyone who has created a competition also counts as an organiser.
         /// Admin is not one of them: running the platform and running competitions are separate roles.
         /// </summary>
-        public static readonly string[] OrganizerRoles = { "Organizer", "Lecturer" };
+        public static readonly string[] OrganizerRoles = { "Organizer" };
 
         /// <summary>Registration and team statuses that mean the user takes part in the competition.</summary>
         public static readonly string[] ActiveRegistrationStatuses = { "Pending", "Approved" };
@@ -41,6 +41,12 @@ namespace SystemService.BLL.Services.Competition
         /// <summary>The owner, or the judge assigned to this match.</summary>
         public static bool CanJudgeMatch(DAL.Entities.Competition.Competition competition, CompetitionMatch match, int actorId)
             => competition.CreatedBy == actorId || match.AssignedJudgeUserId == actorId;
+
+        public const string BlockedMessage = "Giải đấu đang bị quản trị viên tạm khóa.";
+
+        /// <summary>An admin blocked the competition: every organiser, judge and player action on it is refused.</summary>
+        public static Task<bool> IsBlockedAsync(SystemDbContext db, int competitionId, CancellationToken ct)
+            => db.Competitions.AnyAsync(c => c.CompetitionId == competitionId && c.IsBlocked, ct);
 
         /// <summary>An active user with an organiser role, or one who has created a competition.</summary>
         public static Task<bool> IsOrganizerAsync(SystemDbContext db, int userId, CancellationToken ct)

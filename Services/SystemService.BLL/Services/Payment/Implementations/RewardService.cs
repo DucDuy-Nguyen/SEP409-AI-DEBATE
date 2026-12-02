@@ -1,8 +1,10 @@
 using System;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using SystemService.BLL.Common.Payment;
 using SystemService.BLL.Common.Responses;
 using SystemService.BLL.DTOs.Payment;
 using SystemService.BLL.Services.Payment.Interfaces;
@@ -19,6 +21,7 @@ namespace SystemService.BLL.Services.Payment.Implementations
         private readonly IWalletRepository _walletRepository;
         private readonly ILogger<RewardService> _logger;
         private readonly ICreditRealtimeNotifier? _creditNotifier;
+        private readonly IEntitlementRepository? _entitlementRepository;
 
         public const string RuleDailyLogin = "DAILY_LOGIN";
         public const string RuleFirstLogin = "FIRST_LOGIN";
@@ -28,13 +31,15 @@ namespace SystemService.BLL.Services.Payment.Implementations
             IRewardRepository rewardRepository,
             IWalletRepository walletRepository,
             ILogger<RewardService> logger,
-            ICreditRealtimeNotifier? creditNotifier = null)
+            ICreditRealtimeNotifier? creditNotifier = null,
+            IEntitlementRepository? entitlementRepository = null)
         {
             _context = context;
             _rewardRepository = rewardRepository;
             _walletRepository = walletRepository;
             _logger = logger;
             _creditNotifier = creditNotifier;
+            _entitlementRepository = entitlementRepository;
         }
 
         public async Task<ApiResponse<RewardStatusResponse>> GetRewardStatusAsync(int userId, CancellationToken cancellationToken = default)
@@ -61,12 +66,18 @@ namespace SystemService.BLL.Services.Payment.Implementations
                 canClaimFirst = !alreadyClaimedFirst;
             }
 
+            var redeemRule = await _rewardRepository.GetActiveRuleByCodeAsync(CreditRuleCodes.RedeemDebatePassPoints, cancellationToken);
+            long redeemCost = redeemRule != null && redeemRule.CreditAmount > 0
+                ? redeemRule.CreditAmount
+                : PackageConstants.DefaultRedeemDebatePassPoints;
+
             var response = new RewardStatusResponse
             {
                 CanClaimDailyLogin = canClaimDaily,
                 DailyLoginAmount = dailyAmount,
                 CanClaimFirstLogin = canClaimFirst,
-                FirstLoginAmount = firstAmount
+                FirstLoginAmount = firstAmount,
+                RedeemDebatePassCost = redeemCost
             };
 
             return ApiResponse<RewardStatusResponse>.SuccessResponse(response);
@@ -292,6 +303,143 @@ namespace SystemService.BLL.Services.Payment.Implementations
             {
                 await transaction.RollbackAsync(cancellationToken);
                 _logger.LogError(ex, "Failed to claim first login reward for user {UserId}", userId);
+                throw;
+            }
+        }
+
+        public async Task<ApiResponse<RedeemDebatePassResponse>> RedeemDebatePassAsync(
+            int userId,
+            int quantity = 1,
+            CancellationToken cancellationToken = default)
+        {
+            if (quantity < 1 || quantity > 50)
+            {
+                return ApiResponse<RedeemDebatePassResponse>.FailureWithCode(
+                    "Số lượt quy đổi phải từ 1 đến 50 lượt mỗi lần.",
+                    "INVALID_REDEEM_QUANTITY");
+            }
+
+            var redeemRule = await _rewardRepository.GetActiveRuleByCodeAsync(CreditRuleCodes.RedeemDebatePassPoints, cancellationToken);
+            long pointsPerPass = redeemRule != null && redeemRule.CreditAmount > 0
+                ? redeemRule.CreditAmount
+                : PackageConstants.DefaultRedeemDebatePassPoints;
+
+            long totalPointsRequired = pointsPerPass * quantity;
+
+            await _walletRepository.GetOrCreateWalletByUserIdAsync(userId, cancellationToken);
+
+            await using var transaction = await _context.Database.BeginTransactionAsync(cancellationToken);
+            try
+            {
+                var wallet = await _walletRepository.GetByUserIdForUpdateAsync(userId, cancellationToken);
+                if (wallet == null)
+                {
+                    await transaction.RollbackAsync(cancellationToken);
+                    return ApiResponse<RedeemDebatePassResponse>.FailureResponse("Không tìm thấy ví điểm thưởng.");
+                }
+
+                if (wallet.Balance < totalPointsRequired)
+                {
+                    await transaction.RollbackAsync(cancellationToken);
+                    return ApiResponse<RedeemDebatePassResponse>.FailureWithCode(
+                        $"Bạn cần {totalPointsRequired} điểm thưởng để đổi {quantity} lượt AI Debate (hiện có {wallet.Balance} điểm).",
+                        "INSUFFICIENT_REWARD_POINTS");
+                }
+
+                var nowUtc = DateTime.UtcNow;
+                long balanceBefore = wallet.Balance;
+                long balanceAfter = balanceBefore - totalPointsRequired;
+                wallet.Balance = balanceAfter;
+                wallet.UpdatedAt = nowUtc;
+                await _walletRepository.UpdateWalletAsync(wallet, cancellationToken);
+
+                var entitlement = new UserPackageEntitlement
+                {
+                    UserId = userId,
+                    PackageId = null,
+                    PaymentId = null,
+                    GrantSource = PackageConstants.GrantSourceRewardRedeem,
+                    EntitlementType = PackageConstants.EntitlementTypeDebatePass,
+                    GrantedUses = quantity,
+                    RemainingUses = quantity,
+                    CompetitionScale = null,
+                    PurchasedAt = nowUtc,
+                    ExpiresAt = null
+                };
+
+                if (_entitlementRepository != null)
+                {
+                    await _entitlementRepository.AddEntitlementAsync(entitlement, cancellationToken);
+                }
+                else
+                {
+                    _context.UserPackageEntitlements.Add(entitlement);
+                    await _context.SaveChangesAsync(cancellationToken);
+                }
+
+                var walletTx = new WalletTransaction
+                {
+                    WalletId = wallet.WalletId,
+                    TransactionType = "Debit",
+                    SourceType = "RewardRedeem",
+                    Amount = totalPointsRequired,
+                    BalanceBefore = balanceBefore,
+                    BalanceAfter = balanceAfter,
+                    ReferenceType = "DebatePassRedeem",
+                    ReferenceId = (int)Math.Min(int.MaxValue, entitlement.EntitlementId),
+                    Description = $"Đổi {totalPointsRequired} điểm thưởng lấy {quantity} lượt AI Debate",
+                    CreatedAt = nowUtc
+                };
+                await _walletRepository.AddTransactionAsync(walletTx, cancellationToken);
+
+                await transaction.CommitAsync(cancellationToken);
+
+                int totalRemainingPasses = _entitlementRepository != null
+                    ? (await _entitlementRepository.GetUserEntitlementsAsync(userId, PackageConstants.EntitlementTypeDebatePass, onlyActiveWithRemaining: true, cancellationToken: cancellationToken)).Sum(e => e.RemainingUses)
+                    : await _context.UserPackageEntitlements
+                        .Where(e => e.UserId == userId
+                            && e.EntitlementType == PackageConstants.EntitlementTypeDebatePass
+                            && e.RemainingUses > 0
+                            && (e.ExpiresAt == null || e.ExpiresAt > nowUtc))
+                        .SumAsync(e => e.RemainingUses, cancellationToken);
+
+                if (_creditNotifier != null)
+                {
+                    _ = _creditNotifier.NotifyCreditBalanceUpdatedAsync(
+                        userId, balanceAfter, balanceBefore, -totalPointsRequired, walletTx.WalletTransactionId,
+                        entitlement.EntitlementId.ToString(), "REDEEM_DEBATE_PASS", CancellationToken.None);
+                    _ = _creditNotifier.NotifyCreditTransactionCreatedAsync(
+                        userId,
+                        new
+                        {
+                            transactionId = walletTx.WalletTransactionId,
+                            walletId = wallet.WalletId,
+                            amount = totalPointsRequired,
+                            type = "Debit",
+                            sourceType = "RewardRedeem",
+                            balanceAfter = balanceAfter,
+                            description = walletTx.Description,
+                            createdAt = walletTx.CreatedAt
+                        },
+                        CancellationToken.None);
+                    _ = _creditNotifier.NotifyEntitlementUpdatedAsync(
+                        userId, PackageConstants.EntitlementTypeDebatePass, quantity,
+                        paymentId: null, competitionScale: null, reason: "REDEEM_DEBATE_PASS", cancellationToken: CancellationToken.None);
+                }
+
+                return ApiResponse<RedeemDebatePassResponse>.SuccessResponse(new RedeemDebatePassResponse
+                {
+                    PassesGranted = quantity,
+                    PointsSpent = totalPointsRequired,
+                    NewRewardBalance = balanceAfter,
+                    TotalRemainingPasses = totalRemainingPasses,
+                    RedeemedAt = nowUtc
+                }, $"Đã đổi thành công {quantity} lượt AI Debate (-{totalPointsRequired} điểm thưởng).");
+            }
+            catch (Exception ex)
+            {
+                await transaction.RollbackAsync(cancellationToken);
+                _logger.LogError(ex, "Failed to redeem {Quantity} debate pass(es) for user {UserId}", quantity, userId);
                 throw;
             }
         }

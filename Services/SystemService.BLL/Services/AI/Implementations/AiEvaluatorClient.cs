@@ -1,11 +1,14 @@
 using System;
+using System.Diagnostics;
 using System.Net.Http;
 using System.Net.Http.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using SystemService.BLL.DTOs.AI;
 using SystemService.BLL.Services.AI.Interfaces;
+using SystemService.BLL.Services.Identity.Interfaces;
 
 namespace SystemService.BLL.Services.AI.Implementations
 {
@@ -13,110 +16,84 @@ namespace SystemService.BLL.Services.AI.Implementations
     {
         private readonly HttpClient _httpClient;
         private readonly ILogger<AiEvaluatorClient> _logger;
+        private readonly IServiceScopeFactory? _scopeFactory;
 
-        public AiEvaluatorClient(HttpClient httpClient, ILogger<AiEvaluatorClient> logger)
+        public AiEvaluatorClient(HttpClient httpClient, ILogger<AiEvaluatorClient> logger, IServiceScopeFactory? scopeFactory = null)
         {
             _httpClient = httpClient;
             _logger = logger;
+            _scopeFactory = scopeFactory;
         }
 
-        public async Task<EvaluateArgumentResponse?> EvaluateArgumentAsync(EvaluateArgumentRequest req, CancellationToken ct = default)
+        public Task<EvaluateArgumentResponse?> EvaluateArgumentAsync(EvaluateArgumentRequest req, CancellationToken ct = default)
+            => PostJsonAsync<EvaluateArgumentRequest, EvaluateArgumentResponse>("evaluate", req, "EvaluateArgumentAsync", ct);
+
+        public Task<EvaluateRoundResponse?> EvaluateRoundAsync(EvaluateRoundRequest req, CancellationToken ct = default)
+            => PostJsonAsync<EvaluateRoundRequest, EvaluateRoundResponse>("evaluate/round", req, "EvaluateRoundAsync", ct);
+
+        public Task<EvaluateSessionResponse?> EvaluateSessionAsync(EvaluateSessionRequest req, CancellationToken ct = default)
+            => PostJsonAsync<EvaluateSessionRequest, EvaluateSessionResponse>("evaluate/session", req, "EvaluateSessionAsync", ct);
+
+        public Task<CoachingResultDto?> CoachArgumentAsync(ArgumentCoachingRequest req, CancellationToken ct = default)
+            => PostJsonAsync<ArgumentCoachingRequest, CoachingResultDto>("coaching/argument", req, "CoachArgumentAsync", ct);
+
+        public Task<CoachingResultDto?> CoachRoundAsync(RoundCoachingRequest req, CancellationToken ct = default)
+            => PostJsonAsync<RoundCoachingRequest, CoachingResultDto>("coaching/round", req, "CoachRoundAsync", ct);
+
+        private async Task<TRes?> PostJsonAsync<TReq, TRes>(string relativeUrl, TReq req, string operation, CancellationToken ct)
         {
             try
             {
-                var response = await _httpClient.PostAsJsonAsync("evaluate", req, ct);
+                var response = await _httpClient.PostAsJsonAsync(relativeUrl, req, ct);
                 if (!response.IsSuccessStatusCode)
                 {
                     var errorBody = await response.Content.ReadAsStringAsync(ct);
-                    _logger.LogError("AI Evaluator EvaluateArgumentAsync returned status {StatusCode}: {ErrorBody}", response.StatusCode, errorBody);
+                    _logger.LogError("AI Evaluator {Operation} returned status {StatusCode}: {ErrorBody}", operation, response.StatusCode, errorBody);
+                    await RecordErrorAsync("AI_HTTP_ERROR", "AI_HTTP_ERROR", (int)response.StatusCode, $"AI Evaluator {operation} returned HTTP {(int)response.StatusCode}.");
                     throw new HttpRequestException($"AI Evaluator returned {(int)response.StatusCode}: {errorBody}");
                 }
-                return await response.Content.ReadFromJsonAsync<EvaluateArgumentResponse>(cancellationToken: ct);
+                return await response.Content.ReadFromJsonAsync<TRes>(cancellationToken: ct);
+            }
+            catch (HttpRequestException ex) when (ex.StatusCode == null && !ex.Message.StartsWith("AI Evaluator returned ", StringComparison.Ordinal))
+            {
+                _logger.LogError(ex, "Failed to call AI Evaluator {Operation}", operation);
+                await RecordErrorAsync("AI_UNAVAILABLE", "AI_UNAVAILABLE", 502, $"AI Evaluator {operation} is unavailable.");
+                throw;
+            }
+            catch (Exception ex) when (ex is TaskCanceledException or TimeoutException)
+            {
+                _logger.LogError(ex, "AI Evaluator {Operation} timed out", operation);
+                await RecordErrorAsync("AI_TIMEOUT", "AI_TIMEOUT", 504, $"AI Evaluator {operation} timed out.");
+                throw;
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Failed to call AI Evaluator EvaluateArgumentAsync for motion {Motion}", req.Motion);
+                _logger.LogError(ex, "Failed to call AI Evaluator {Operation}", operation);
                 throw;
             }
         }
 
-        public async Task<EvaluateRoundResponse?> EvaluateRoundAsync(EvaluateRoundRequest req, CancellationToken ct = default)
+        private async Task RecordErrorAsync(string eventType, string errorCode, int? httpStatus, string message)
         {
+            if (_scopeFactory == null) return;
             try
             {
-                var response = await _httpClient.PostAsJsonAsync("evaluate/round", req, ct);
-                if (!response.IsSuccessStatusCode)
+                using var scope = _scopeFactory.CreateScope();
+                var monitoring = scope.ServiceProvider.GetService<IAuditMonitoringService>();
+                if (monitoring != null)
                 {
-                    var errorBody = await response.Content.ReadAsStringAsync(ct);
-                    _logger.LogError("AI Evaluator EvaluateRoundAsync returned status {StatusCode}: {ErrorBody}", response.StatusCode, errorBody);
-                    throw new HttpRequestException($"AI Evaluator returned {(int)response.StatusCode}: {errorBody}");
+                    await monitoring.RecordMonitoringEventAsync(
+                        source: "AI_EVALUATOR",
+                        eventType: eventType,
+                        errorCode: errorCode,
+                        httpStatus: httpStatus,
+                        correlationId: Activity.Current?.Id,
+                        message: message);
                 }
-                return await response.Content.ReadFromJsonAsync<EvaluateRoundResponse>(cancellationToken: ct);
             }
-            catch (Exception ex)
+            catch
             {
-                _logger.LogError(ex, "Failed to call AI Evaluator EvaluateRoundAsync for stage {Stage}", req.Stage);
-                throw;
-            }
-        }
-
-        public async Task<EvaluateSessionResponse?> EvaluateSessionAsync(EvaluateSessionRequest req, CancellationToken ct = default)
-        {
-            try
-            {
-                var response = await _httpClient.PostAsJsonAsync("evaluate/session", req, ct);
-                if (!response.IsSuccessStatusCode)
-                {
-                    var errorBody = await response.Content.ReadAsStringAsync(ct);
-                    _logger.LogError("AI Evaluator EvaluateSessionAsync returned status {StatusCode}: {ErrorBody}", response.StatusCode, errorBody);
-                    throw new HttpRequestException($"AI Evaluator returned {(int)response.StatusCode}: {errorBody}");
-                }
-                return await response.Content.ReadFromJsonAsync<EvaluateSessionResponse>(cancellationToken: ct);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Failed to call AI Evaluator EvaluateSessionAsync");
-                throw;
-            }
-        }
-
-        public async Task<CoachingResultDto?> CoachArgumentAsync(ArgumentCoachingRequest req, CancellationToken ct = default)
-        {
-            try
-            {
-                var response = await _httpClient.PostAsJsonAsync("coaching/argument", req, ct);
-                if (!response.IsSuccessStatusCode)
-                {
-                    var errorBody = await response.Content.ReadAsStringAsync(ct);
-                    _logger.LogError("AI Evaluator CoachArgumentAsync returned status {StatusCode}: {ErrorBody}", response.StatusCode, errorBody);
-                    throw new HttpRequestException($"AI Evaluator returned {(int)response.StatusCode}: {errorBody}");
-                }
-                return await response.Content.ReadFromJsonAsync<CoachingResultDto>(cancellationToken: ct);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Failed to call AI Evaluator CoachArgumentAsync");
-                throw;
-            }
-        }
-
-        public async Task<CoachingResultDto?> CoachRoundAsync(RoundCoachingRequest req, CancellationToken ct = default)
-        {
-            try
-            {
-                var response = await _httpClient.PostAsJsonAsync("coaching/round", req, ct);
-                if (!response.IsSuccessStatusCode)
-                {
-                    var errorBody = await response.Content.ReadAsStringAsync(ct);
-                    _logger.LogError("AI Evaluator CoachRoundAsync returned status {StatusCode}: {ErrorBody}", response.StatusCode, errorBody);
-                    throw new HttpRequestException($"AI Evaluator returned {(int)response.StatusCode}: {errorBody}");
-                }
-                return await response.Content.ReadFromJsonAsync<CoachingResultDto>(cancellationToken: ct);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Failed to call AI Evaluator CoachRoundAsync");
-                throw;
+                // Monitoring must never mask the primary AI call exception.
             }
         }
     }

@@ -11,6 +11,8 @@ using SystemService.BLL.DTOs.Competition.Organizer;
 using SystemService.BLL.DTOs.Competition.Tournament;
 using SystemService.BLL.DTOs.Competition.Registration;
 using SystemService.BLL.Services.Competition.Interfaces;
+using SystemService.BLL.Services.Notifications;
+using SystemService.BLL.Services.Notifications.Interfaces;
 using SystemService.DAL.Context;
 using SystemService.DAL.Entities.Competition;
 using SystemService.DAL.Entities.Debate.Enums;
@@ -31,10 +33,13 @@ namespace SystemService.BLL.Services.Competition.Implementations
         private readonly SystemDbContext _db;
         private readonly ICompetitionRealtimeNotifier? _notifier;
         private readonly IDebateRoomPresence? _presence;
+        private readonly INotificationService? _notifications;
 
-        public CompetitionOrganizerService(SystemDbContext db, ICompetitionRealtimeNotifier? notifier = null, IDebateRoomPresence? presence = null)
+        public CompetitionOrganizerService(SystemDbContext db, ICompetitionRealtimeNotifier? notifier = null, IDebateRoomPresence? presence = null,
+            INotificationService? notifications = null)
         {
             _db = db;
+            _notifications = notifications;
             _notifier = notifier;
             _presence = presence;
         }
@@ -216,6 +221,8 @@ namespace SystemService.BLL.Services.Competition.Implementations
                     Title = c.Title,
                     CompetitionType = c.CompetitionType,
                     Status = c.Status,
+                    ApprovalStatus = c.ApprovalStatus,
+                    ExpectedReviewBy = c.ExpectedReviewBy,
                     MyRole = c.CreatedBy == actorId ? "Owner" : "Judge",
                     MaxParticipants = c.MaxParticipants,
                     RegistrationStart = c.RegistrationStart,
@@ -366,6 +373,9 @@ namespace SystemService.BLL.Services.Competition.Implementations
 
         public async Task<ApiResponse<CompetitionJudgeResponse>> AddJudgeAsync(int competitionId, int actorId, CompetitionUserRefRequest request, CancellationToken ct = default)
         {
+            if (await CompetitionStaff.IsBlockedAsync(_db, competitionId, ct))
+                return ApiResponse<CompetitionJudgeResponse>.FailureResponse(CompetitionStaff.BlockedMessage, CompetitionErrorCodes.Conflict);
+
             await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
             var competition = await LockCompetitionAsync(competitionId, ct);
             if (competition == null) return Fail<CompetitionJudgeResponse>("Competition not found.", CompetitionErrorCodes.NotFound);
@@ -404,6 +414,9 @@ namespace SystemService.BLL.Services.Competition.Implementations
 
         public async Task<ApiResponse<object>> RemoveJudgeAsync(int competitionId, int actorId, int judgeUserId, CancellationToken ct = default)
         {
+            if (await CompetitionStaff.IsBlockedAsync(_db, competitionId, ct))
+                return ApiResponse<object>.FailureResponse(CompetitionStaff.BlockedMessage, CompetitionErrorCodes.Conflict);
+
             await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
             var competition = await LockCompetitionAsync(competitionId, ct);
             if (competition == null) return Fail<object>("Competition not found.", CompetitionErrorCodes.NotFound);
@@ -438,6 +451,9 @@ namespace SystemService.BLL.Services.Competition.Implementations
         public async Task<ApiResponse<CompetitionRegistrationResponse>> AddParticipantAsync(
             int competitionId, int actorId, AddCompetitionParticipantRequest request, CancellationToken ct = default)
         {
+            if (await CompetitionStaff.IsBlockedAsync(_db, competitionId, ct))
+                return ApiResponse<CompetitionRegistrationResponse>.FailureResponse(CompetitionStaff.BlockedMessage, CompetitionErrorCodes.Conflict);
+
             var note = request?.Note?.Trim();
             if (note?.Length > NoteMaxLength)
                 return Fail<CompetitionRegistrationResponse>($"Note must not exceed {NoteMaxLength} characters.", CompetitionErrorCodes.BadRequest);
@@ -486,6 +502,8 @@ namespace SystemService.BLL.Services.Competition.Implementations
             registration.ReviewedAt = now;
             await _db.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);
+            if (_notifications != null)
+                await _notifications.NotifyAsync(user.UserId, Notices.ParticipantAdded(competitionId, competition.Title), ct);
 
             var reviewerName = await _db.Users.Where(u => u.UserId == actorId).Select(u => u.FullName).SingleOrDefaultAsync(ct);
             return ApiResponse<CompetitionRegistrationResponse>.SuccessResponse(new CompetitionRegistrationResponse
@@ -507,6 +525,9 @@ namespace SystemService.BLL.Services.Competition.Implementations
 
         public async Task<ApiResponse<OrganizerMatchDto>> ScheduleMatchAsync(int competitionId, int matchId, int actorId, DateTime? scheduledAt, CancellationToken ct = default)
         {
+            if (await CompetitionStaff.IsBlockedAsync(_db, competitionId, ct))
+                return ApiResponse<OrganizerMatchDto>.FailureResponse(CompetitionStaff.BlockedMessage, CompetitionErrorCodes.Conflict);
+
             var competition = await _db.Competitions.SingleOrDefaultAsync(c => c.CompetitionId == competitionId, ct);
             if (competition == null) return Fail<OrganizerMatchDto>("Competition not found.", CompetitionErrorCodes.NotFound);
             if (competition.CreatedBy != actorId)
@@ -524,24 +545,30 @@ namespace SystemService.BLL.Services.Competition.Implementations
             if (when.HasValue && when.Value < DateTime.UtcNow.AddMinutes(-1))
                 return Fail<OrganizerMatchDto>("ScheduledAt must not be in the past.", CompetitionErrorCodes.BadRequest);
 
-            if (match.ScheduledAt != when)
+            bool scheduleChanged = match.ScheduledAt != when;
+            if (scheduleChanged)
                 _db.CompetitionMatchCheckIns.RemoveRange(await _db.CompetitionMatchCheckIns.Where(c => c.CompetitionMatchId == matchId).ToListAsync(ct));
             match.ScheduledAt = when;
             match.UpdatedAt = DateTime.UtcNow;
             await _db.SaveChangesAsync(ct);
 
-            if (_notifier != null)
+            if (_notifier != null || _notifications != null)
             {
                 var round = await _db.CompetitionRounds.Where(r => r.CompetitionRoundId == match.CompetitionRoundId)
                     .Select(r => r.RoundName).SingleOrDefaultAsync(ct);
-                await _notifier.NotifyMatchEventAsync("CompetitionMatchScheduled", new
-                {
-                    competitionId,
-                    competitionTitle = competition.Title,
-                    matchId,
-                    roundName = round,
-                    scheduledAt = when?.ToString("o"),
-                }, await CompetitionStaff.MatchUserIdsAsync(_db, matchId, ct), ct);
+                if (_notifier != null)
+                    await _notifier.NotifyMatchEventAsync("CompetitionMatchScheduled", new
+                    {
+                        competitionId,
+                        competitionTitle = competition.Title,
+                        matchId,
+                        roundName = round,
+                        scheduledAt = when?.ToString("o"),
+                    }, await CompetitionStaff.MatchUserIdsAsync(_db, matchId, ct), ct);
+                // The bell only for a real change: saving the same time again must not notify the players twice
+                if (_notifications != null && scheduleChanged)
+                    await _notifications.NotifyMatchPlayersAsync(matchId,
+                        Notices.MatchScheduled(competitionId, matchId, competition.Title, round, when), ct);
             }
 
             var row = (await GetMatchesToJudgeAsync(actorId, new OrganizerMatchesQuery { CompetitionId = competitionId, Status = match.Status }, ct))
@@ -615,6 +642,9 @@ namespace SystemService.BLL.Services.Competition.Implementations
         /// </summary>
         public async Task<ApiResponse<object>> RemoveTeamAsync(int competitionId, int teamId, int actorId, CancellationToken ct = default)
         {
+            if (await CompetitionStaff.IsBlockedAsync(_db, competitionId, ct))
+                return ApiResponse<object>.FailureResponse(CompetitionStaff.BlockedMessage, CompetitionErrorCodes.Conflict);
+
             var competition = await _db.Competitions.SingleOrDefaultAsync(c => c.CompetitionId == competitionId, ct);
             if (competition == null) return Fail<object>("Competition not found.", CompetitionErrorCodes.NotFound);
             if (competition.CreatedBy != actorId)
@@ -639,6 +669,8 @@ namespace SystemService.BLL.Services.Competition.Implementations
                 r.RespondedByUserId = actorId;
             }
             await _db.SaveChangesAsync(ct);
+            if (_notifications != null)
+                await _notifications.NotifyTeamAsync(teamId, Notices.TeamRemoved(competitionId, teamId, team.TeamName, competition.Title), ct);
             return ApiResponse<object>.SuccessResponse(new { teamId, status = team.Status }, "Team removed from the competition.");
         }
 

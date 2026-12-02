@@ -642,16 +642,44 @@ namespace SystemService.Tests.Payment
             var session = await debateService.CreateAiPracticeSessionAsync(Member2Id, new CreateAiPracticeSessionRequest { TopicId = 1, Title = "AI", Topic = "AI", IsAI = true, UserSide = DebateSide.PRO });
             await debateService.StartDebateSessionAsync(Member2Id, session.Data!.SessionId);
 
+            // Round 1 (OPENING) must reject AI Hint
+            var openingHint = await creditService.RequestArgumentHintAsync(Member2Id, new AiHintRequest
+            {
+                SessionId = session.Data.SessionId,
+                RoundNumber = 1,
+                DraftText = "AI improves personalized feedback for students.",
+                RequestId = "hint-req-opening"
+            });
+            Assert.False(openingHint.Success);
+            Assert.Equal("AI_HINT_REBUTTAL_ONLY", openingHint.Code);
+
+            // Round 2 (REBUTTAL) succeeds for FREE (0 points charged)
+            ctx.DebateRounds.Add(new DebateRound
+            {
+                DebateSessionId = session.Data.SessionId,
+                RoundNumber = 2,
+                RoundType = RoundType.REBUTTAL,
+                StartTime = DateTime.UtcNow
+            });
+            await ctx.SaveChangesAsync();
+
             var hintResp = await creditService.RequestArgumentHintAsync(Member2Id, new AiHintRequest
             {
                 SessionId = session.Data.SessionId,
-                DraftText = "AI improves personalized feedback for students.",
-                RequestId = "hint-req-1"
+                RoundNumber = 2,
+                RequestId = "hint-req-rebuttal-1"
             });
 
             Assert.True(hintResp.Success);
-            Assert.Equal(5, hintResp.Data!.CreditsCharged);
-            Assert.Equal(265, hintResp.Data.RemainingBalance);
+            Assert.Equal(0, hintResp.Data!.CreditsCharged);
+            Assert.Equal(270, hintResp.Data.RemainingBalance);
+
+            // Redeem 200 reward points -> 1 AI Debate pass
+            var redeemResp = await rewardService.RedeemDebatePassAsync(Member2Id, 1);
+            Assert.True(redeemResp.Success);
+            Assert.Equal(1, redeemResp.Data!.PassesGranted);
+            Assert.Equal(200, redeemResp.Data.PointsSpent);
+            Assert.Equal(70, redeemResp.Data.NewRewardBalance);
         }
 
         // 14. P2P và Competition participation vẫn miễn phí

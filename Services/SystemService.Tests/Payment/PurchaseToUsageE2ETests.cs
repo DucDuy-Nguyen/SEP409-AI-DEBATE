@@ -338,6 +338,9 @@ namespace SystemService.Tests.Payment
             using (var ctx = CreateContext())
             {
                 var compSvc = CreateCompetitionService(ctx, notifier);
+                // New competitions wait for the admin review: approve it as an admin would
+                ctx.Competitions.Single(c => c.CompetitionId == compId).ApprovalStatus = "Approved";
+                ctx.SaveChanges();
                 Assert.True((await compSvc.OpenRegistrationAsync(compId, memberId)).Success);
 
                 var regSvc = new CompetitionRegistrationService(

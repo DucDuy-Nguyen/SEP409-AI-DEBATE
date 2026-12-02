@@ -9,6 +9,8 @@ using SystemService.BLL.Common.Payment;
 using SystemService.BLL.Common.Responses;
 using SystemService.BLL.DTOs.Payment;
 using SystemService.BLL.Services.Payment.Interfaces;
+using SystemService.BLL.Services.Notifications;
+using SystemService.BLL.Services.Notifications.Interfaces;
 using SystemService.DAL.Context;
 using SystemService.DAL.Entities.Identity;
 using SystemService.DAL.Entities.Payment;
@@ -24,15 +26,18 @@ namespace SystemService.BLL.Services.Payment.Implementations
         private readonly SystemDbContext? _dbContext;
         private readonly IUserRepository? _userRepository;
         private readonly ICreditRealtimeNotifier? _creditNotifier;
+        private readonly INotificationService? _notifications;
 
         public EntitlementService(
             IEntitlementRepository entitlementRepository,
             ILogger<EntitlementService>? logger = null,
             SystemDbContext? dbContext = null,
             IUserRepository? userRepository = null,
-            ICreditRealtimeNotifier? creditNotifier = null)
+            ICreditRealtimeNotifier? creditNotifier = null,
+            INotificationService? notifications = null)
         {
             _entitlementRepository = entitlementRepository;
+            _notifications = notifications;
             _logger = logger;
             _dbContext = dbContext;
             _userRepository = userRepository;
@@ -311,6 +316,8 @@ namespace SystemService.BLL.Services.Payment.Implementations
                     "REFUND_AI_DEBATE_PASS",
                     CancellationToken.None);
             }
+            if (_notifications != null)
+                await _notifications.NotifyAsync(userId, Notices.DebatePassRefunded(debateSessionId), CancellationToken.None);
 
             var newTotal = await GetAvailableDebatePassCountAsync(userId, cancellationToken);
             return ApiResponse<int>.SuccessResponse(newTotal, "Refunded 1 AI Debate Pass.");
@@ -624,6 +631,8 @@ namespace SystemService.BLL.Services.Payment.Implementations
                     PackageConstants.GrantSourceAdmin,
                     CancellationToken.None);
             }
+            if (_notifications != null)
+                await _notifications.NotifyAsync(targetUser.UserId, Notices.DebatePassesGranted(request.Amount), CancellationToken.None);
 
             int totalRemaining = await GetAvailableDebatePassCountAsync(targetUser.UserId, cancellationToken);
             _logger?.LogInformation("Admin {AdminId} granted {Amount} AI Debate passes to User {TargetId} ({Email}) [RequestId={RequestId}].",
@@ -684,6 +693,16 @@ namespace SystemService.BLL.Services.Payment.Implementations
                     packageCode = PackageConstants.GrantSourceAdmin;
                     packageName = "Admin cấp lượt AI Debate";
                 }
+                else if (e.GrantSource == PackageConstants.GrantSourceWelcomeBonus)
+                {
+                    packageCode = PackageConstants.GrantSourceWelcomeBonus;
+                    packageName = "Quà chào mừng thành viên mới (5 lượt AI Debate)";
+                }
+                else if (e.GrantSource == PackageConstants.GrantSourceRewardRedeem)
+                {
+                    packageCode = PackageConstants.GrantSourceRewardRedeem;
+                    packageName = "Đổi từ Điểm thưởng";
+                }
                 else if (e.EntitlementType == PackageConstants.EntitlementTypeDebatePass)
                 {
                     packageCode = "CUSTOM_DEBATE_PASSES";
@@ -706,6 +725,47 @@ namespace SystemService.BLL.Services.Payment.Implementations
                 PurchasedAt = e.PurchasedAt,
                 ExpiresAt = e.ExpiresAt
             };
+        }
+
+        public async Task<bool> GrantWelcomeDebatePassesAsync(
+            int userId,
+            int passCount = PackageConstants.DefaultWelcomeDebatePasses,
+            CancellationToken cancellationToken = default)
+        {
+            if (passCount <= 0) return false;
+
+            var existing = await _entitlementRepository.GetUserEntitlementsAsync(
+                userId, PackageConstants.EntitlementTypeDebatePass, onlyActiveWithRemaining: false, cancellationToken: cancellationToken);
+            if (existing.Any(e => string.Equals(e.GrantSource, PackageConstants.GrantSourceWelcomeBonus, StringComparison.OrdinalIgnoreCase)))
+            {
+                return false;
+            }
+
+            var entitlement = new UserPackageEntitlement
+            {
+                UserId = userId,
+                PackageId = null,
+                PaymentId = null,
+                GrantSource = PackageConstants.GrantSourceWelcomeBonus,
+                EntitlementType = PackageConstants.EntitlementTypeDebatePass,
+                GrantedUses = passCount,
+                RemainingUses = passCount,
+                CompetitionScale = null,
+                PurchasedAt = DateTime.UtcNow,
+                ExpiresAt = null
+            };
+
+            await _entitlementRepository.AddEntitlementAsync(entitlement, cancellationToken);
+            _logger?.LogInformation("Granted {PassCount} welcome AI Debate passes to user {UserId}", passCount, userId);
+
+            if (_creditNotifier != null)
+            {
+                _ = _creditNotifier.NotifyEntitlementUpdatedAsync(
+                    userId, PackageConstants.EntitlementTypeDebatePass, passCount,
+                    paymentId: null, competitionScale: null, reason: "WELCOME_BONUS", cancellationToken: CancellationToken.None);
+            }
+
+            return true;
         }
     }
 }

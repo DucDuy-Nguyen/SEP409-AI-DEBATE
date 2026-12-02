@@ -107,6 +107,7 @@ builder.Services.AddScoped<IOtpService, OtpService>();
 builder.Services.AddScoped<IAuthService, AuthService>();
 builder.Services.AddScoped<IUserService, UserService>();
 builder.Services.AddScoped<IFeaturedLearnerService, FeaturedLearnerService>();
+builder.Services.AddScoped<IAuditMonitoringService, AuditMonitoringService>();
 builder.Services.AddScoped<IAdminService, AdminService>();
 
 builder.Services.AddScoped<ICompetitionService, CompetitionService>();
@@ -126,6 +127,13 @@ builder.Services.AddSingleton<SystemService.BLL.Services.Debate.Interfaces.IMedi
         ? mediaRoot
         : System.IO.Path.Combine(builder.Environment.ContentRootPath, "App_Data", "recordings")));
 builder.Services.AddScoped<SystemService.BLL.Services.Debate.Interfaces.IDebateRecordingService, SystemService.BLL.Services.Debate.Implementations.DebateRecordingService>();
+// Admin review of competitions: settings from "CompetitionReview" (expected working days, document limits, required papers)
+builder.Services.AddSingleton(builder.Configuration.GetSection(SystemService.BLL.Services.Competition.Review.CompetitionReviewOptions.SectionName)
+    .Get<SystemService.BLL.Services.Competition.Review.CompetitionReviewOptions>() ?? new SystemService.BLL.Services.Competition.Review.CompetitionReviewOptions());
+builder.Services.AddScoped<ICompetitionReviewService, SystemService.BLL.Services.Competition.Implementations.CompetitionReviewService>();
+builder.Services.AddScoped<IAdminCompetitionService, SystemService.BLL.Services.Competition.Implementations.AdminCompetitionService>();
+builder.Services.AddScoped<ICompetitionTopicService, SystemService.BLL.Services.Competition.Implementations.CompetitionTopicService>();
+builder.Services.AddScoped<SystemService.BLL.Services.Terms.ITermsService, SystemService.BLL.Services.Terms.TermsService>();
 builder.Services.AddHostedService<SystemService.HostedServices.CompetitionNoShowWorker>();
 
 builder.Services.AddScoped<IPaymentGateway, PayOSPaymentGateway>();
@@ -143,6 +151,10 @@ builder.Services.AddSignalR()
     .AddJsonProtocol(o => o.PayloadSerializerOptions.Converters.Add(new SystemService.Json.UtcDateTimeConverter()));
 builder.Services.AddScoped<IDebateRealtimeNotifier, DebateRealtimeNotifier>();
 builder.Services.AddScoped<ICreditRealtimeNotifier, CreditRealtimeNotifier>();
+// The bell: stored notifications (api/notifications) + "NotificationCreated" pushed to user_{id}
+builder.Services.AddScoped<SystemService.BLL.Services.Notifications.Interfaces.INotificationRealtimePusher, NotificationRealtimePusher>();
+builder.Services.AddScoped<SystemService.BLL.Services.Notifications.Interfaces.INotificationService,
+    SystemService.BLL.Services.Notifications.Implementations.NotificationService>();
 builder.Services.AddScoped<IDebateService, DebateService>();
 // Team call (2v2, preparation minute): STUN / Cloudflare TURN (TeamCall:Cloudflare:TurnKeyId / TurnKeyApiToken)
 builder.Services.AddHttpClient<IIceServerProvider, CloudflareIceServerProvider>(client =>
@@ -153,6 +165,7 @@ builder.Services.AddScoped<ITeamCallService, TeamCallService>();
 builder.Services.AddScoped<IDebateChallengeService, DebateChallengeService>();
 builder.Services.AddScoped<ITopicService, TopicService>();
 builder.Services.AddScoped<IKnowledgeBaseService, KnowledgeBaseService>();
+builder.Services.AddScoped<IEvidenceBankService, EvidenceBankService>();
 
 // 5. AI Services Clients
 // An empty value (as appsettings.json ships them) means "not set", like a missing one: `??` alone would keep "" and
@@ -282,6 +295,33 @@ builder.Services.AddSwaggerGen(c =>
 });
 
 var app = builder.Build();
+
+// Tables the app needs but an older database may lack (e.g. Notifications): created if missing, never altered.
+// A failure is logged and the app still starts; only the features using that table fail.
+using (var scope = app.Services.CreateScope())
+{
+    try
+    {
+        await SchemaBootstrap.EnsureAsync(scope.ServiceProvider.GetRequiredService<SystemDbContext>());
+    }
+    catch (Exception ex)
+    {
+        app.Logger.LogError(ex, "Schema bootstrap failed: run the scripts in Scripts/SQL by hand.");
+    }
+
+    // Development only: the test admin admin2@test.com (Scripts/SQL/SeedAdmin2.sql)
+    if (app.Environment.IsDevelopment())
+    {
+        try
+        {
+            await SystemService.Services.DevAccountSeeder.EnsureAsync(scope.ServiceProvider.GetRequiredService<SystemDbContext>(), app.Logger);
+        }
+        catch (Exception ex)
+        {
+            app.Logger.LogError(ex, "Dev account seed failed.");
+        }
+    }
+}
 
 // Middleware pipeline
 app.UseMiddleware<ExceptionMiddleware>();

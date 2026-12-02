@@ -9,6 +9,8 @@ using SystemService.BLL.Common.Debate;
 using SystemService.BLL.Common.Responses;
 using SystemService.BLL.DTOs.Debate;
 using SystemService.BLL.Services.Competition.Interfaces;
+using SystemService.BLL.Services.Notifications;
+using SystemService.BLL.Services.Notifications.Interfaces;
 using SystemService.DAL.Context;
 using SystemService.DAL.Entities.Competition;
 using SystemService.DAL.Entities.Debate;
@@ -24,14 +26,17 @@ namespace SystemService.BLL.Services.Competition.Implementations
         private readonly IDebateRepository _debateRepository;
         private readonly ICompetitionTeamRepository _teamRepository;
         private readonly ICompetitionRealtimeNotifier? _notifier;
+        private readonly INotificationService? _notifications;
 
         public CompetitionDebateBridgeService(
             SystemDbContext context,
             IDebateRepository debateRepository,
             ICompetitionTeamRepository teamRepository,
-            ICompetitionRealtimeNotifier? notifier = null)
+            ICompetitionRealtimeNotifier? notifier = null,
+            INotificationService? notifications = null)
         {
             _context = context;
+            _notifications = notifications;
             _debateRepository = debateRepository;
             _teamRepository = teamRepository;
             _notifier = notifier;
@@ -49,6 +54,11 @@ namespace SystemService.BLL.Services.Competition.Implementations
             if (matchCheck == null)
             {
                 return ApiResponse<DebateSessionResponse>.FailureResponse("Trận đấu không tồn tại.");
+            }
+
+            if (matchCheck.Competition.IsBlocked)
+            {
+                return ApiResponse<DebateSessionResponse>.FailureResponse("Giải đấu đang bị quản trị viên tạm khóa.", CompetitionErrorCodes.Conflict);
             }
 
             // The organizer or a judge of the panel prepares the match (the one who starts it will judge it).
@@ -71,13 +81,18 @@ namespace SystemService.BLL.Services.Competition.Implementations
             }
 
             // 2. Strict Topic Catalog Validation (No synthetic generation, no silent fallbacks)
+            bool ownTopics = await _context.Topics.AnyAsync(t => t.CompetitionId == matchCheck.CompetitionId, cancellationToken);
             var topic = await _context.Topics
-                .FirstOrDefaultAsync(t => t.TopicId == topicId && t.IsActive, cancellationToken);
+                .FirstOrDefaultAsync(t => t.TopicId == topicId && t.IsActive
+                    && (ownTopics
+                        ? t.CompetitionId == matchCheck.CompetitionId && !t.IsBlockedByAdmin
+                        : t.CompetitionId == null), cancellationToken);
 
             if (topic == null)
             {
-                return ApiResponse<DebateSessionResponse>.FailureResponse(
-                    "Chủ đề tranh biện không hợp lệ hoặc chưa được kích hoạt trong hệ thống.");
+                return ApiResponse<DebateSessionResponse>.FailureResponse(ownTopics
+                    ? "Hãy chọn một đề trong bộ đề của giải (đề chưa bị khóa)."
+                    : "Chủ đề tranh biện không hợp lệ hoặc chưa được kích hoạt trong hệ thống.");
             }
 
             // 3. Atomic Preparation Transaction
@@ -277,6 +292,11 @@ namespace SystemService.BLL.Services.Competition.Implementations
                         topicTitle = topic.Title,
                         scheduledAt = match.ScheduledAt?.ToString("o"),
                     }, await CompetitionStaff.MatchUserIdsAsync(_context, match.CompetitionMatchId, cancellationToken), cancellationToken);
+                }
+                if (_notifications != null)
+                {
+                    await _notifications.NotifyMatchPlayersAsync(match.CompetitionMatchId,
+                        Notices.MatchReady(match.CompetitionId, match.CompetitionMatchId, session.DebateSessionId, topic.Title), cancellationToken);
                 }
 
                 var fullSession = await _debateRepository.GetSessionWithDetailsAsync(

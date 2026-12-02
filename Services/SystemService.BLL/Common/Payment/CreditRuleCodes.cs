@@ -18,6 +18,7 @@ namespace SystemService.BLL.Common.Payment
 
         public const string DailyLogin = "DAILY_LOGIN";
         public const string FirstLogin = "FIRST_LOGIN";
+        public const string RedeemDebatePassPoints = "REDEEM_DEBATE_PASS_POINTS";
         public const string CustomTopUpUnitPriceVnd = "CUSTOM_TOPUP_UNIT_PRICE_VND";
 
         public const decimal DefaultCustomTopUpUnitPriceVnd = 12m;
@@ -44,12 +45,13 @@ namespace SystemService.BLL.Common.Payment
             {
                 [AiPracticeMatch] = 150,
                 [AiPracticeNoRag] = 110,
-                [AiHint] = 5,
+                [AiHint] = 0,
                 [CompetitionSmall] = 500,
                 [CompetitionMedium] = 1200,
                 [CompetitionLarge] = 2500,
-                [DailyLogin] = 20,
+                [DailyLogin] = 100,
                 [FirstLogin] = 200,
+                [RedeemDebatePassPoints] = 200,
                 [CustomTopUpUnitPriceVnd] = 12,
                 [P2pMatchPerUser] = 0
             };

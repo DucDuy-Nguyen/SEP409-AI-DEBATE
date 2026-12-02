@@ -64,5 +64,25 @@ namespace SystemService.Controllers.Payment
             }
             return Ok(result);
         }
+
+        [HttpPost("redeem-debate-pass")]
+        public async Task<IActionResult> RedeemDebatePass(
+            [FromBody] RedeemDebatePassRequest? request,
+            CancellationToken cancellationToken)
+        {
+            var userId = GetCurrentUserId();
+            if (!userId.HasValue)
+            {
+                return Unauthorized(ApiResponse<RedeemDebatePassResponse>.FailureResponse("Unauthorized access."));
+            }
+
+            int quantity = request?.Quantity ?? 1;
+            var result = await _rewardService.RedeemDebatePassAsync(userId.Value, quantity, cancellationToken);
+            if (!result.Success)
+            {
+                return BadRequest(result);
+            }
+            return Ok(result);
+        }
     }
 }

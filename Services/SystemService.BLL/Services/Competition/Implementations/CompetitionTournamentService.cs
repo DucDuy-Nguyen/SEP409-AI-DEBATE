@@ -3,13 +3,17 @@ using System.Collections.Generic;
 using System.Data;
 using System.Linq;
 using System.Security.Cryptography;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
 using SystemService.BLL.Common.Responses;
 using SystemService.BLL.DTOs.Competition.Tournament;
 using SystemService.BLL.Services.Competition.Interfaces;
+using SystemService.BLL.Services.Notifications;
+using SystemService.BLL.Services.Notifications.Interfaces;
 using SystemService.DAL.Context;
+using SystemService.DAL.Entities.Admin;
 using SystemService.DAL.Entities.Competition;
 using SystemService.DAL.Entities.Debate;
 using SystemService.DAL.Entities.Debate.Enums;
@@ -20,11 +24,13 @@ public sealed class CompetitionTournamentService : ICompetitionTournamentService
 {
     private readonly SystemDbContext _db;
     private readonly ICompetitionRealtimeNotifier? _notifier;
+    private readonly INotificationService? _notifications;
 
-    public CompetitionTournamentService(SystemDbContext db, ICompetitionRealtimeNotifier? notifier = null)
+    public CompetitionTournamentService(SystemDbContext db, ICompetitionRealtimeNotifier? notifier = null, INotificationService? notifications = null)
     {
         _db = db;
         _notifier = notifier;
+        _notifications = notifications;
     }
 
     private async Task<SystemService.DAL.Entities.Competition.Competition?> LockCompetitionAsync(int id, CancellationToken ct)
@@ -36,6 +42,9 @@ public sealed class CompetitionTournamentService : ICompetitionTournamentService
 
     public async Task<ApiResponse<BracketResponse>> GenerateBracketAsync(int competitionId, int actorId, CancellationToken ct = default, IReadOnlyList<BracketSeatInput?>? seats = null)
     {
+        if (await CompetitionStaff.IsBlockedAsync(_db, competitionId, ct))
+            return ApiResponse<BracketResponse>.FailureResponse(CompetitionStaff.BlockedMessage, CompetitionErrorCodes.Conflict);
+
         await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
         var competition = await LockCompetitionAsync(competitionId, ct);
         if (competition == null) return ApiResponse<BracketResponse>.FailureResponse("Competition not found.", CompetitionErrorCodes.NotFound);
@@ -196,6 +205,9 @@ public sealed class CompetitionTournamentService : ICompetitionTournamentService
     /// </summary>
     public async Task<ApiResponse<object>> DeleteBracketAsync(int competitionId, int actorId, CancellationToken ct = default)
     {
+        if (await CompetitionStaff.IsBlockedAsync(_db, competitionId, ct))
+            return ApiResponse<object>.FailureResponse(CompetitionStaff.BlockedMessage, CompetitionErrorCodes.Conflict);
+
         await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
         var competition = await LockCompetitionAsync(competitionId, ct);
         if (competition == null) return ApiResponse<object>.FailureResponse("Competition not found.", CompetitionErrorCodes.NotFound);
@@ -249,6 +261,9 @@ public sealed class CompetitionTournamentService : ICompetitionTournamentService
     /// until the no-show deadline (scheduled time + ForfeitAfterMinutes); any time when the match is not scheduled.</summary>
     public async Task<ApiResponse<MatchCheckInResponse>> CheckInAsync(int competitionId, int matchId, int userId, CancellationToken ct = default)
     {
+        if (await CompetitionStaff.IsBlockedAsync(_db, competitionId, ct))
+            return ApiResponse<MatchCheckInResponse>.FailureResponse(CompetitionStaff.BlockedMessage, CompetitionErrorCodes.Conflict);
+
         await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
         var competition = await LockCompetitionAsync(competitionId, ct);
         if (competition == null) return ApiResponse<MatchCheckInResponse>.FailureResponse("Competition not found.", CompetitionErrorCodes.NotFound);
@@ -355,6 +370,7 @@ public sealed class CompetitionTournamentService : ICompetitionTournamentService
         if (completion != null) return completion;
         await tx.CommitAsync(ct);
         await NotifyStatusAsync(competitionId, match, ct);
+        await NotifyResultAsync(competition, match, forfeit: true, ct);
 
         await NotifyAsync("CompetitionMatchForfeited", new
         {
@@ -438,6 +454,32 @@ public sealed class CompetitionTournamentService : ICompetitionTournamentService
                 competitionId, matchId = m.CompetitionMatchId, debateSessionId = m.DebateSessionId, status = m.Status,
                 evaluationStatus = m.EvaluationStatus, winnerUserId = m.WinnerUserId, winnerTeamId = m.WinnerTeamId,
             }, await CompetitionStaff.MatchUserIdsAsync(_db, id, ct), competitionId, ct);
+        }
+    }
+
+    /// <summary>The bell: each side of a decided match learns whether it won (after the commit).</summary>
+    private async Task NotifyResultAsync(SystemService.DAL.Entities.Competition.Competition competition, CompetitionMatch match, bool forfeit, CancellationToken ct)
+    {
+        if (_notifications == null) return;
+        bool isFinal = !match.NextMatchId.HasValue;
+        try
+        {
+            foreach (var side in match.Participants)
+            {
+                var userIds = new List<int>();
+                if (side.UserId.HasValue) userIds.Add(side.UserId.Value);
+                if (side.TeamId.HasValue)
+                {
+                    userIds.AddRange(await _db.CompetitionTeams.Where(t => t.TeamId == side.TeamId).Select(t => t.CaptainUserId).ToListAsync(CancellationToken.None));
+                    userIds.AddRange(await _db.CompetitionTeamMembers.Where(m => m.TeamId == side.TeamId).Select(m => m.UserId).ToListAsync(CancellationToken.None));
+                }
+                await _notifications.NotifyAsync(userIds,
+                    Notices.MatchResult(competition.CompetitionId, match.CompetitionMatchId, competition.Title, side.IsWinner, forfeit, isFinal), ct);
+            }
+        }
+        catch (Exception)
+        {
+            // Best effort: the result is committed whatever happens to its notification
         }
     }
 
@@ -677,6 +719,9 @@ public sealed class CompetitionTournamentService : ICompetitionTournamentService
 
     public async Task<ApiResponse<object>> AssignJudgeAsync(int competitionId, int matchId, int actorId, int judgeUserId, CancellationToken ct = default)
     {
+        if (await CompetitionStaff.IsBlockedAsync(_db, competitionId, ct))
+            return ApiResponse<object>.FailureResponse(CompetitionStaff.BlockedMessage, CompetitionErrorCodes.Conflict);
+
         await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
         var competition = await LockCompetitionAsync(competitionId, ct);
         if (competition == null) return ApiResponse<object>.FailureResponse("Competition not found.", CompetitionErrorCodes.NotFound);
@@ -947,6 +992,9 @@ public sealed class CompetitionTournamentService : ICompetitionTournamentService
 
     public async Task<ApiResponse<object>> FinalizeMatchAsync(int competitionId, int matchId, int actorId, FinalizeMatchRequest request, CancellationToken ct = default)
     {
+        if (await CompetitionStaff.IsBlockedAsync(_db, competitionId, ct))
+            return ApiResponse<object>.FailureResponse(CompetitionStaff.BlockedMessage, CompetitionErrorCodes.Conflict);
+
         await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
         var competition = await LockCompetitionAsync(competitionId, ct);
         if (competition == null) return ApiResponse<object>.FailureResponse("Competition not found.", CompetitionErrorCodes.NotFound);
@@ -1086,8 +1134,80 @@ public sealed class CompetitionTournamentService : ICompetitionTournamentService
 
         var completion = await CompleteMatchAsync(competition, match, winner, decisionType, request?.DecisionReason?.Trim(), actorId, ct);
         if (completion != null) return completion;
+
+        if (decisionType == "OVERRIDE")
+        {
+            var aiScoresForAudit = await _db.JudgeScores
+                .AsNoTracking()
+                .Where(s => s.CompetitionMatchId == matchId && s.ScoreSource == "AI")
+                .ToListAsync(ct);
+
+            decimal? aiProScore = null;
+            decimal? aiConScore = null;
+            if (aiScoresForAudit.Count > 0)
+            {
+                aiProScore = Math.Round(aiScoresForAudit
+                    .Where(s => s.MatchParticipantId == proParticipant.MatchParticipantId)
+                    .Sum(s => s.Score * criteria.Single(c => c.CriteriaId == s.CriteriaId).Weight), 2);
+                aiConScore = Math.Round(aiScoresForAudit
+                    .Where(s => s.MatchParticipantId == conParticipant.MatchParticipantId)
+                    .Sum(s => s.Score * criteria.Single(c => c.CriteriaId == s.CriteriaId).Weight), 2);
+            }
+            else if (match.DebateSessionId.HasValue)
+            {
+                var judgement = await _db.AIJudgements
+                    .AsNoTracking()
+                    .Where(j => j.DebateSessionId == match.DebateSessionId.Value)
+                    .OrderByDescending(j => j.CreatedAt)
+                    .FirstOrDefaultAsync(ct);
+                if (judgement != null)
+                {
+                    aiProScore = judgement.OverallScorePro;
+                    aiConScore = judgement.OverallScoreCon;
+                }
+            }
+
+            string? aiSuggestedWinnerSide = aiProScore.HasValue && aiConScore.HasValue
+                ? (aiProScore.Value > aiConScore.Value ? "PRO" : aiConScore.Value > aiProScore.Value ? "CON" : "TIE")
+                : null;
+
+            var actorEmail = await _db.Users
+                .AsNoTracking()
+                .Where(u => u.UserId == actorId)
+                .Select(u => u.Email)
+                .FirstOrDefaultAsync(ct);
+
+            var cleanReason = request?.DecisionReason?.Trim();
+            _db.AuditLogs.Add(new AuditLog
+            {
+                ActorUserId = actorId,
+                ActorEmail = actorEmail,
+                ActorRole = competition.CreatedBy == actorId ? "Organizer" : "Judge",
+                Action = "MATCH_RESULT_OVERRIDDEN",
+                EntityType = "CompetitionMatch",
+                EntityId = matchId.ToString(),
+                Summary = $"Overrode match #{matchId} (Comp #{competitionId}): AI={aiSuggestedWinnerSide ?? "N/A"} -> Official={winner.Side} ({proScore} vs {conScore}). Reason: {cleanReason}",
+                DetailsJson = JsonSerializer.Serialize(new
+                {
+                    competitionId,
+                    matchId,
+                    aiSuggestedWinnerSide,
+                    aiProScore,
+                    aiConScore,
+                    officialWinnerSide = winner.Side,
+                    officialProScore = proScore,
+                    officialConScore = conScore,
+                    decisionType,
+                    reason = cleanReason
+                }),
+                CreatedAt = DateTime.UtcNow
+            });
+            await _db.SaveChangesAsync(ct);
+        }
+
         await tx.CommitAsync(ct);
         await NotifyStatusAsync(competitionId, match, ct);
+        await NotifyResultAsync(competition, match, forfeit: false, ct);
         return ApiResponse<object>.SuccessResponse(new { match.CompetitionMatchId, match.WinnerUserId, match.WinnerTeamId });
     }
 

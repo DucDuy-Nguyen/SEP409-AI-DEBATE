@@ -24,5 +24,7 @@ namespace SystemService.BLL.Common.Debate
         public const string CompetitionResultHidden = "COMPETITION_RESULT_HIDDEN";
         // Competition match: the debate is over (judging or decided); a player can no longer enter the room, only see the result
         public const string CompetitionMatchEnded = "COMPETITION_MATCH_ENDED";
+        // Competition match: paid AI hints are not allowed while competing (fair play); nothing is charged
+        public const string HintNotAllowedInCompetition = "HINT_NOT_ALLOWED_IN_COMPETITION";
     }
 }

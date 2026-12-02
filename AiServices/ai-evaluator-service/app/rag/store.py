@@ -1,5 +1,7 @@
 """Truy cap kho fact tren Postgres + pgvector (psycopg 3). Search chi lay fact status='approved'."""
+import re
 from typing import Optional, Sequence
+from urllib.parse import urlparse
 from uuid import UUID
 
 import numpy as np
@@ -17,6 +19,39 @@ _VECTOR_SEARCH_SQL = """
     ORDER BY embedding <=> %(embedding)s
     LIMIT %(k)s
 """
+
+_PUBLIC_FACT_COLUMNS = "f.id, f.topic, f.content, f.citation, f.published_date, s.url, s.title"
+
+_URL_IN_TEXT = re.compile(r"https?://\S+")
+
+
+def _public_fact(row) -> dict:
+    """A fact as shown in the evidence bank: the publisher and the link to the original article."""
+    fact_id, topic, content, citation, published_date, source_url, source_title, score = row
+    url = source_url or None
+    if not url and citation:
+        found = _URL_IN_TEXT.search(citation)
+        url = found.group(0).rstrip(").,;") if found else None
+    publisher = None
+    if citation:
+        # Dataset citations look like "VnExpress - https://vnexpress.net/..."
+        head = _URL_IN_TEXT.sub("", citation).strip().rstrip("-–:|").strip()
+        publisher = head or None
+    if not publisher and source_title:
+        publisher = source_title
+    if not publisher and url:
+        publisher = urlparse(url).netloc.removeprefix("www.") or None
+    return {
+        "id": str(fact_id),
+        "topic": topic,
+        "content": content,
+        "citation": citation,
+        "publisher": publisher,
+        "url": url,
+        "published_date": published_date.isoformat() if published_date else None,
+        "score": round(float(score), 4) if score is not None else None,
+    }
+
 
 _KEYWORD_SEARCH_SQL = """
     SELECT id, content, citation, ts_rank_cd(content_tsv, query) AS score
@@ -127,6 +162,72 @@ class FactStore:
             RetrievedFact(fact_id=row[0], content=row[1], citation=row[2], score=float(row[3]), keyword_rank=rank)
             for rank, row in enumerate(rows, start=1)
         ]
+
+    # ---- Evidence bank (read-only, approved facts only, shown to every learner) ----
+
+    def approved_counts_by_topic(self) -> dict[str, int]:
+        rows = self._conn.execute(
+            "SELECT topic, count(*) FROM fact_card WHERE status = 'approved' GROUP BY topic"
+        ).fetchall()
+        return {r[0]: int(r[1]) for r in rows}
+
+    def list_public_facts(
+        self, topic: Optional[str], query: Optional[str], limit: int, offset: int
+    ) -> tuple[list[dict], int]:
+        clauses = ["f.status = 'approved'"]
+        params: list = []
+        if topic:
+            clauses.append("f.topic = %s")
+            params.append(topic)
+        if query and query.strip():
+            # % and _ typed by the learner are literal characters, not wildcards
+            clauses.append(r"(f.content ILIKE %s ESCAPE '\' OR COALESCE(f.citation, '') ILIKE %s ESCAPE '\')")
+            escaped = query.strip().replace("\\", "\\\\").replace("%", r"\%").replace("_", r"\_")
+            like = f"%{escaped}%"
+            params.extend([like, like])
+        where_sql = "WHERE " + " AND ".join(clauses)
+        total_row = self._conn.execute(f"SELECT count(*) FROM fact_card f {where_sql}", params).fetchone()
+        rows = self._conn.execute(
+            f"""
+            SELECT {_PUBLIC_FACT_COLUMNS}, NULL::float AS score
+            FROM fact_card f LEFT JOIN knowledge_source s ON s.id = f.source_id
+            {where_sql}
+            ORDER BY f.created_at DESC, f.id
+            LIMIT %s OFFSET %s
+            """,
+            [*params, limit, offset],
+        ).fetchall()
+        return [_public_fact(r) for r in rows], int(total_row[0]) if total_row else 0
+
+    def semantic_public_facts(
+        self, embedding: Sequence[float], topic: Optional[str], limit: int, offset: int
+    ) -> list[dict]:
+        topic_sql = "AND f.topic = %(topic)s" if topic else ""
+        params = {"embedding": np.array(embedding), "topic": topic, "limit": limit, "offset": offset}
+        with self._conn.transaction():
+            self._conn.execute("SET LOCAL hnsw.iterative_scan = strict_order")
+            rows = self._conn.execute(
+                f"""
+                SELECT {_PUBLIC_FACT_COLUMNS}, 1 - (f.embedding <=> %(embedding)s) AS score
+                FROM fact_card f LEFT JOIN knowledge_source s ON s.id = f.source_id
+                WHERE f.status = 'approved' AND f.embedding IS NOT NULL {topic_sql}
+                ORDER BY f.embedding <=> %(embedding)s
+                LIMIT %(limit)s OFFSET %(offset)s
+                """,
+                params,
+            ).fetchall()
+        return [_public_fact(r) for r in rows]
+
+    def get_public_fact(self, fact_id: UUID) -> Optional[dict]:
+        row = self._conn.execute(
+            f"""
+            SELECT {_PUBLIC_FACT_COLUMNS}, NULL::float AS score
+            FROM fact_card f LEFT JOIN knowledge_source s ON s.id = f.source_id
+            WHERE f.id = %s AND f.status = 'approved'
+            """,
+            (fact_id,),
+        ).fetchone()
+        return _public_fact(row) if row else None
 
     def dataset_refs_for_facts(self, fact_ids: Sequence[UUID]) -> dict[UUID, Optional[str]]:
         """Fact thuoc source nao, de script danh gia biet fact co dung article khong."""

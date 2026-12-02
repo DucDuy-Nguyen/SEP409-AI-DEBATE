@@ -71,10 +71,11 @@ app.include_router(coaching.router)
 
 if settings.rag_enabled:
     # Import tai day: RAG tat thi khong nap module RAG nao (torch, psycopg chi nap khi thuc su goi)
-    from app.routers import knowledge_base, rag
+    from app.routers import evidence_bank, knowledge_base, rag
 
     app.include_router(rag.router)
     app.include_router(knowledge_base.router)
+    app.include_router(evidence_bank.router)
 
 
 @app.get("/health", tags=["health"])
