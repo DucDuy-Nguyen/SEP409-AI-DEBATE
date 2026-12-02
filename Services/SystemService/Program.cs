@@ -127,6 +127,13 @@ builder.Services.AddSingleton<SystemService.BLL.Services.Debate.Interfaces.IMedi
         ? mediaRoot
         : System.IO.Path.Combine(builder.Environment.ContentRootPath, "App_Data", "recordings")));
 builder.Services.AddScoped<SystemService.BLL.Services.Debate.Interfaces.IDebateRecordingService, SystemService.BLL.Services.Debate.Implementations.DebateRecordingService>();
+// Admin review of competitions: settings from "CompetitionReview" (expected working days, document limits, required papers)
+builder.Services.AddSingleton(builder.Configuration.GetSection(SystemService.BLL.Services.Competition.Review.CompetitionReviewOptions.SectionName)
+    .Get<SystemService.BLL.Services.Competition.Review.CompetitionReviewOptions>() ?? new SystemService.BLL.Services.Competition.Review.CompetitionReviewOptions());
+builder.Services.AddScoped<ICompetitionReviewService, SystemService.BLL.Services.Competition.Implementations.CompetitionReviewService>();
+builder.Services.AddScoped<IAdminCompetitionService, SystemService.BLL.Services.Competition.Implementations.AdminCompetitionService>();
+builder.Services.AddScoped<ICompetitionTopicService, SystemService.BLL.Services.Competition.Implementations.CompetitionTopicService>();
+builder.Services.AddScoped<SystemService.BLL.Services.Terms.ITermsService, SystemService.BLL.Services.Terms.TermsService>();
 builder.Services.AddHostedService<SystemService.HostedServices.CompetitionNoShowWorker>();
 
 builder.Services.AddScoped<IPaymentGateway, PayOSPaymentGateway>();
@@ -300,6 +307,19 @@ using (var scope = app.Services.CreateScope())
     catch (Exception ex)
     {
         app.Logger.LogError(ex, "Schema bootstrap failed: run the scripts in Scripts/SQL by hand.");
+    }
+
+    // Development only: the test admin admin2@test.com (Scripts/SQL/SeedAdmin2.sql)
+    if (app.Environment.IsDevelopment())
+    {
+        try
+        {
+            await SystemService.Services.DevAccountSeeder.EnsureAsync(scope.ServiceProvider.GetRequiredService<SystemDbContext>(), app.Logger);
+        }
+        catch (Exception ex)
+        {
+            app.Logger.LogError(ex, "Dev account seed failed.");
+        }
     }
 }
 

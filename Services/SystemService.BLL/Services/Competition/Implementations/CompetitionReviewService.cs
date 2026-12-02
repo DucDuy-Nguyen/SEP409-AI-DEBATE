@@ -1,0 +1,469 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Microsoft.EntityFrameworkCore;
+using SystemService.BLL.Common.Responses;
+using SystemService.BLL.DTOs.Competition.Review;
+using SystemService.BLL.Services.Competition.Interfaces;
+using SystemService.BLL.Services.Competition.Review;
+using SystemService.BLL.Services.Debate.Interfaces;
+using SystemService.BLL.Services.Notifications;
+using SystemService.BLL.Services.Notifications.Interfaces;
+using SystemService.DAL.Context;
+using SystemService.DAL.Entities.Competition;
+using CompetitionEntity = SystemService.DAL.Entities.Competition.Competition;
+
+namespace SystemService.BLL.Services.Competition.Implementations
+{
+    public sealed class CompetitionReviewService : ICompetitionReviewService
+    {
+        private const int MaxNoteLength = 1000;
+        private const int MaxDocumentNoteLength = 500;
+        private const int MaxPageSize = 50;
+
+        /// <summary>Accepted files: content type → extension of the stored file.</summary>
+        private static readonly Dictionary<string, string> AllowedTypes = new()
+        {
+            ["application/pdf"] = ".pdf",
+            ["image/png"] = ".png",
+            ["image/jpeg"] = ".jpg",
+            ["application/msword"] = ".doc",
+            ["application/vnd.openxmlformats-officedocument.wordprocessingml.document"] = ".docx",
+        };
+
+        /// <summary>Competitions that are over: nothing to review.</summary>
+        private static readonly string[] ClosedStatuses = { "Completed", "Cancelled" };
+
+        private readonly SystemDbContext _db;
+        private readonly IMediaStorage _storage;
+        private readonly INotificationService? _notifications;
+        private readonly CompetitionReviewOptions _options;
+        private readonly SystemService.BLL.Services.Terms.ITermsService? _terms;
+
+        public CompetitionReviewService(
+            SystemDbContext db,
+            IMediaStorage storage,
+            INotificationService? notifications = null,
+            CompetitionReviewOptions? options = null,
+            SystemService.BLL.Services.Terms.ITermsService? terms = null)
+        {
+            _terms = terms;
+            _db = db;
+            _storage = storage;
+            _notifications = notifications;
+            _options = options ?? new CompetitionReviewOptions();
+        }
+
+        // ================================================================ organizer
+
+        public async Task<ApiResponse<CompetitionReviewResponse>> GetReviewAsync(int userId, bool isAdmin, int competitionId, CancellationToken ct = default)
+        {
+            var competition = await _db.Competitions.AsNoTracking().FirstOrDefaultAsync(c => c.CompetitionId == competitionId, ct);
+            if (competition == null) return NotFound<CompetitionReviewResponse>();
+            if (competition.CreatedBy != userId && !isAdmin) return Forbidden<CompetitionReviewResponse>();
+            return ApiResponse<CompetitionReviewResponse>.SuccessResponse(await BuildReviewAsync(competition, ct));
+        }
+
+        public async Task<ApiResponse<CompetitionDocumentDto>> UploadDocumentAsync(int userId, int competitionId, string? documentType, string? note,
+            string? fileName, string? contentType, long length, Stream content, CancellationToken ct = default)
+        {
+            var type = CompetitionDocumentTypes.Normalize(documentType);
+            if (type == null)
+                return Bad<CompetitionDocumentDto>($"Loại giấy tờ không hợp lệ. Chọn một trong: {string.Join(", ", CompetitionDocumentTypes.All.Keys)}.");
+
+            var mime = (contentType ?? "").Split(';')[0].Trim().ToLowerInvariant();
+            if (!AllowedTypes.TryGetValue(mime, out var extension))
+                return Bad<CompetitionDocumentDto>("Chỉ nhận file PDF, Word (.doc, .docx) hoặc ảnh (PNG, JPG).");
+            if (length <= 0 || length > _options.MaxDocumentBytes)
+                return Bad<CompetitionDocumentDto>($"File phải lớn hơn 0 và không quá {_options.MaxDocumentBytes / (1024 * 1024)} MB.");
+            if (note?.Trim().Length > MaxDocumentNoteLength)
+                return Bad<CompetitionDocumentDto>($"Ghi chú tối đa {MaxDocumentNoteLength} ký tự.");
+
+            var competition = await _db.Competitions.FirstOrDefaultAsync(c => c.CompetitionId == competitionId, ct);
+            if (competition == null) return NotFound<CompetitionDocumentDto>();
+            if (competition.CreatedBy != userId) return Forbidden<CompetitionDocumentDto>();
+            if (!CanEdit(competition))
+                return Conflict<CompetitionDocumentDto>(LockedMessage(competition));
+
+            var count = await _db.CompetitionDocuments.CountAsync(d => d.CompetitionId == competitionId, ct);
+            if (count >= _options.MaxDocumentsPerCompetition)
+                return Conflict<CompetitionDocumentDto>($"Mỗi giải tối đa {_options.MaxDocumentsPerCompetition} giấy tờ. Hãy xóa bớt trước khi tải thêm.");
+
+            // The content type comes from the client: check the file signature before storing it
+            using var buffer = new MemoryStream();
+            await content.CopyToAsync(buffer, ct);
+            if (buffer.Length != length)
+                return Bad<CompetitionDocumentDto>("Dung lượng file không khớp với dữ liệu gửi lên.");
+            if (!HasSignatureOf(mime, buffer.GetBuffer().AsSpan(0, (int)Math.Min(buffer.Length, 8))))
+                return Bad<CompetitionDocumentDto>("Nội dung file không đúng định dạng đã khai báo.");
+            buffer.Position = 0;
+
+            var key = $"competitions/{competitionId}/documents/{Guid.NewGuid():N}{extension}";
+            await _storage.SaveAsync(key, buffer, ct);
+
+            var document = new CompetitionDocument
+            {
+                CompetitionId = competitionId,
+                UploadedBy = userId,
+                DocumentType = type,
+                FileName = CleanFileName(fileName, extension),
+                ContentType = mime,
+                SizeBytes = length,
+                StorageKey = key,
+                Note = string.IsNullOrWhiteSpace(note) ? null : note.Trim(),
+                UploadedAt = DateTime.UtcNow,
+            };
+            _db.CompetitionDocuments.Add(document);
+            try
+            {
+                await _db.SaveChangesAsync(ct);
+            }
+            catch
+            {
+                await _storage.DeleteAsync(key, CancellationToken.None); // no orphan file
+                throw;
+            }
+
+            return ApiResponse<CompetitionDocumentDto>.SuccessResponse(MapDocument(document), "Đã tải giấy tờ lên.");
+        }
+
+        public async Task<ApiResponse<object>> DeleteDocumentAsync(int userId, int competitionId, long documentId, CancellationToken ct = default)
+        {
+            var document = await _db.CompetitionDocuments.Include(d => d.Competition)
+                .FirstOrDefaultAsync(d => d.CompetitionDocumentId == documentId && d.CompetitionId == competitionId, ct);
+            if (document == null) return NotFound<object>("Không tìm thấy giấy tờ.");
+            if (document.Competition.CreatedBy != userId) return Forbidden<object>();
+            if (!CanEdit(document.Competition)) return Conflict<object>(LockedMessage(document.Competition));
+
+            _db.CompetitionDocuments.Remove(document);
+            await _db.SaveChangesAsync(ct);
+            await _storage.DeleteAsync(document.StorageKey, CancellationToken.None);
+            return ApiResponse<object>.SuccessResponse(new { documentId }, "Đã xóa giấy tờ.");
+        }
+
+        public async Task<ApiResponse<DocumentContent>> OpenDocumentAsync(int userId, bool isAdmin, int competitionId, long documentId, CancellationToken ct = default)
+        {
+            var document = await _db.CompetitionDocuments.AsNoTracking().Include(d => d.Competition)
+                .FirstOrDefaultAsync(d => d.CompetitionDocumentId == documentId && d.CompetitionId == competitionId, ct);
+            if (document == null) return NotFound<DocumentContent>("Không tìm thấy giấy tờ.");
+            if (document.Competition.CreatedBy != userId && !isAdmin) return Forbidden<DocumentContent>();
+
+            var stream = await _storage.OpenReadAsync(document.StorageKey, ct);
+            if (stream == null) return NotFound<DocumentContent>("File không còn trên máy chủ.");
+            return ApiResponse<DocumentContent>.SuccessResponse(new DocumentContent(stream, document.ContentType, document.FileName));
+        }
+
+        public async Task<ApiResponse<CompetitionReviewResponse>> SubmitAsync(int userId, int competitionId, SubmitCompetitionReviewRequest request, CancellationToken ct = default)
+        {
+            var note = request?.Note?.Trim();
+            if (note?.Length > MaxNoteLength) return Bad<CompetitionReviewResponse>($"Lời nhắn tối đa {MaxNoteLength} ký tự.");
+
+            var competition = await _db.Competitions.Include(c => c.Creator).FirstOrDefaultAsync(c => c.CompetitionId == competitionId, ct);
+            if (competition == null) return NotFound<CompetitionReviewResponse>();
+            if (competition.CreatedBy != userId) return Forbidden<CompetitionReviewResponse>();
+            if (ClosedStatuses.Contains(competition.Status))
+                return Conflict<CompetitionReviewResponse>("Giải đã kết thúc hoặc đã hủy, không thể gửi duyệt.");
+            if (!CanEdit(competition))
+                return Conflict<CompetitionReviewResponse>(LockedMessage(competition));
+
+            if (_terms != null && !await _terms.HasAcceptedOrganizerTermsAsync(userId, ct))
+                return ApiResponse<CompetitionReviewResponse>.FailureWithCode("Hãy đọc và xác nhận Quy định dành cho ban tổ chức trước khi tạo hoặc gửi duyệt giải.",
+                    SystemService.BLL.Services.Terms.TermsErrorCodes.OrganizerTermsRequired, CompetitionErrorCodes.Conflict);
+
+            var missing = await MissingTypesAsync(competitionId, ct);
+            if (missing.Count > 0)
+                return Conflict<CompetitionReviewResponse>(
+                    $"Còn thiếu giấy tờ: {string.Join(", ", missing.Select(CompetitionDocumentTypes.LabelOf))}.");
+
+            var now = DateTime.UtcNow;
+            competition.ApprovalStatus = CompetitionApprovalStatuses.Pending;
+            competition.SubmittedForReviewAt = now;
+            competition.ExpectedReviewBy = ReviewSchedule.AddWorkingDays(now, _options.ExpectedWorkingDays, _options.Holidays);
+            competition.ReviewRequestNote = string.IsNullOrEmpty(note) ? null : note;
+            competition.ReviewedAt = null;
+            competition.ReviewedBy = null;
+            competition.ReviewNote = null;
+            competition.UpdatedAt = now;
+            await _db.SaveChangesAsync(ct);
+
+            if (_notifications != null)
+            {
+                var admins = await AdminIdsAsync(ct);
+                await _notifications.NotifyAsync(admins,
+                    Notices.CompetitionReviewSubmitted(competitionId, competition.Title, competition.Creator?.FullName, competition.ExpectedReviewBy.Value), ct);
+            }
+
+            return ApiResponse<CompetitionReviewResponse>.SuccessResponse(await BuildReviewAsync(competition, ct), "Đã gửi giải để duyệt.");
+        }
+
+        public async Task<ApiResponse<CompetitionReviewResponse>> WithdrawAsync(int userId, int competitionId, CancellationToken ct = default)
+        {
+            var competition = await _db.Competitions.FirstOrDefaultAsync(c => c.CompetitionId == competitionId, ct);
+            if (competition == null) return NotFound<CompetitionReviewResponse>();
+            if (competition.CreatedBy != userId) return Forbidden<CompetitionReviewResponse>();
+            if (ClosedStatuses.Contains(competition.Status))
+                return Conflict<CompetitionReviewResponse>("Giải đã kết thúc hoặc đã hủy.");
+            if (competition.ApprovalStatus != CompetitionApprovalStatuses.Pending)
+                return Conflict<CompetitionReviewResponse>("Chỉ rút lại được khi giải đang chờ duyệt.");
+
+            competition.ApprovalStatus = CompetitionApprovalStatuses.NotSubmitted;
+            competition.SubmittedForReviewAt = null;
+            competition.ExpectedReviewBy = null;
+            competition.UpdatedAt = DateTime.UtcNow;
+            await _db.SaveChangesAsync(ct);
+            return ApiResponse<CompetitionReviewResponse>.SuccessResponse(await BuildReviewAsync(competition, ct), "Đã rút lại yêu cầu duyệt.");
+        }
+
+        // ================================================================ admin
+
+        public async Task<ApiResponse<AdminCompetitionReviewListResponse>> ListForAdminAsync(string? approvalStatus, string? keyword, int page, int pageSize, CancellationToken ct = default)
+        {
+            page = Math.Max(1, page);
+            pageSize = Math.Clamp(pageSize, 1, MaxPageSize);
+            var now = DateTime.UtcNow;
+
+            var status = string.IsNullOrWhiteSpace(approvalStatus) ? CompetitionApprovalStatuses.Pending : approvalStatus.Trim();
+            var query = _db.Competitions.AsNoTracking().Where(c => !ClosedStatuses.Contains(c.Status) || c.ApprovalStatus != CompetitionApprovalStatuses.Pending);
+            if (!status.Equals("All", StringComparison.OrdinalIgnoreCase))
+                query = query.Where(c => c.ApprovalStatus == status);
+            else
+                query = query.Where(c => c.SubmittedForReviewAt != null);
+            if (!string.IsNullOrWhiteSpace(keyword))
+            {
+                var k = keyword.Trim();
+                query = query.Where(c => c.Title.Contains(k) || c.Creator.FullName.Contains(k) || c.Creator.Email.Contains(k));
+            }
+
+            var total = await query.CountAsync(ct);
+            // Pending: the oldest due first. Decided: the latest decision first.
+            var ordered = status == CompetitionApprovalStatuses.Pending
+                ? query.OrderBy(c => c.ExpectedReviewBy).ThenBy(c => c.CompetitionId)
+                : query.OrderByDescending(c => c.ReviewedAt ?? c.SubmittedForReviewAt).ThenByDescending(c => c.CompetitionId);
+            var items = await ordered
+                .Skip((page - 1) * pageSize).Take(pageSize)
+                .Select(c => new AdminCompetitionReviewItem
+                {
+                    CompetitionId = c.CompetitionId,
+                    Title = c.Title,
+                    CompetitionType = c.CompetitionType,
+                    Status = c.Status,
+                    ApprovalStatus = c.ApprovalStatus,
+                    OrganizerId = c.CreatedBy,
+                    OrganizerName = c.Creator.FullName,
+                    OrganizerEmail = c.Creator.Email,
+                    SubmittedAt = c.SubmittedForReviewAt,
+                    ExpectedReviewBy = c.ExpectedReviewBy,
+                    IsOverdue = c.ApprovalStatus == CompetitionApprovalStatuses.Pending && c.ExpectedReviewBy != null && c.ExpectedReviewBy < now,
+                    RegistrationStart = c.RegistrationStart,
+                    StartDate = c.StartDate,
+                    DocumentCount = c.Documents.Count,
+                    ReviewedAt = c.ReviewedAt,
+                })
+                .ToListAsync(ct);
+
+            var pending = _db.Competitions.AsNoTracking()
+                .Where(c => c.ApprovalStatus == CompetitionApprovalStatuses.Pending && !ClosedStatuses.Contains(c.Status));
+            return ApiResponse<AdminCompetitionReviewListResponse>.SuccessResponse(new AdminCompetitionReviewListResponse
+            {
+                Items = items,
+                TotalCount = total,
+                Page = page,
+                PageSize = pageSize,
+                PendingCount = await pending.CountAsync(ct),
+                OverdueCount = await pending.CountAsync(c => c.ExpectedReviewBy != null && c.ExpectedReviewBy < now, ct),
+            });
+        }
+
+        public async Task<ApiResponse<AdminCompetitionReviewDetail>> GetForAdminAsync(int competitionId, CancellationToken ct = default)
+        {
+            var c = await _db.Competitions.AsNoTracking().Include(x => x.Creator).Include(x => x.Format)
+                .FirstOrDefaultAsync(x => x.CompetitionId == competitionId, ct);
+            if (c == null) return NotFound<AdminCompetitionReviewDetail>();
+
+            return ApiResponse<AdminCompetitionReviewDetail>.SuccessResponse(new AdminCompetitionReviewDetail
+            {
+                Competition = new AdminCompetitionInfo
+                {
+                    CompetitionId = c.CompetitionId,
+                    Title = c.Title,
+                    Description = c.Description,
+                    CompetitionType = c.CompetitionType,
+                    Status = c.Status,
+                    ApprovalStatus = c.ApprovalStatus,
+                    FormatId = c.FormatId,
+                    FormatName = c.Format?.FormatName,
+                    MaxParticipants = c.MaxParticipants,
+                    RegistrationStart = c.RegistrationStart,
+                    RegistrationEnd = c.RegistrationEnd,
+                    StartDate = c.StartDate,
+                    EndDate = c.EndDate,
+                    StartedAt = c.StartedAt,
+                    CompletedAt = c.CompletedAt,
+                    IsPublic = c.IsPublic,
+                    AllowSpectators = c.AllowSpectators,
+                    ForfeitAfterMinutes = c.ForfeitAfterMinutes,
+                    CreatedAt = c.CreatedAt,
+                    UpdatedAt = c.UpdatedAt,
+                },
+                Organizer = new AdminOrganizerInfo
+                {
+                    UserId = c.CreatedBy,
+                    FullName = c.Creator?.FullName ?? string.Empty,
+                    Email = c.Creator?.Email,
+                    PhoneNumber = c.Creator?.PhoneNumber,
+                    UserCode = c.Creator?.UserCode,
+                },
+                Review = await BuildReviewAsync(c, ct),
+            });
+        }
+
+        public Task<ApiResponse<CompetitionReviewResponse>> ApproveAsync(int adminId, int competitionId, CompetitionReviewDecisionRequest request, CancellationToken ct = default)
+            => DecideAsync(adminId, competitionId, request?.Note, approve: true, ct);
+
+        public Task<ApiResponse<CompetitionReviewResponse>> RejectAsync(int adminId, int competitionId, CompetitionReviewDecisionRequest request, CancellationToken ct = default)
+            => DecideAsync(adminId, competitionId, request?.Note, approve: false, ct);
+
+        private async Task<ApiResponse<CompetitionReviewResponse>> DecideAsync(int adminId, int competitionId, string? note, bool approve, CancellationToken ct)
+        {
+            note = note?.Trim();
+            if (!approve && string.IsNullOrEmpty(note)) return Bad<CompetitionReviewResponse>("Hãy nhập lý do từ chối để ban tổ chức biết cần sửa gì.");
+            if (note?.Length > MaxNoteLength) return Bad<CompetitionReviewResponse>($"Ghi chú tối đa {MaxNoteLength} ký tự.");
+
+            var competition = await _db.Competitions.FirstOrDefaultAsync(c => c.CompetitionId == competitionId, ct);
+            if (competition == null) return NotFound<CompetitionReviewResponse>();
+            if (competition.ApprovalStatus != CompetitionApprovalStatuses.Pending)
+                return Conflict<CompetitionReviewResponse>("Giải không ở trạng thái chờ duyệt (có thể đã được xử lý hoặc ban tổ chức đã rút lại).");
+            if (ClosedStatuses.Contains(competition.Status))
+                return Conflict<CompetitionReviewResponse>("Giải đã kết thúc hoặc đã hủy.");
+
+            var now = DateTime.UtcNow;
+            competition.ApprovalStatus = approve ? CompetitionApprovalStatuses.Approved : CompetitionApprovalStatuses.Rejected;
+            competition.ReviewedAt = now;
+            competition.ReviewedBy = adminId;
+            competition.ReviewNote = string.IsNullOrEmpty(note) ? null : note;
+            competition.UpdatedAt = now;
+            await _db.SaveChangesAsync(ct);
+
+            if (_notifications != null)
+                await _notifications.NotifyAsync(competition.CreatedBy, approve
+                    ? Notices.CompetitionApproved(competitionId, competition.Title, note)
+                    : Notices.CompetitionReviewRejected(competitionId, competition.Title, note), ct);
+
+            return ApiResponse<CompetitionReviewResponse>.SuccessResponse(await BuildReviewAsync(competition, ct),
+                approve ? "Đã duyệt giải." : "Đã từ chối giải.");
+        }
+
+        // ================================================================ helpers
+
+        /// <summary>The organizer may change the papers (and submit) before submitting and after a rejection.</summary>
+        private static bool CanEdit(CompetitionEntity c)
+            => !ClosedStatuses.Contains(c.Status)
+               && !c.IsBlocked
+               && (c.ApprovalStatus == CompetitionApprovalStatuses.NotSubmitted || c.ApprovalStatus == CompetitionApprovalStatuses.Rejected);
+
+        private static string LockedMessage(CompetitionEntity c) => c.IsBlocked ? "Giải đấu đang bị quản trị viên tạm khóa." : c.ApprovalStatus switch
+        {
+            CompetitionApprovalStatuses.Pending => "Giải đang chờ duyệt nên không sửa được giấy tờ. Rút lại yêu cầu duyệt nếu cần sửa.",
+            CompetitionApprovalStatuses.Approved => "Giải đã được duyệt, giấy tờ đã khóa.",
+            _ => "Giải đã kết thúc hoặc đã hủy.",
+        };
+
+        private async Task<List<string>> MissingTypesAsync(int competitionId, CancellationToken ct)
+        {
+            var required = _options.NormalizedRequiredTypes;
+            if (required.Count == 0) return new List<string>();
+            var present = await _db.CompetitionDocuments.Where(d => d.CompetitionId == competitionId)
+                .Select(d => d.DocumentType).Distinct().ToListAsync(ct);
+            return required.Except(present).ToList();
+        }
+
+        private Task<List<int>> AdminIdsAsync(CancellationToken ct)
+            => _db.UserRoles.Where(ur => ur.Role.RoleName == "Admin" && ur.User.IsActive)
+                .Select(ur => ur.UserId).Distinct().ToListAsync(ct);
+
+        private async Task<CompetitionReviewResponse> BuildReviewAsync(CompetitionEntity c, CancellationToken ct)
+        {
+            var documents = await _db.CompetitionDocuments.AsNoTracking()
+                .Where(d => d.CompetitionId == c.CompetitionId)
+                .OrderBy(d => d.UploadedAt).ThenBy(d => d.CompetitionDocumentId)
+                .ToListAsync(ct);
+            var reviewer = c.ReviewedBy is int rid
+                ? await _db.Users.AsNoTracking().Where(u => u.UserId == rid).Select(u => u.FullName).FirstOrDefaultAsync(ct)
+                : null;
+            var required = _options.NormalizedRequiredTypes;
+            var missing = required.Except(documents.Select(d => d.DocumentType)).ToList();
+            var canEdit = CanEdit(c);
+            var pending = c.ApprovalStatus == CompetitionApprovalStatuses.Pending;
+
+            return new CompetitionReviewResponse
+            {
+                CompetitionId = c.CompetitionId,
+                ApprovalStatus = c.ApprovalStatus,
+                SubmittedAt = c.SubmittedForReviewAt,
+                ExpectedReviewBy = c.ExpectedReviewBy,
+                IsOverdue = pending && c.ExpectedReviewBy < DateTime.UtcNow,
+                MayDelayRegistration = pending && c.ExpectedReviewBy > c.RegistrationStart,
+                ExpectedWorkingDays = _options.ExpectedWorkingDays,
+                RequestNote = c.ReviewRequestNote,
+                ReviewedAt = c.ReviewedAt,
+                ReviewedByName = reviewer,
+                ReviewNote = c.ReviewNote,
+                CanEdit = canEdit,
+                CanSubmit = canEdit && missing.Count == 0,
+                MissingDocumentTypes = missing,
+                Documents = documents.Select(MapDocument).ToList(),
+                DocumentTypes = CompetitionDocumentTypes.All
+                    .Select(t => new DocumentTypeDto { Code = t.Key, Label = t.Value, Required = required.Contains(t.Key) })
+                    .ToList(),
+                MaxDocumentBytes = _options.MaxDocumentBytes,
+                MaxDocuments = _options.MaxDocumentsPerCompetition,
+            };
+        }
+
+        private static CompetitionDocumentDto MapDocument(CompetitionDocument d) => new()
+        {
+            DocumentId = d.CompetitionDocumentId,
+            DocumentType = d.DocumentType,
+            DocumentTypeLabel = CompetitionDocumentTypes.LabelOf(d.DocumentType),
+            FileName = d.FileName,
+            ContentType = d.ContentType,
+            SizeBytes = d.SizeBytes,
+            Note = d.Note,
+            UploadedAt = d.UploadedAt,
+            DownloadUrl = $"/api/competitions/{d.CompetitionId}/documents/{d.CompetitionDocumentId}/content",
+        };
+
+        /// <summary>Magic bytes: PDF "%PDF", PNG, JPEG, DOCX (zip "PK\x03\x04"), DOC (OLE2).</summary>
+        private static bool HasSignatureOf(string mime, ReadOnlySpan<byte> head)
+        {
+            static bool Starts(ReadOnlySpan<byte> h, params byte[] sig) => h.Length >= sig.Length && h[..sig.Length].SequenceEqual(sig);
+            return mime switch
+            {
+                "application/pdf" => Starts(head, 0x25, 0x50, 0x44, 0x46),
+                "image/png" => Starts(head, 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A),
+                "image/jpeg" => Starts(head, 0xFF, 0xD8, 0xFF),
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document" => Starts(head, 0x50, 0x4B, 0x03, 0x04),
+                "application/msword" => Starts(head, 0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1),
+                _ => false,
+            };
+        }
+
+        /// <summary>The name shown and used for downloads: no folders, no control characters, and the stored extension.</summary>
+        private static string CleanFileName(string? fileName, string extension)
+        {
+            var name = Path.GetFileNameWithoutExtension(Path.GetFileName((fileName ?? "").Replace('\\', '/').Split('/').Last()));
+            name = new string(name.Where(ch => !char.IsControl(ch) && !Path.GetInvalidFileNameChars().Contains(ch)).ToArray()).Trim();
+            if (string.IsNullOrEmpty(name)) name = "giay-to";
+            if (name.Length > 200) name = name[..200];
+            return name + extension;
+        }
+
+        private static ApiResponse<T> NotFound<T>(string message = "Không tìm thấy giải đấu.") => ApiResponse<T>.FailureResponse(message, CompetitionErrorCodes.NotFound);
+        private static ApiResponse<T> Forbidden<T>() => ApiResponse<T>.FailureResponse("Chỉ ban tổ chức của giải mới được thực hiện.", CompetitionErrorCodes.Forbidden);
+        private static ApiResponse<T> Conflict<T>(string message) => ApiResponse<T>.FailureResponse(message, CompetitionErrorCodes.Conflict);
+        private static ApiResponse<T> Bad<T>(string message) => ApiResponse<T>.FailureResponse(message, CompetitionErrorCodes.BadRequest);
+    }
+}

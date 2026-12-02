@@ -19,6 +19,12 @@ namespace SystemService.DAL.Configurations.Competition
             builder.Property(e => e.ForfeitAfterMinutes).HasDefaultValue(10);
             builder.Property(e => e.AllowSpectators).HasDefaultValue(true);
             builder.Property(e => e.CreatedAt).HasDefaultValueSql("GETDATE()");
+            builder.Property(e => e.ApprovalStatus).HasMaxLength(20).IsRequired();
+            builder.Property(e => e.ReviewRequestNote).HasMaxLength(1000);
+            builder.Property(e => e.ReviewNote).HasMaxLength(1000);
+            builder.HasIndex(e => new { e.ApprovalStatus, e.ExpectedReviewBy });
+            builder.Property(e => e.HiddenReason).HasMaxLength(500);
+            builder.Property(e => e.BlockReason).HasMaxLength(1000);
 
             builder.HasOne(e => e.Creator)
                 .WithMany()

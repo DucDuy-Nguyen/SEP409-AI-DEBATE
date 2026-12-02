@@ -28,10 +28,11 @@ namespace SystemService.DAL.Repositories.Debate.Implementations
             int pageSize = 20,
             CancellationToken cancellationToken = default)
         {
+            // The catalogue: competition topics are private to their competition
             var dbQuery = _context.Topics
                 .Include(t => t.CreatedByUser)
                 .AsNoTracking()
-                .AsQueryable();
+                .Where(t => t.CompetitionId == null);
 
             if (isActive.HasValue)
             {
@@ -74,7 +75,7 @@ namespace SystemService.DAL.Repositories.Debate.Implementations
         {
             return await _context.Topics
                 .Include(t => t.CreatedByUser)
-                .FirstOrDefaultAsync(t => t.TopicId == topicId, cancellationToken);
+                .FirstOrDefaultAsync(t => t.TopicId == topicId && t.CompetitionId == null, cancellationToken);
         }
 
         public async Task<Topic> AddAsync(Topic topic, CancellationToken cancellationToken = default)
@@ -102,12 +103,12 @@ namespace SystemService.DAL.Repositories.Debate.Implementations
         {
             var cleanTitle = title.Trim().ToLower();
             return await _context.Topics
-                .AnyAsync(t => t.Title.ToLower() == cleanTitle && (!excludeTopicId.HasValue || t.TopicId != excludeTopicId.Value), cancellationToken);
+                .AnyAsync(t => t.CompetitionId == null && t.Title.ToLower() == cleanTitle && (!excludeTopicId.HasValue || t.TopicId != excludeTopicId.Value), cancellationToken);
         }
 
         public async Task<int> GetTotalTopicsCountAsync(CancellationToken cancellationToken = default)
         {
-            return await _context.Topics.CountAsync(cancellationToken);
+            return await _context.Topics.CountAsync(t => t.CompetitionId == null, cancellationToken);
         }
     }
 }

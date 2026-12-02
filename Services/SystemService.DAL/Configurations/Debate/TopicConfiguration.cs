@@ -18,6 +18,12 @@ namespace SystemService.DAL.Configurations.Debate
             builder.Property(e => e.ConGuide).HasMaxLength(1000).IsRequired(false);
             builder.Property(e => e.Difficulty).HasMaxLength(20).IsRequired().HasDefaultValue("Medium");
 
+            builder.Property(e => e.AdminBlockReason).HasMaxLength(500);
+            builder.HasIndex(e => e.CompetitionId);
+            builder.HasOne(e => e.Competition)
+                   .WithMany()
+                   .HasForeignKey(e => e.CompetitionId)
+                   .OnDelete(DeleteBehavior.Restrict);
             builder.HasOne(e => e.CreatedByUser)
                    .WithMany()
                    .HasForeignKey(e => e.CreatedBy)

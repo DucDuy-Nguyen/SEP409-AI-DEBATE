@@ -42,6 +42,12 @@ namespace SystemService.BLL.Services.Competition
         public static bool CanJudgeMatch(DAL.Entities.Competition.Competition competition, CompetitionMatch match, int actorId)
             => competition.CreatedBy == actorId || match.AssignedJudgeUserId == actorId;
 
+        public const string BlockedMessage = "Giải đấu đang bị quản trị viên tạm khóa.";
+
+        /// <summary>An admin blocked the competition: every organiser, judge and player action on it is refused.</summary>
+        public static Task<bool> IsBlockedAsync(SystemDbContext db, int competitionId, CancellationToken ct)
+            => db.Competitions.AnyAsync(c => c.CompetitionId == competitionId && c.IsBlocked, ct);
+
         /// <summary>An active user with an organiser role, or one who has created a competition.</summary>
         public static Task<bool> IsOrganizerAsync(SystemDbContext db, int userId, CancellationToken ct)
             => db.Users.AnyAsync(u => u.UserId == userId && u.IsActive

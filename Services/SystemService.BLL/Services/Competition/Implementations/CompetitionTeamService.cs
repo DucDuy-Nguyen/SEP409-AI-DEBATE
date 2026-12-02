@@ -17,6 +17,7 @@ namespace SystemService.BLL.Services.Competition.Implementations
 {
     public class CompetitionTeamService : ICompetitionTeamService
     {
+        private readonly SystemService.BLL.Services.Terms.ITermsService? _terms;
         private readonly ICompetitionTeamRepository _teamRepository;
         private readonly ICompetitionRepository _competitionRepository;
         private readonly ICompetitionRegistrationRepository _registrationRepository;
@@ -28,8 +29,10 @@ namespace SystemService.BLL.Services.Competition.Implementations
             ICompetitionRepository competitionRepository,
             ICompetitionRegistrationRepository registrationRepository,
             IUserRepository userRepository,
-            INotificationService? notifications = null)
+            INotificationService? notifications = null,
+            SystemService.BLL.Services.Terms.ITermsService? terms = null)
         {
+            _terms = terms;
             _notifications = notifications;
             _teamRepository = teamRepository;
             _competitionRepository = competitionRepository;
@@ -57,6 +60,10 @@ namespace SystemService.BLL.Services.Competition.Implementations
 
             if (!await CanChangeRosterAsync(competition, cancellationToken))
                 return ApiResponse<CompetitionTeamResponse>.FailureResponse("Team registration is closed or the bracket already exists.", CompetitionErrorCodes.Conflict);
+
+            if (_terms != null && !await _terms.HasAcceptedParticipantTermsAsync(captainUserId, competitionId, cancellationToken))
+                return ApiResponse<CompetitionTeamResponse>.FailureWithCode("Hãy đọc và đồng ý Quy định dành cho thí sinh trước khi tham gia giải này.", SystemService.BLL.Services.Terms.TermsErrorCodes.ParticipantTermsRequired, CompetitionErrorCodes.Conflict);
+
 
             if (competition.MaxParticipants.HasValue && competition.MaxParticipants.Value % 2 != 0)
                 return ApiResponse<CompetitionTeamResponse>.FailureResponse("TEAM MaxParticipants must be even.");
@@ -331,6 +338,7 @@ namespace SystemService.BLL.Services.Competition.Implementations
         {
             var now = DateTime.UtcNow;
             return competition.Status == "OpenRegistration"
+                && !competition.IsBlocked
                 && now >= competition.RegistrationStart && now < competition.RegistrationEnd
                 && (await _competitionRepository.GetRoundsWithMatchesAsync(competition.CompetitionId, cancellationToken)).Count == 0;
         }

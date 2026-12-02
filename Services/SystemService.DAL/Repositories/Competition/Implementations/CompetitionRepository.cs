@@ -29,6 +29,7 @@ namespace SystemService.DAL.Repositories.Competition.Implementations
         {
             return await _context.Competitions
                 .Include(c => c.Creator)
+                .Include(c => c.Judges)
                 .FirstOrDefaultAsync(c => c.CompetitionId == id, cancellationToken);
         }
 

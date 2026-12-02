@@ -40,6 +40,19 @@ namespace SystemService.BLL.Services.Notifications
         public const string DebatePassesGranted = "DEBATE_PASSES_GRANTED";
         public const string DebatePassRefunded = "DEBATE_PASS_REFUNDED";
 
+        // Competition review
+        /// <summary>Admins: an organizer submitted a competition for review.</summary>
+        public const string CompetitionReviewSubmitted = "COMPETITION_REVIEW_SUBMITTED";
+        public const string CompetitionApproved = "COMPETITION_APPROVED";
+        public const string CompetitionReviewRejected = "COMPETITION_REVIEW_REJECTED";
+
+        // Admin moderation (to the organizer)
+        public const string CompetitionBlocked = "COMPETITION_BLOCKED";
+        public const string CompetitionUnblocked = "COMPETITION_UNBLOCKED";
+        public const string CompetitionHidden = "COMPETITION_HIDDEN";
+        public const string CompetitionUnhidden = "COMPETITION_UNHIDDEN";
+        public const string CompetitionTopicBlocked = "COMPETITION_TOPIC_BLOCKED";
+
         // 1v1 challenges
         public const string ChallengeReceived = "CHALLENGE_RECEIVED";
         public const string ChallengeAccepted = "CHALLENGE_ACCEPTED";
@@ -267,6 +280,66 @@ namespace SystemService.BLL.Services.Notifications
             "Phiên AI Debate bị hủy trước khi bạn nộp lập luận nào, nên lượt đã dùng được hoàn lại.",
             LearnerPayments + "?tab=usage-history",
             new { debateSessionId });
+
+        // ---------------------------------------------------------------- competition review
+
+        public static NotificationMessage CompetitionReviewSubmitted(int competitionId, string title, string? organizerName, DateTime expectedReviewByUtc) => new(
+            NotificationTypes.CompetitionReviewSubmitted,
+            "Có giải đấu chờ duyệt",
+            $"{Name(organizerName, "Một ban tổ chức")} đã gửi giải \"{title}\" để duyệt. Hạn duyệt dự kiến: {VnTime(expectedReviewByUtc)}.",
+            $"/admin/competition-reviews/{competitionId}",
+            new { competitionId, expectedReviewBy = expectedReviewByUtc });
+
+        public static NotificationMessage CompetitionApproved(int competitionId, string title, string? note) => new(
+            NotificationTypes.CompetitionApproved,
+            "Giải đấu đã được duyệt",
+            $"Giải \"{title}\" đã được duyệt. Bạn có thể mở đăng ký.{(string.IsNullOrWhiteSpace(note) ? string.Empty : $" Ghi chú: {note.Trim()}")}",
+            OrganizerCompetition(competitionId, "review"),
+            new { competitionId });
+
+        public static NotificationMessage CompetitionReviewRejected(int competitionId, string title, string? reason) => new(
+            NotificationTypes.CompetitionReviewRejected,
+            "Giải đấu chưa được duyệt",
+            $"Giải \"{title}\" chưa được duyệt.{Reason(reason)} Hãy chỉnh sửa rồi gửi lại.",
+            OrganizerCompetition(competitionId, "review"),
+            new { competitionId });
+
+        // ---------------------------------------------------------------- admin moderation
+
+        public static NotificationMessage CompetitionBlocked(int competitionId, string title, string reason) => new(
+            NotificationTypes.CompetitionBlocked,
+            "Giải đấu bị tạm khóa",
+            $"Quản trị viên đã tạm khóa giải \"{title}\".{Reason(reason)} Giải bị ẩn khỏi trang chính và tạm dừng mọi thao tác.",
+            OrganizerCompetition(competitionId),
+            new { competitionId });
+
+        public static NotificationMessage CompetitionUnblocked(int competitionId, string title) => new(
+            NotificationTypes.CompetitionUnblocked,
+            "Giải đấu đã được mở khóa",
+            $"Quản trị viên đã mở khóa giải \"{title}\". Bạn có thể tiếp tục quản lý giải.",
+            OrganizerCompetition(competitionId),
+            new { competitionId });
+
+        public static NotificationMessage CompetitionHidden(int competitionId, string title, string? reason) => new(
+            NotificationTypes.CompetitionHidden,
+            "Giải đấu bị ẩn khỏi trang chính",
+            $"Quản trị viên đã ẩn giải \"{title}\" khỏi trang chính.{Reason(reason)} Người đã tham gia vẫn vào được giải.",
+            OrganizerCompetition(competitionId),
+            new { competitionId });
+
+        public static NotificationMessage CompetitionUnhidden(int competitionId, string title) => new(
+            NotificationTypes.CompetitionUnhidden,
+            "Giải đấu hiện lại trên trang chính",
+            $"Giải \"{title}\" đã hiện lại trên trang chính.",
+            OrganizerCompetition(competitionId),
+            new { competitionId });
+
+        public static NotificationMessage CompetitionTopicBlocked(int competitionId, string title, string topicTitle, string reason) => new(
+            NotificationTypes.CompetitionTopicBlocked,
+            "Một đề thi bị khóa",
+            $"Quản trị viên đã khóa đề \"{topicTitle}\" của giải \"{title}\".{Reason(reason)} Đề này không dùng được cho trận đấu.",
+            OrganizerCompetition(competitionId, "topics"),
+            new { competitionId });
 
         // ---------------------------------------------------------------- 1v1 challenges
 

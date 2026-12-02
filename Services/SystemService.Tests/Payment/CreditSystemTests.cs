@@ -438,6 +438,12 @@ namespace SystemService.Tests.Payment
                 Assert.Equal(0, created.Data.CreditsCharged);
                 Assert.Equal(2000, GetBalance(LecturerId));
 
+                // A new competition waits for the admin review; approve it as an admin would
+                Assert.Equal("NotSubmitted", created.Data.ApprovalStatus);
+                Assert.False((await compService.OpenRegistrationAsync(compId, LecturerId)).Success);
+                ctx.Competitions.Single(c => c.CompetitionId == compId).ApprovalStatus = "Approved";
+                ctx.SaveChanges();
+
                 // Publish Draft -> no charge
                 var opened = await compService.OpenRegistrationAsync(compId, LecturerId);
                 Assert.True(opened.Success, opened.Message);

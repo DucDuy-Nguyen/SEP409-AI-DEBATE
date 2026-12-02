@@ -24,6 +24,9 @@ namespace SystemService.BLL.DTOs.Competition.Organizer
         public string Title { get; set; } = string.Empty;
         public string CompetitionType { get; set; } = string.Empty;
         public string Status { get; set; } = string.Empty;
+        /// <summary>Admin review: NotSubmitted, Pending, Approved or Rejected.</summary>
+        public string ApprovalStatus { get; set; } = string.Empty;
+        public DateTime? ExpectedReviewBy { get; set; }
         public string MyRole { get; set; } = string.Empty;
         public int? MaxParticipants { get; set; }
         public DateTime RegistrationStart { get; set; }
