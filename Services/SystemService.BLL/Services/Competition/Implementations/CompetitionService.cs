@@ -10,6 +10,8 @@ using SystemService.BLL.Common.Responses;
 using SystemService.BLL.Services.Competition;
 using SystemService.BLL.DTOs.Competition.Management;
 using SystemService.BLL.Services.Competition.Interfaces;
+using SystemService.BLL.Services.Notifications;
+using SystemService.BLL.Services.Notifications.Interfaces;
 using SystemService.BLL.Services.Payment.Interfaces;
 using SystemService.DAL.Context;
 using SystemService.DAL.Entities.Competition;
@@ -33,6 +35,7 @@ namespace SystemService.BLL.Services.Competition.Implementations
         private readonly ICreditRealtimeNotifier? _creditNotifier;
         private readonly IEntitlementService? _entitlementService;
         private readonly ICompetitionRealtimeNotifier? _competitionNotifier;
+        private readonly INotificationService? _notifications;
 
         public CompetitionService(
             ICompetitionRepository competitionRepository,
@@ -45,9 +48,11 @@ namespace SystemService.BLL.Services.Competition.Implementations
             SystemDbContext? dbContext = null,
             ICreditRealtimeNotifier? creditNotifier = null,
             IEntitlementService? entitlementService = null,
-            ICompetitionRealtimeNotifier? competitionNotifier = null)
+            ICompetitionRealtimeNotifier? competitionNotifier = null,
+            INotificationService? notifications = null)
         {
             _competitionNotifier = competitionNotifier;
+            _notifications = notifications;
             _competitionRepository = competitionRepository;
             _debateFormatRepository = debateFormatRepository;
             _userRepository = userRepository;
@@ -685,11 +690,14 @@ namespace SystemService.BLL.Services.Competition.Implementations
                     return ApiResponse<object>.FailureResponse("Competition was already started or changed.", CompetitionErrorCodes.Conflict);
 
                 var startedAt = now;
-                if (_competitionNotifier != null)
+                if (_competitionNotifier != null || _notifications != null)
                 {
                     var recipients = await _competitionRepository.GetMemberUserIdsAsync(competitionId, cancellationToken);
-                    await _competitionNotifier.NotifyCompetitionStartedAsync(
-                        competitionId, competition.Title, competition.StartDate, startedAt, recipients, cancellationToken);
+                    if (_competitionNotifier != null)
+                        await _competitionNotifier.NotifyCompetitionStartedAsync(
+                            competitionId, competition.Title, competition.StartDate, startedAt, recipients, cancellationToken);
+                    if (_notifications != null)
+                        await _notifications.NotifyAsync(recipients, Notices.CompetitionStarted(competitionId, competition.Title), cancellationToken);
                 }
                 return ApiResponse<object>.SuccessResponse(new
                 {

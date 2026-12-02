@@ -9,6 +9,8 @@ using SystemService.BLL.Common.Payment;
 using SystemService.BLL.Common.Responses;
 using SystemService.BLL.DTOs.Payment;
 using SystemService.BLL.Services.Payment.Interfaces;
+using SystemService.BLL.Services.Notifications;
+using SystemService.BLL.Services.Notifications.Interfaces;
 using SystemService.DAL.Context;
 using SystemService.DAL.Entities.Identity;
 using SystemService.DAL.Entities.Payment;
@@ -24,15 +26,18 @@ namespace SystemService.BLL.Services.Payment.Implementations
         private readonly SystemDbContext? _dbContext;
         private readonly IUserRepository? _userRepository;
         private readonly ICreditRealtimeNotifier? _creditNotifier;
+        private readonly INotificationService? _notifications;
 
         public EntitlementService(
             IEntitlementRepository entitlementRepository,
             ILogger<EntitlementService>? logger = null,
             SystemDbContext? dbContext = null,
             IUserRepository? userRepository = null,
-            ICreditRealtimeNotifier? creditNotifier = null)
+            ICreditRealtimeNotifier? creditNotifier = null,
+            INotificationService? notifications = null)
         {
             _entitlementRepository = entitlementRepository;
+            _notifications = notifications;
             _logger = logger;
             _dbContext = dbContext;
             _userRepository = userRepository;
@@ -311,6 +316,8 @@ namespace SystemService.BLL.Services.Payment.Implementations
                     "REFUND_AI_DEBATE_PASS",
                     CancellationToken.None);
             }
+            if (_notifications != null)
+                await _notifications.NotifyAsync(userId, Notices.DebatePassRefunded(debateSessionId), CancellationToken.None);
 
             var newTotal = await GetAvailableDebatePassCountAsync(userId, cancellationToken);
             return ApiResponse<int>.SuccessResponse(newTotal, "Refunded 1 AI Debate Pass.");
@@ -624,6 +631,8 @@ namespace SystemService.BLL.Services.Payment.Implementations
                     PackageConstants.GrantSourceAdmin,
                     CancellationToken.None);
             }
+            if (_notifications != null)
+                await _notifications.NotifyAsync(targetUser.UserId, Notices.DebatePassesGranted(request.Amount), CancellationToken.None);
 
             int totalRemaining = await GetAvailableDebatePassCountAsync(targetUser.UserId, cancellationToken);
             _logger?.LogInformation("Admin {AdminId} granted {Amount} AI Debate passes to User {TargetId} ({Email}) [RequestId={RequestId}].",

@@ -9,6 +9,8 @@ using Microsoft.EntityFrameworkCore;
 using SystemService.BLL.Common.Responses;
 using SystemService.BLL.DTOs.Competition.Tournament;
 using SystemService.BLL.Services.Competition.Interfaces;
+using SystemService.BLL.Services.Notifications;
+using SystemService.BLL.Services.Notifications.Interfaces;
 using SystemService.DAL.Context;
 using SystemService.DAL.Entities.Competition;
 using SystemService.DAL.Entities.Debate;
@@ -20,11 +22,13 @@ public sealed class CompetitionTournamentService : ICompetitionTournamentService
 {
     private readonly SystemDbContext _db;
     private readonly ICompetitionRealtimeNotifier? _notifier;
+    private readonly INotificationService? _notifications;
 
-    public CompetitionTournamentService(SystemDbContext db, ICompetitionRealtimeNotifier? notifier = null)
+    public CompetitionTournamentService(SystemDbContext db, ICompetitionRealtimeNotifier? notifier = null, INotificationService? notifications = null)
     {
         _db = db;
         _notifier = notifier;
+        _notifications = notifications;
     }
 
     private async Task<SystemService.DAL.Entities.Competition.Competition?> LockCompetitionAsync(int id, CancellationToken ct)
@@ -355,6 +359,7 @@ public sealed class CompetitionTournamentService : ICompetitionTournamentService
         if (completion != null) return completion;
         await tx.CommitAsync(ct);
         await NotifyStatusAsync(competitionId, match, ct);
+        await NotifyResultAsync(competition, match, forfeit: true, ct);
 
         await NotifyAsync("CompetitionMatchForfeited", new
         {
@@ -438,6 +443,32 @@ public sealed class CompetitionTournamentService : ICompetitionTournamentService
                 competitionId, matchId = m.CompetitionMatchId, debateSessionId = m.DebateSessionId, status = m.Status,
                 evaluationStatus = m.EvaluationStatus, winnerUserId = m.WinnerUserId, winnerTeamId = m.WinnerTeamId,
             }, await CompetitionStaff.MatchUserIdsAsync(_db, id, ct), competitionId, ct);
+        }
+    }
+
+    /// <summary>The bell: each side of a decided match learns whether it won (after the commit).</summary>
+    private async Task NotifyResultAsync(SystemService.DAL.Entities.Competition.Competition competition, CompetitionMatch match, bool forfeit, CancellationToken ct)
+    {
+        if (_notifications == null) return;
+        bool isFinal = !match.NextMatchId.HasValue;
+        try
+        {
+            foreach (var side in match.Participants)
+            {
+                var userIds = new List<int>();
+                if (side.UserId.HasValue) userIds.Add(side.UserId.Value);
+                if (side.TeamId.HasValue)
+                {
+                    userIds.AddRange(await _db.CompetitionTeams.Where(t => t.TeamId == side.TeamId).Select(t => t.CaptainUserId).ToListAsync(CancellationToken.None));
+                    userIds.AddRange(await _db.CompetitionTeamMembers.Where(m => m.TeamId == side.TeamId).Select(m => m.UserId).ToListAsync(CancellationToken.None));
+                }
+                await _notifications.NotifyAsync(userIds,
+                    Notices.MatchResult(competition.CompetitionId, match.CompetitionMatchId, competition.Title, side.IsWinner, forfeit, isFinal), ct);
+            }
+        }
+        catch (Exception)
+        {
+            // Best effort: the result is committed whatever happens to its notification
         }
     }
 
@@ -1088,6 +1119,7 @@ public sealed class CompetitionTournamentService : ICompetitionTournamentService
         if (completion != null) return completion;
         await tx.CommitAsync(ct);
         await NotifyStatusAsync(competitionId, match, ct);
+        await NotifyResultAsync(competition, match, forfeit: false, ct);
         return ApiResponse<object>.SuccessResponse(new { match.CompetitionMatchId, match.WinnerUserId, match.WinnerTeamId });
     }
 

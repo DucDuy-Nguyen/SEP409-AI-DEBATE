@@ -143,6 +143,10 @@ builder.Services.AddSignalR()
     .AddJsonProtocol(o => o.PayloadSerializerOptions.Converters.Add(new SystemService.Json.UtcDateTimeConverter()));
 builder.Services.AddScoped<IDebateRealtimeNotifier, DebateRealtimeNotifier>();
 builder.Services.AddScoped<ICreditRealtimeNotifier, CreditRealtimeNotifier>();
+// The bell: stored notifications (api/notifications) + "NotificationCreated" pushed to user_{id}
+builder.Services.AddScoped<SystemService.BLL.Services.Notifications.Interfaces.INotificationRealtimePusher, NotificationRealtimePusher>();
+builder.Services.AddScoped<SystemService.BLL.Services.Notifications.Interfaces.INotificationService,
+    SystemService.BLL.Services.Notifications.Implementations.NotificationService>();
 builder.Services.AddScoped<IDebateService, DebateService>();
 // Team call (2v2, preparation minute): STUN / Cloudflare TURN (TeamCall:Cloudflare:TurnKeyId / TurnKeyApiToken)
 builder.Services.AddHttpClient<IIceServerProvider, CloudflareIceServerProvider>(client =>
@@ -283,6 +287,20 @@ builder.Services.AddSwaggerGen(c =>
 });
 
 var app = builder.Build();
+
+// Tables the app needs but an older database may lack (e.g. Notifications): created if missing, never altered.
+// A failure is logged and the app still starts; only the features using that table fail.
+using (var scope = app.Services.CreateScope())
+{
+    try
+    {
+        await SchemaBootstrap.EnsureAsync(scope.ServiceProvider.GetRequiredService<SystemDbContext>());
+    }
+    catch (Exception ex)
+    {
+        app.Logger.LogError(ex, "Schema bootstrap failed: run the scripts in Scripts/SQL by hand.");
+    }
+}
 
 // Middleware pipeline
 app.UseMiddleware<ExceptionMiddleware>();

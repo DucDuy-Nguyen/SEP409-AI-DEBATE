@@ -55,6 +55,7 @@ namespace SystemService.DAL.Context
         public DbSet<DebateCriteria> DebateCriteria { get; set; } = null!;
         public DbSet<AIJudgement> AIJudgements { get; set; } = null!;
         public DbSet<SavedEvidence> SavedEvidence { get; set; } = null!;
+        public DbSet<Entities.Notifications.Notification> Notifications { get; set; } = null!;
 
         public override int SaveChanges(bool acceptAllChangesOnSuccess)
         {

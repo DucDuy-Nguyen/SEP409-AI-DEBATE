@@ -17,6 +17,8 @@ using SystemService.BLL.DTOs.Debate;
 using SystemService.BLL.Services.AI.Interfaces;
 using SystemService.BLL.Services.Debate.Interfaces;
 using SystemService.BLL.Services.Payment.Interfaces;
+using SystemService.BLL.Services.Notifications;
+using SystemService.BLL.Services.Notifications.Interfaces;
 using SystemService.DAL.Entities.Competition;
 using SystemService.DAL.Entities.Debate;
 using SystemService.DAL.Entities.Debate.Enums;
@@ -61,6 +63,7 @@ namespace SystemService.BLL.Services.Debate.Implementations
         private readonly ICreditService? _creditService;
         private readonly ICreditRealtimeNotifier? _creditNotifier;
         private readonly IEntitlementService? _entitlementService;
+        private readonly INotificationService? _notifications;
 
         public DebateService(
             IDebateRepository debateRepository,
@@ -74,8 +77,10 @@ namespace SystemService.BLL.Services.Debate.Implementations
             ICreditRealtimeNotifier? creditNotifier = null,
             IEntitlementService? entitlementService = null,
             SystemService.BLL.Services.Competition.Interfaces.ICompetitionRealtimeNotifier? competitionNotifier = null,
-            SystemService.BLL.Services.Competition.Interfaces.ICompetitionTournamentService? competitionTournament = null)
+            SystemService.BLL.Services.Competition.Interfaces.ICompetitionTournamentService? competitionTournament = null,
+            INotificationService? notifications = null)
         {
+            _notifications = notifications;
             _competitionNotifier = competitionNotifier;
             _competitionTournament = competitionTournament;
             _debateRepository = debateRepository;
@@ -2892,10 +2897,20 @@ namespace SystemService.BLL.Services.Debate.Implementations
                         throw;
                     }
                     await NotifyCompetitionMatchStatusAsync(sessionId); // after the commit
+                    // Players learn the official result when it is confirmed; the reviewers are told it is ready
+                    if (_notifications != null)
+                        await _notifications.NotifyMatchAiReviewReadyAsync(linkedMatch.CompetitionMatchId, CancellationToken.None);
                 }
                 else
                 {
                     await _debateRepository.AddAIJudgementAsync(judgement, cancellationToken);
+                    if (_notifications != null)
+                    {
+                        var players = session.Participants
+                            .Where(p => p.ParticipantType == ParticipantType.USER && p.UserId.HasValue)
+                            .Select(p => p.UserId!.Value);
+                        await _notifications.NotifyAsync(players, Notices.AiReportReady(sessionId, session.Topic?.Title), CancellationToken.None);
+                    }
                 }
 
                 judgement.DebateSession = session;

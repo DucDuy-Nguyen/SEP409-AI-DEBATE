@@ -11,6 +11,8 @@ using SystemService.BLL.Common.Payment;
 using SystemService.BLL.Common.Responses;
 using SystemService.BLL.DTOs.Payment;
 using SystemService.BLL.Services.Payment.Interfaces;
+using SystemService.BLL.Services.Notifications;
+using SystemService.BLL.Services.Notifications.Interfaces;
 using SystemService.DAL.Context;
 using SystemService.DAL.Entities.Payment;
 using SystemService.DAL.Repositories.Payment.Interfaces;
@@ -32,6 +34,7 @@ namespace SystemService.BLL.Services.Payment.Implementations
         private readonly ICreditRealtimeNotifier? _creditNotifier;
         private readonly IServicePackageRepository? _servicePackageRepository;
         private readonly IEntitlementRepository? _entitlementRepository;
+        private readonly INotificationService? _notifications;
 
         public PaymentService(
             SystemDbContext context,
@@ -44,9 +47,11 @@ namespace SystemService.BLL.Services.Payment.Implementations
             IRewardRepository? rewardRepository = null,
             ICreditRealtimeNotifier? creditNotifier = null,
             IServicePackageRepository? servicePackageRepository = null,
-            IEntitlementRepository? entitlementRepository = null)
+            IEntitlementRepository? entitlementRepository = null,
+            INotificationService? notifications = null)
         {
             _context = context;
+            _notifications = notifications;
             _walletRepository = walletRepository;
             _packageRepository = packageRepository;
             _paymentRepository = paymentRepository;
@@ -545,6 +550,14 @@ namespace SystemService.BLL.Services.Payment.Implementations
                             lockedPayment.PaymentPurpose,
                             CancellationToken.None);
                     }
+                    if (_notifications != null)
+                    {
+                        await _notifications.NotifyAsync(lockedPayment.UserId, Notices.PackagePurchased(
+                            lockedPayment.PaymentId,
+                            lockedPayment.EntitlementType ?? PackageConstants.EntitlementTypeDebatePass,
+                            lockedPayment.PurchasedUses ?? 0,
+                            lockedPayment.PaymentPurpose == PackageConstants.PurposeOrganizerPackage), CancellationToken.None);
+                    }
 
                     _logger.LogInformation(
                         "PaymentTransaction {PaymentId} settled as {Purpose}. Granted {Uses} {EntitlementType} to User {UserId}.",
@@ -601,6 +614,11 @@ namespace SystemService.BLL.Services.Payment.Implementations
 
                 await _walletRepository.AddTransactionAsync(walletTx, cancellationToken);
                 await transaction.CommitAsync(cancellationToken);
+                if (_notifications != null)
+                {
+                    await _notifications.NotifyAsync(lockedPayment.UserId,
+                        Notices.WalletToppedUp(lockedPayment.PaymentId, lockedPayment.CreditAmount, balanceAfter), CancellationToken.None);
+                }
 
                 return lockedPayment;
             }

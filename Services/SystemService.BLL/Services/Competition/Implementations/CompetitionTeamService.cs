@@ -7,6 +7,8 @@ using SystemService.BLL.Common.Responses;
 using SystemService.BLL.Services.Competition;
 using SystemService.BLL.DTOs.Competition.Team;
 using SystemService.BLL.Services.Competition.Interfaces;
+using SystemService.BLL.Services.Notifications;
+using SystemService.BLL.Services.Notifications.Interfaces;
 using SystemService.DAL.Entities.Competition;
 using SystemService.DAL.Repositories.Competition.Interfaces;
 using SystemService.DAL.Repositories.Identity.Interfaces;
@@ -19,13 +21,16 @@ namespace SystemService.BLL.Services.Competition.Implementations
         private readonly ICompetitionRepository _competitionRepository;
         private readonly ICompetitionRegistrationRepository _registrationRepository;
         private readonly IUserRepository _userRepository;
+        private readonly INotificationService? _notifications;
 
         public CompetitionTeamService(
             ICompetitionTeamRepository teamRepository,
             ICompetitionRepository competitionRepository,
             ICompetitionRegistrationRepository registrationRepository,
-            IUserRepository userRepository)
+            IUserRepository userRepository,
+            INotificationService? notifications = null)
         {
+            _notifications = notifications;
             _teamRepository = teamRepository;
             _competitionRepository = competitionRepository;
             _registrationRepository = registrationRepository;
@@ -162,6 +167,12 @@ namespace SystemService.BLL.Services.Competition.Implementations
 
             await _teamRepository.RemoveMemberAsync(member, cancellationToken);
             await BackToFormingAsync(team, cancellationToken);
+            if (_notifications != null)
+            {
+                var memberName = (await _userRepository.GetByIdAsync(userId, cancellationToken))?.FullName;
+                await _notifications.NotifyAsync(team.CaptainUserId,
+                    Notices.TeamMemberLeft(competitionId, teamId, team.TeamName, memberName), cancellationToken);
+            }
             return ApiResponse<object>.SuccessResponse(new { }, "Left team successfully.");
         }
 
@@ -195,6 +206,8 @@ namespace SystemService.BLL.Services.Competition.Implementations
 
             await _teamRepository.RemoveMemberAsync(member, cancellationToken);
             await BackToFormingAsync(team, cancellationToken);
+            if (_notifications != null)
+                await _notifications.NotifyAsync(targetUserId, Notices.TeamMemberRemoved(competitionId, teamId, team.TeamName), cancellationToken);
             return ApiResponse<object>.SuccessResponse(new { }, "Member removed from team successfully.");
         }
 
@@ -217,6 +230,9 @@ namespace SystemService.BLL.Services.Competition.Implementations
 
             team.Status = "Withdrawn";
             await _teamRepository.UpdateTeamAsync(team, cancellationToken);
+            if (_notifications != null)
+                await _notifications.NotifyTeamAsync(teamId, Notices.TeamWithdrawn(competitionId, teamId, team.TeamName, competition.Title),
+                    cancellationToken, exceptUserId: currentUserId);
 
             return ApiResponse<object>.SuccessResponse(new { }, "Team withdrawn successfully.");
         }
@@ -244,6 +260,9 @@ namespace SystemService.BLL.Services.Competition.Implementations
 
             team.Status = CompetitionTeamStatuses.Pending;
             await _teamRepository.UpdateTeamAsync(team, cancellationToken);
+            if (_notifications != null)
+                await _notifications.NotifyAsync(competition.CreatedBy,
+                    Notices.TeamRegistrationSubmitted(competitionId, teamId, team.TeamName, competition.Title), cancellationToken);
             return ApiResponse<CompetitionTeamResponse>.SuccessResponse(MapToResponse(team), "Đã gửi đơn đăng ký, chờ ban tổ chức duyệt.");
         }
 
@@ -261,17 +280,21 @@ namespace SystemService.BLL.Services.Competition.Implementations
 
             team!.Status = CompetitionTeamStatuses.Active;
             await _teamRepository.UpdateTeamAsync(team, cancellationToken);
+            if (_notifications != null)
+                await _notifications.NotifyTeamAsync(teamId, Notices.TeamApproved(competitionId, teamId, team.TeamName, competition.Title), cancellationToken);
             return ApiResponse<CompetitionTeamResponse>.SuccessResponse(MapToResponse(team), "Team approved.");
         }
 
         /// <summary>The competition creator turns a submitted team down; the captain may change the roster and submit again.</summary>
         public async Task<ApiResponse<CompetitionTeamResponse>> RejectTeamAsync(int competitionId, int teamId, int reviewerUserId, CancellationToken cancellationToken = default)
         {
-            var (team, _, error) = await LoadForReviewAsync(competitionId, teamId, reviewerUserId, cancellationToken);
+            var (team, competition, error) = await LoadForReviewAsync(competitionId, teamId, reviewerUserId, cancellationToken);
             if (error != null) return error;
 
             team!.Status = CompetitionTeamStatuses.Rejected;
             await _teamRepository.UpdateTeamAsync(team, cancellationToken);
+            if (_notifications != null)
+                await _notifications.NotifyTeamAsync(teamId, Notices.TeamRejected(competitionId, teamId, team.TeamName, competition!.Title), cancellationToken);
             return ApiResponse<CompetitionTeamResponse>.SuccessResponse(MapToResponse(team), "Team rejected.");
         }
 
