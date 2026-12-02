@@ -80,6 +80,52 @@ namespace SystemService.Controllers.Competition
             return r.Success ? Ok(r) : CompetitionHttpErrors.Map(this, r);
         }
 
+        public sealed class UploadChampionCertificateForm
+        {
+            public IFormFile? File { get; set; }
+            public string? Note { get; set; }
+        }
+
+        [HttpGet("champion-certificates")]
+        public async Task<IActionResult> ListChampionCertificates(int id, CancellationToken ct)
+        {
+            if (UserId is not int userId) return NoUser();
+            var r = await _service.GetChampionCertificatesAsync(userId, IsAdmin, id, ct);
+            return r.Success ? Ok(r) : CompetitionHttpErrors.Map(this, r);
+        }
+
+        /// <summary>multipart: "file" (PNG/JPG/PDF/DOC/DOCX), optional "note". Allowed only after completion with a champion.</summary>
+        [HttpPost("champion-certificates")]
+        [Consumes("multipart/form-data")]
+        [RequestSizeLimit(MaxUploadBytes)]
+        [RequestFormLimits(MultipartBodyLengthLimit = MaxUploadBytes)]
+        public async Task<IActionResult> UploadChampionCertificate(int id, [FromForm] UploadChampionCertificateForm form, CancellationToken ct)
+        {
+            if (UserId is not int userId) return NoUser();
+            if (form.File == null) return BadRequest(ApiResponse<object>.FailureResponse("file is required."));
+            await using var stream = form.File.OpenReadStream();
+            var r = await _service.UploadChampionCertificateAsync(userId, id, form.Note,
+                form.File.FileName, form.File.ContentType, form.File.Length, stream, ct);
+            return r.Success ? Ok(r) : CompetitionHttpErrors.Map(this, r);
+        }
+
+        [HttpDelete("champion-certificates/{documentId:long}")]
+        public async Task<IActionResult> DeleteChampionCertificate(int id, long documentId, CancellationToken ct)
+        {
+            if (UserId is not int userId) return NoUser();
+            var r = await _service.DeleteChampionCertificateAsync(userId, id, documentId, ct);
+            return r.Success ? Ok(r) : CompetitionHttpErrors.Map(this, r);
+        }
+
+        [HttpGet("champion-certificates/{documentId:long}/content")]
+        public async Task<IActionResult> ChampionCertificateContent(int id, long documentId, CancellationToken ct)
+        {
+            if (UserId is not int userId) return NoUser();
+            var r = await _service.OpenChampionCertificateAsync(userId, IsAdmin, id, documentId, ct);
+            if (!r.Success) return CompetitionHttpErrors.Map(this, r);
+            return File(r.Data!.Stream, r.Data.ContentType, r.Data.FileName);
+        }
+
         [HttpPost("withdraw-review")]
         public async Task<IActionResult> Withdraw(int id, CancellationToken ct)
         {
