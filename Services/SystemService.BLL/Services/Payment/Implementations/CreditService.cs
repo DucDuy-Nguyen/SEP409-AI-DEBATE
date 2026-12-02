@@ -600,7 +600,11 @@ namespace SystemService.BLL.Services.Payment.Implementations
             }
 
             int roundNumber = targetRound?.RoundNumber ?? request.RoundNumber ?? 1;
-            var roundType = targetRound?.RoundType ?? RoundType.OPENING;
+            var roundType = targetRound?.RoundType ?? (roundNumber == 2
+                ? RoundType.REBUTTAL
+                : roundNumber >= 3
+                    ? RoundType.CLOSING
+                    : RoundType.OPENING);
             var stageStr = roundType switch
             {
                 RoundType.OPENING => "opening",
