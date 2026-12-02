@@ -27,7 +27,8 @@ namespace SystemService.BLL.Services.Payment.Interfaces
             DateTime? toDate = null,
             int page = 1,
             int pageSize = 20,
-            CancellationToken cancellationToken = default);
+            CancellationToken cancellationToken = default,
+            string? workspace = null);
         Task<ApiResponse<PaymentStatusResponse>> CancelPaymentByOrderCodeAsync(int userId, long orderCode, CancellationToken cancellationToken = default);
         Task<ApiResponse<object>> ProcessPayOSWebhookAsync(Webhook webhook, CancellationToken cancellationToken = default);
     }

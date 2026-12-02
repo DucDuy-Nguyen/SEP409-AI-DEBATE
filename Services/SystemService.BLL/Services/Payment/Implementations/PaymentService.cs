@@ -15,6 +15,7 @@ using SystemService.BLL.Services.Notifications;
 using SystemService.BLL.Services.Notifications.Interfaces;
 using SystemService.DAL.Context;
 using SystemService.DAL.Entities.Payment;
+using SystemService.DAL.Repositories.Identity.Interfaces;
 using SystemService.DAL.Repositories.Payment.Interfaces;
 
 namespace SystemService.BLL.Services.Payment.Implementations
@@ -35,6 +36,7 @@ namespace SystemService.BLL.Services.Payment.Implementations
         private readonly IServicePackageRepository? _servicePackageRepository;
         private readonly IEntitlementRepository? _entitlementRepository;
         private readonly INotificationService? _notifications;
+        private readonly IUserRepository? _userRepository;
 
         public PaymentService(
             SystemDbContext context,
@@ -48,7 +50,8 @@ namespace SystemService.BLL.Services.Payment.Implementations
             ICreditRealtimeNotifier? creditNotifier = null,
             IServicePackageRepository? servicePackageRepository = null,
             IEntitlementRepository? entitlementRepository = null,
-            INotificationService? notifications = null)
+            INotificationService? notifications = null,
+            IUserRepository? userRepository = null)
         {
             _context = context;
             _notifications = notifications;
@@ -62,6 +65,60 @@ namespace SystemService.BLL.Services.Payment.Implementations
             _creditNotifier = creditNotifier;
             _servicePackageRepository = servicePackageRepository;
             _entitlementRepository = entitlementRepository;
+            _userRepository = userRepository;
+        }
+
+        private async Task<ApiResponse<PaymentLinkResponse>?> EnsureUserHasPackageRoleAsync(
+            int userId,
+            bool isOrganizerPackage,
+            CancellationToken cancellationToken)
+        {
+            if (_userRepository == null) return null;
+
+            var user = await _userRepository.GetUserWithRolesAsync(userId, cancellationToken);
+            if (user == null)
+            {
+                return ApiResponse<PaymentLinkResponse>.FailureResponse("User not found.");
+            }
+
+            var roleNames = user.UserRoles
+                .Where(ur => ur.Role != null)
+                .Select(ur => ur.Role.RoleName)
+                .ToList();
+
+            bool isAdmin = roleNames.Any(r =>
+                string.Equals(r, "Admin", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(r, "Administrator", StringComparison.OrdinalIgnoreCase));
+            if (isAdmin) return null;
+
+            if (isOrganizerPackage)
+            {
+                bool isOrganizer = roleNames.Any(r =>
+                    string.Equals(r, "Lecturer", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(r, "Organizer", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(r, "Educator", StringComparison.OrdinalIgnoreCase));
+                if (!isOrganizer)
+                {
+                    return ApiResponse<PaymentLinkResponse>.FailureWithCode(
+                        "Chỉ tài khoản Người tổ chức (Organizer) mới có thể mua gói tổ chức cuộc thi.",
+                        "FORBIDDEN_PACKAGE_WORKSPACE");
+                }
+            }
+            else
+            {
+                bool isDebater = roleNames.Any(r =>
+                    string.Equals(r, "Member", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(r, "Debater", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(r, "Learner", StringComparison.OrdinalIgnoreCase));
+                if (!isDebater)
+                {
+                    return ApiResponse<PaymentLinkResponse>.FailureWithCode(
+                        "Chỉ tài khoản Người tranh biện (Debater) mới có thể mua gói lượt AI Debate.",
+                        "FORBIDDEN_PACKAGE_WORKSPACE");
+                }
+            }
+
+            return null;
         }
 
         public Task<ApiResponse<CustomDebatePassesQuoteResponse>> GetCustomDebatePassesQuoteAsync(
@@ -117,6 +174,12 @@ namespace SystemService.BLL.Services.Payment.Implementations
             }
 
             bool isOrganizer = string.Equals(package.PackageType, PackageConstants.PackageTypeOrganizer, StringComparison.OrdinalIgnoreCase);
+            var roleCheckError = await EnsureUserHasPackageRoleAsync(userId, isOrganizer, cancellationToken);
+            if (roleCheckError != null)
+            {
+                return roleCheckError;
+            }
+
             string purpose = isOrganizer ? PackageConstants.PurposeOrganizerPackage : PackageConstants.PurposeDebaterPackage;
             string entitlementType = isOrganizer ? PackageConstants.EntitlementTypeOrganizerRight : PackageConstants.EntitlementTypeDebatePass;
 
@@ -196,6 +259,12 @@ namespace SystemService.BLL.Services.Payment.Implementations
             if (request == null)
             {
                 return ApiResponse<PaymentLinkResponse>.FailureResponse("Request body is required.");
+            }
+
+            var roleCheckError = await EnsureUserHasPackageRoleAsync(userId, false, cancellationToken);
+            if (roleCheckError != null)
+            {
+                return roleCheckError;
             }
 
             var validationError = ValidateCustomDebatePassesAmount(request.AmountVnd, out int grantedPasses);
@@ -768,14 +837,15 @@ namespace SystemService.BLL.Services.Payment.Implementations
             DateTime? toDate = null,
             int page = 1,
             int pageSize = 20,
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default,
+            string? workspace = null)
         {
             if (page < 1) page = 1;
             if (pageSize < 1) pageSize = 20;
             if (pageSize > 100) pageSize = 100;
 
             var (items, totalCount) = await _paymentRepository.GetUserPaymentsAsync(
-                userId, status, purpose, search, fromDate, toDate, page, pageSize, cancellationToken);
+                userId, status, purpose, search, fromDate, toDate, page, pageSize, cancellationToken, workspace);
 
             var dtoItems = items.Select(pt => new PaymentHistoryItemDto
             {

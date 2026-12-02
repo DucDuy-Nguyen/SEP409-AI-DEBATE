@@ -31,6 +31,18 @@ namespace SystemService.Controllers.Identity
             return Ok(result);
         }
 
+        [HttpPost("register/organizer")]
+        public async Task<IActionResult> RegisterOrganizer([FromBody] RegisterRequest request, CancellationToken cancellationToken)
+        {
+            request.AccountType = "Organizer";
+            var result = await _authService.RegisterAsync(request, cancellationToken);
+            if (!result.Success)
+            {
+                return BadRequest(result);
+            }
+            return Ok(result);
+        }
+
         [HttpPost("verify-register-otp")]
         public async Task<IActionResult> VerifyRegisterOtp([FromBody] VerifyRegisterOtpRequest request, CancellationToken cancellationToken)
         {
@@ -57,6 +69,24 @@ namespace SystemService.Controllers.Identity
         public async Task<IActionResult> GoogleLogin([FromBody] GoogleLoginRequest request, CancellationToken cancellationToken)
         {
             var result = await _authService.GoogleLoginAsync(request, cancellationToken);
+            if (!result.Success)
+            {
+                return BadRequest(result);
+            }
+            return Ok(result);
+        }
+
+        [Authorize]
+        [HttpPost("upgrade-to-organizer")]
+        public async Task<IActionResult> UpgradeToOrganizer([FromBody] UpgradeToOrganizerRequest request, CancellationToken cancellationToken)
+        {
+            var userIdClaim = User.FindFirstValue(ClaimTypes.NameIdentifier);
+            if (!int.TryParse(userIdClaim, out int userId))
+            {
+                return Unauthorized(ApiResponse<LoginResponse>.FailureResponse("Unauthorized access."));
+            }
+
+            var result = await _authService.UpgradeToOrganizerAsync(userId, request, cancellationToken);
             if (!result.Success)
             {
                 return BadRequest(result);

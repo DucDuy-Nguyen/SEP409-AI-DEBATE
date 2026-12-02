@@ -64,7 +64,8 @@ namespace SystemService.DAL.Repositories.Payment.Implementations
             DateTime? toDate = null,
             int page = 1,
             int pageSize = 20,
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default,
+            string? workspace = null)
         {
             if (page < 1) page = 1;
             if (pageSize < 1) pageSize = 20;
@@ -87,6 +88,19 @@ namespace SystemService.DAL.Repositories.Payment.Implementations
             {
                 var normalizedPurpose = purpose.Trim();
                 query = query.Where(pt => pt.PaymentPurpose == normalizedPurpose);
+            }
+
+            if (!string.IsNullOrWhiteSpace(workspace))
+            {
+                var ws = workspace.Trim().ToLowerInvariant();
+                if (ws == "organizer")
+                {
+                    query = query.Where(pt => pt.PaymentPurpose == "ORGANIZER_PACKAGE");
+                }
+                else if (ws == "debater")
+                {
+                    query = query.Where(pt => pt.PaymentPurpose != "ORGANIZER_PACKAGE");
+                }
             }
 
             if (!string.IsNullOrWhiteSpace(search))

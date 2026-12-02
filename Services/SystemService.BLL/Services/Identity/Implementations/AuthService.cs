@@ -47,8 +47,132 @@ namespace SystemService.BLL.Services.Identity.Implementations
             _rewardService = rewardService;
         }
 
+        private static readonly IReadOnlyDictionary<string, string> PublicAccountRoleMap =
+            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["Debater"] = "Member",
+                ["Member"] = "Member",
+                ["Organizer"] = "Lecturer",
+            };
+
+        private static readonly IReadOnlyDictionary<string, string> OrganizationTypeMap =
+            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["Individual"] = "Individual",
+                ["Cá nhân"] = "Individual",
+                ["School"] = "School",
+                ["Trường học"] = "School",
+                ["Club"] = "Club",
+                ["Câu lạc bộ"] = "Club",
+                ["Enterprise"] = "Enterprise",
+                ["Doanh nghiệp"] = "Enterprise",
+                ["Other"] = "Other",
+                ["Khác"] = "Other",
+            };
+
+        private static bool TryResolvePublicAccountRole(string? accountType, out bool isOrganizer, out string targetRoleName)
+        {
+            var normalized = string.IsNullOrWhiteSpace(accountType) ? "Debater" : accountType.Trim();
+            if (!PublicAccountRoleMap.TryGetValue(normalized, out targetRoleName!))
+            {
+                isOrganizer = false;
+                return false;
+            }
+            isOrganizer = string.Equals(targetRoleName, "Lecturer", StringComparison.OrdinalIgnoreCase);
+            return true;
+        }
+
+        private static string? ValidateAndNormalizeOrganizerFields(
+            bool requireOrganizerFields,
+            string? phoneNumber,
+            string? organizationType,
+            string? organizationName,
+            out string? normalizedPhone,
+            out string? normalizedOrgType,
+            out string? normalizedOrgName)
+        {
+            normalizedPhone = string.IsNullOrWhiteSpace(phoneNumber) ? null : phoneNumber.Trim();
+            normalizedOrgName = string.IsNullOrWhiteSpace(organizationName) ? null : organizationName.Trim();
+            normalizedOrgType = null;
+
+            if (!string.IsNullOrWhiteSpace(organizationType))
+            {
+                if (!OrganizationTypeMap.TryGetValue(organizationType.Trim(), out normalizedOrgType))
+                {
+                    return "Invalid organization type.";
+                }
+            }
+
+            if (!requireOrganizerFields)
+            {
+                return null;
+            }
+
+            if (string.IsNullOrWhiteSpace(normalizedPhone) || normalizedPhone.Length < 8)
+            {
+                return "Phone number is required for organizer registration.";
+            }
+
+            if (string.IsNullOrWhiteSpace(normalizedOrgType))
+            {
+                return "Organization type is required for organizer registration.";
+            }
+
+            if (!string.Equals(normalizedOrgType, "Individual", StringComparison.OrdinalIgnoreCase)
+                && string.IsNullOrWhiteSpace(normalizedOrgName))
+            {
+                return "Organization name is required for the selected organization type.";
+            }
+
+            return null;
+        }
+
+        private static LoginResponse BuildLoginResponse(
+            User user,
+            List<string> roles,
+            string token,
+            DateTime expiresAt,
+            string refreshToken,
+            DateTime refreshTokenExpiresAt) =>
+            new LoginResponse
+            {
+                AccessToken = token,
+                ExpiresAt = expiresAt,
+                RefreshToken = refreshToken,
+                RefreshTokenExpiresAt = refreshTokenExpiresAt,
+                User = new UserInfoDto
+                {
+                    UserId = user.UserId,
+                    UserCode = user.UserCode,
+                    FullName = user.FullName,
+                    Email = user.Email,
+                    PhoneNumber = user.PhoneNumber,
+                    OrganizationName = user.OrganizationName,
+                    OrganizationType = user.OrganizationType,
+                    Roles = roles
+                }
+            };
+
         public async Task<ApiResponse<object>> RegisterAsync(RegisterRequest request, CancellationToken cancellationToken = default)
         {
+            if (!TryResolvePublicAccountRole(request.AccountType, out var isOrganizer, out var targetRoleName))
+            {
+                return ApiResponse<object>.FailureResponse("Invalid account type. Only Debater and Organizer registrations are allowed.");
+            }
+
+            var organizerValidationError = ValidateAndNormalizeOrganizerFields(
+                isOrganizer,
+                request.PhoneNumber,
+                request.OrganizationType,
+                request.OrganizationName,
+                out var normalizedPhone,
+                out var normalizedOrgType,
+                out var normalizedOrgName);
+            if (organizerValidationError != null)
+            {
+                return ApiResponse<object>.FailureResponse(organizerValidationError);
+            }
+
             var normalizedEmail = request.Email.Trim().ToLowerInvariant();
 
             if (await _userRepository.EmailExistsAsync(normalizedEmail, cancellationToken))
@@ -56,10 +180,10 @@ namespace SystemService.BLL.Services.Identity.Implementations
                 return ApiResponse<object>.FailureResponse("Email is already registered.");
             }
 
-            var defaultRole = await _roleRepository.GetByNameAsync("Member", cancellationToken);
-            if (defaultRole == null)
+            var targetRole = await _roleRepository.GetByNameAsync(targetRoleName, cancellationToken);
+            if (targetRole == null)
             {
-                throw new InvalidOperationException("Default role 'Member' is missing in the database configuration.");
+                throw new InvalidOperationException($"Role '{targetRoleName}' is missing in the database configuration.");
             }
 
             var passwordHash = BCrypt.Net.BCrypt.HashPassword(request.Password);
@@ -69,6 +193,9 @@ namespace SystemService.BLL.Services.Identity.Implementations
                 FullName = request.FullName.Trim(),
                 Email = normalizedEmail,
                 PasswordHash = passwordHash,
+                PhoneNumber = normalizedPhone,
+                OrganizationName = isOrganizer ? normalizedOrgName : null,
+                OrganizationType = isOrganizer ? normalizedOrgType : null,
                 IsActive = true,
                 IsEmailVerified = false,
                 CreatedAt = DateTime.UtcNow
@@ -76,7 +203,7 @@ namespace SystemService.BLL.Services.Identity.Implementations
 
             user.UserRoles.Add(new UserRole
             {
-                Role = defaultRole,
+                Role = targetRole,
                 AssignedAt = DateTime.UtcNow
             });
 
@@ -160,27 +287,31 @@ namespace SystemService.BLL.Services.Identity.Implementations
                 CreatedAt = DateTime.UtcNow
             }, cancellationToken);
 
-            var response = new LoginResponse
-            {
-                AccessToken = token,
-                ExpiresAt = expiresAt,
-                RefreshToken = refreshToken,
-                RefreshTokenExpiresAt = refreshTokenExpiresAt,
-                User = new UserInfoDto
-                {
-                    UserId = user.UserId,
-                    UserCode = user.UserCode,
-                    FullName = user.FullName,
-                    Email = user.Email,
-                    Roles = roles
-                }
-            };
+            var response = BuildLoginResponse(user, roles, token, expiresAt, refreshToken, refreshTokenExpiresAt);
 
             return ApiResponse<LoginResponse>.SuccessResponse(response, "Login successful.");
         }
 
         public async Task<ApiResponse<LoginResponse>> GoogleLoginAsync(GoogleLoginRequest request, CancellationToken cancellationToken = default)
         {
+            if (!TryResolvePublicAccountRole(request.AccountType, out var isOrganizer, out var targetRoleName))
+            {
+                return ApiResponse<LoginResponse>.FailureResponse("Invalid account type. Only Debater and Organizer registrations are allowed.");
+            }
+
+            var orgFieldError = ValidateAndNormalizeOrganizerFields(
+                false,
+                request.PhoneNumber,
+                request.OrganizationType,
+                request.OrganizationName,
+                out var normalizedPhone,
+                out var normalizedOrgType,
+                out var normalizedOrgName);
+            if (orgFieldError != null)
+            {
+                return ApiResponse<LoginResponse>.FailureResponse(orgFieldError);
+            }
+
             GoogleJsonWebSignature.Payload payload;
             try
             {
@@ -208,10 +339,10 @@ namespace SystemService.BLL.Services.Identity.Implementations
 
             if (user == null)
             {
-                var defaultRole = await _roleRepository.GetByNameAsync("Member", cancellationToken);
-                if (defaultRole == null)
+                var targetRole = await _roleRepository.GetByNameAsync(targetRoleName, cancellationToken);
+                if (targetRole == null)
                 {
-                    throw new InvalidOperationException("Default role 'Member' is missing in the database configuration.");
+                    throw new InvalidOperationException($"Role '{targetRoleName}' is missing in the database configuration.");
                 }
 
                 user = new User
@@ -220,6 +351,9 @@ namespace SystemService.BLL.Services.Identity.Implementations
                     Email = normalizedEmail,
                     PasswordHash = null,
                     AvatarUrl = payload.Picture,
+                    PhoneNumber = normalizedPhone,
+                    OrganizationName = isOrganizer ? normalizedOrgName : null,
+                    OrganizationType = isOrganizer ? normalizedOrgType : null,
                     IsEmailVerified = true,
                     IsActive = true,
                     CreatedAt = DateTime.UtcNow
@@ -227,7 +361,7 @@ namespace SystemService.BLL.Services.Identity.Implementations
 
                 user.UserRoles.Add(new UserRole
                 {
-                    Role = defaultRole,
+                    Role = targetRole,
                     AssignedAt = DateTime.UtcNow
                 });
 
@@ -261,23 +395,91 @@ namespace SystemService.BLL.Services.Identity.Implementations
                 CreatedAt = DateTime.UtcNow
             }, cancellationToken);
 
-            var response = new LoginResponse
-            {
-                AccessToken = token,
-                ExpiresAt = expiresAt,
-                RefreshToken = refreshToken,
-                RefreshTokenExpiresAt = refreshTokenExpiresAt,
-                User = new UserInfoDto
-                {
-                    UserId = user.UserId,
-                    UserCode = user.UserCode,
-                    FullName = user.FullName,
-                    Email = user.Email,
-                    Roles = roles
-                }
-            };
+            var response = BuildLoginResponse(user, roles, token, expiresAt, refreshToken, refreshTokenExpiresAt);
 
             return ApiResponse<LoginResponse>.SuccessResponse(response, "Google login successful.");
+        }
+
+        public async Task<ApiResponse<LoginResponse>> UpgradeToOrganizerAsync(
+            int userId,
+            UpgradeToOrganizerRequest request,
+            CancellationToken cancellationToken = default)
+        {
+            if (request == null)
+            {
+                return ApiResponse<LoginResponse>.FailureResponse("Request body is required.");
+            }
+
+            var validationError = ValidateAndNormalizeOrganizerFields(
+                true,
+                request.PhoneNumber,
+                request.OrganizationType,
+                request.OrganizationName,
+                out var normalizedPhone,
+                out var normalizedOrgType,
+                out var normalizedOrgName);
+            if (validationError != null)
+            {
+                return ApiResponse<LoginResponse>.FailureResponse(validationError);
+            }
+
+            var user = await _userRepository.GetUserWithRolesAsync(userId, cancellationToken);
+            if (user == null)
+            {
+                return ApiResponse<LoginResponse>.FailureResponse("User not found.");
+            }
+
+            if (!user.IsActive)
+            {
+                return ApiResponse<LoginResponse>.FailureResponse("User account is inactive. Please contact support.");
+            }
+
+            var lecturerRole = await _roleRepository.GetByNameAsync("Lecturer", cancellationToken);
+            if (lecturerRole == null)
+            {
+                throw new InvalidOperationException("Role 'Lecturer' is missing in the database configuration.");
+            }
+
+            bool alreadyHasLecturer = user.UserRoles.Any(ur =>
+                ur.Role != null && string.Equals(ur.Role.RoleName, "Lecturer", StringComparison.OrdinalIgnoreCase));
+
+            if (!alreadyHasLecturer)
+            {
+                user.UserRoles.Add(new UserRole
+                {
+                    UserId = user.UserId,
+                    RoleId = lecturerRole.RoleId,
+                    Role = lecturerRole,
+                    AssignedAt = DateTime.UtcNow
+                });
+            }
+
+            user.PhoneNumber = normalizedPhone;
+            user.OrganizationType = normalizedOrgType;
+            user.OrganizationName = normalizedOrgName;
+            user.UpdatedAt = DateTime.UtcNow;
+
+            await _userRepository.UpdateAsync(user, cancellationToken);
+
+            var roles = user.UserRoles
+                .Where(ur => ur.Role != null)
+                .Select(ur => ur.Role.RoleName)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            var (token, expiresAt) = _tokenService.GenerateToken(user, roles);
+            var (refreshToken, refreshTokenExpiresAt) = _tokenService.GenerateRefreshToken();
+
+            await _refreshTokenRepository.AddAsync(new RefreshToken
+            {
+                UserId = user.UserId,
+                Token = refreshToken,
+                ExpiresAt = refreshTokenExpiresAt,
+                CreatedAt = DateTime.UtcNow
+            }, cancellationToken);
+
+            var response = BuildLoginResponse(user, roles, token, expiresAt, refreshToken, refreshTokenExpiresAt);
+            return ApiResponse<LoginResponse>.SuccessResponse(response, "Organizer role enabled successfully.");
         }
 
         public async Task<ApiResponse<object>> SendOtpAsync(SendOtpRequest request, CancellationToken cancellationToken = default)
@@ -384,21 +586,7 @@ namespace SystemService.BLL.Services.Identity.Implementations
                 CreatedAt = DateTime.UtcNow
             }, cancellationToken);
 
-            var response = new LoginResponse
-            {
-                AccessToken = newAccessToken,
-                ExpiresAt = accessExpiresAt,
-                RefreshToken = newRefreshToken,
-                RefreshTokenExpiresAt = refreshExpiresAt,
-                User = new UserInfoDto
-                {
-                    UserId = user.UserId,
-                    UserCode = user.UserCode,
-                    FullName = user.FullName,
-                    Email = user.Email,
-                    Roles = roles
-                }
-            };
+            var response = BuildLoginResponse(user, roles, newAccessToken, accessExpiresAt, newRefreshToken, refreshExpiresAt);
 
             return ApiResponse<LoginResponse>.SuccessResponse(response, "Token refreshed successfully.");
         }
