@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -10,6 +11,7 @@ using PayOS.Models.Webhooks;
 using SystemService.BLL.Common.Payment;
 using SystemService.BLL.Common.Responses;
 using SystemService.BLL.DTOs.Payment;
+using SystemService.BLL.Services.Identity.Interfaces;
 using SystemService.BLL.Services.Payment.Interfaces;
 using SystemService.BLL.Services.Notifications;
 using SystemService.BLL.Services.Notifications.Interfaces;
@@ -35,6 +37,7 @@ namespace SystemService.BLL.Services.Payment.Implementations
         private readonly IServicePackageRepository? _servicePackageRepository;
         private readonly IEntitlementRepository? _entitlementRepository;
         private readonly INotificationService? _notifications;
+        private readonly IAuditMonitoringService? _auditMonitoring;
 
         public PaymentService(
             SystemDbContext context,
@@ -48,10 +51,12 @@ namespace SystemService.BLL.Services.Payment.Implementations
             ICreditRealtimeNotifier? creditNotifier = null,
             IServicePackageRepository? servicePackageRepository = null,
             IEntitlementRepository? entitlementRepository = null,
-            INotificationService? notifications = null)
+            INotificationService? notifications = null,
+            IAuditMonitoringService? auditMonitoring = null)
         {
             _context = context;
             _notifications = notifications;
+            _auditMonitoring = auditMonitoring;
             _walletRepository = walletRepository;
             _packageRepository = packageRepository;
             _paymentRepository = paymentRepository;
@@ -414,6 +419,17 @@ namespace SystemService.BLL.Services.Payment.Implementations
             if (!verification.IsValid)
             {
                 _logger.LogWarning("Invalid PayOS webhook signature: {Error}", verification.ErrorMessage);
+                if (_auditMonitoring != null)
+                {
+                    await _auditMonitoring.RecordMonitoringEventAsync(
+                        source: "PAYOS",
+                        eventType: "PAYOS_WEBHOOK_SIGNATURE_INVALID",
+                        errorCode: "PAYOS_INVALID_SIGNATURE",
+                        httpStatus: 400,
+                        correlationId: Activity.Current?.Id,
+                        message: "PayOS webhook signature verification failed.",
+                        cancellationToken: cancellationToken);
+                }
                 return ApiResponse<object>.FailureResponse($"Invalid webhook signature: {verification.ErrorMessage}");
             }
 

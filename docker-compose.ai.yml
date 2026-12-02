@@ -1,0 +1,108 @@
+# Local Development AI Stack for ADPP (CPU-only, no GPU/CUDA required)
+# Usage: docker compose -f docker-compose.ai.yml up -d --build
+name: adpp-ai-stack
+
+services:
+  postgres-opponent:
+    image: postgres:16-alpine
+    container_name: adpp-ai-generation-postgres
+    environment:
+      POSTGRES_USER: adpp
+      POSTGRES_PASSWORD: adpp
+      POSTGRES_DB: ai_generation
+    ports:
+      - "5433:5432"
+    volumes:
+      - ai_generation_pgdata:/var/lib/postgresql/data
+      - ./AiServices/ai-opponent-service/docker/postgres-init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U adpp -d ai_generation"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  ai-evaluator:
+    build:
+      context: ./AiServices/ai-evaluator-service
+      dockerfile: Dockerfile
+      args:
+        PIP_INDEX_URL: https://pypi.tuna.tsinghua.edu.cn/simple
+    image: adpp-ai-evaluator-local:latest
+    container_name: adpp-ai-evaluator
+    env_file:
+      - ./AiServices/ai-evaluator-service/.env
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./AiServices/ai-evaluator-service/logs:/app/logs
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=5)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    restart: unless-stopped
+
+  ai-opponent:
+    build:
+      context: ./AiServices/ai-opponent-service
+      dockerfile: Dockerfile
+      args:
+        PIP_INDEX_URL: https://pypi.tuna.tsinghua.edu.cn/simple
+    image: adpp-ai-opponent-local:latest
+    container_name: adpp-ai-opponent
+    env_file:
+      - ./AiServices/ai-opponent-service/.env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://adpp:adpp@postgres-opponent:5432/ai_generation
+    ports:
+      - "8002:8002"
+    depends_on:
+      postgres-opponent:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8002/health', timeout=5)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    restart: unless-stopped
+
+  ai-multimodal:
+    build:
+      context: ./AiServices/ai-multimodal-service
+      dockerfile: Dockerfile
+      args:
+        PIP_INDEX_URL: https://pypi.tuna.tsinghua.edu.cn/simple
+    image: adpp-ai-multimodal-local:latest
+    container_name: adpp-ai-multimodal
+    env_file:
+      - ./AiServices/ai-multimodal-service/.env
+    environment:
+      WHISPER_DEVICE: cpu
+      WHISPER_COMPUTE_TYPE: int8
+      HF_HUB_DISABLE_XET: "1"
+      EVALUATOR_SERVICE_URL: http://ai-evaluator:8000
+      SYSTEM_SERVICE_URL: http://host.docker.internal:5001
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "8003:8003"
+    volumes:
+      - ai_multimodal_deepface:/root/.deepface
+      - ai_multimodal_hf:/root/.cache/huggingface
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8003/health', timeout=5)"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 120s
+    restart: unless-stopped
+
+volumes:
+  ai_generation_pgdata:
+    external: true
+    name: ai-opponent-service_ai_generation_pgdata
+  ai_multimodal_deepface:
+  ai_multimodal_hf:
