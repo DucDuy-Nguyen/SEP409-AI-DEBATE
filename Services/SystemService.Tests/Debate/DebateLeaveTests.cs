@@ -50,10 +50,10 @@ namespace SystemService.Tests.Debate
 
             ApiResponseAssert.Succeeds(await LeaveAsync(UserB, sessionId));
 
-            ApiResponseAssert.FailsWith(await _harness.UserSubmitsAsync(UserB, sessionId), DebateErrorCodes.SessionNotInProgress);
+            // Non-host leaving an in-progress P2P room removes the guest and returns the host to Waiting lobby.
+            Assert.Equal(SessionStatus.Waiting, _harness.LoadSession(sessionId).Status);
             ApiResponseAssert.FailsWith(await _harness.UserSubmitsAsync(UserA, sessionId), DebateErrorCodes.SessionNotInProgress);
-            Assert.Equal(SessionStatus.Cancelled, await HistoryStatusAsync(UserA, sessionId));
-            Assert.Equal(SessionStatus.Cancelled, await HistoryStatusAsync(UserB, sessionId));
+            Assert.Equal(SessionStatus.Waiting, await HistoryStatusAsync(UserA, sessionId));
         }
 
         [Theory]
