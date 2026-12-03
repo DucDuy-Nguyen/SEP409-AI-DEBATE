@@ -63,6 +63,12 @@ namespace SystemService.BLL.Services.Notifications
         public const string AiReportReady = "AI_REPORT_READY";
         /// <summary>Organizer and judges: the AI scored a competition match, its result waits for review.</summary>
         public const string MatchAiReviewReady = "COMPETITION_MATCH_AI_REVIEW_READY";
+
+        // Tournament certificates
+        /// <summary>Learner: the organizer issued them a certificate.</summary>
+        public const string CertificateIssued = "CERTIFICATE_ISSUED";
+        /// <summary>Learner (holder) and organizer (issuer): an admin revoked a certificate.</summary>
+        public const string CertificateRevoked = "CERTIFICATE_REVOKED";
     }
 
     /// <summary>The text of each notification (Vietnamese, as the app is) and the front-end path it opens.</summary>
@@ -392,6 +398,27 @@ namespace SystemService.BLL.Services.Notifications
             $"AI đã chấm xong một trận của giải \"{competitionTitle}\". Hãy xem lại và xác nhận kết quả.",
             $"/organizer/competitions/{competitionId}/matches/{matchId}/review",
             new { competitionId, matchId });
+
+        // ---------------------------------------------------------------- certificates
+
+        private const string LearnerCertificates = "/debater/certificates";
+
+        public static NotificationMessage CertificateIssued(long certificateId, int competitionId, string tournamentName, string achievementLabel, string certificateCode) => new(
+            NotificationTypes.CertificateIssued,
+            "Bạn nhận được giấy chứng nhận",
+            $"Ban tổ chức giải \"{tournamentName}\" đã cấp cho bạn giấy chứng nhận {achievementLabel}. Mã chứng nhận: {certificateCode}.",
+            LearnerCertificates,
+            new { certificateId, competitionId, certificateCode });
+
+        public static NotificationMessage CertificateRevoked(long certificateId, int competitionId, string tournamentName, string achievementLabel, string certificateCode, string? reason, bool forOrganizer) => new(
+            NotificationTypes.CertificateRevoked,
+            "Giấy chứng nhận đã bị thu hồi",
+            (forOrganizer
+                ? $"Quản trị viên đã thu hồi giấy chứng nhận {achievementLabel} (mã {certificateCode}) của giải \"{tournamentName}\"."
+                : $"Giấy chứng nhận {achievementLabel} (mã {certificateCode}) của giải \"{tournamentName}\" đã bị thu hồi.")
+                + Reason(reason),
+            forOrganizer ? OrganizerCompetition(competitionId, "certificate") : LearnerCertificates,
+            new { certificateId, competitionId, certificateCode });
 
         // ----------------------------------------------------------------
 

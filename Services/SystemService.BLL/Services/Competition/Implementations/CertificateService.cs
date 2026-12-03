@@ -8,6 +8,8 @@ using Microsoft.EntityFrameworkCore;
 using SystemService.BLL.Common.Responses;
 using SystemService.BLL.DTOs.Competition.Certificate;
 using SystemService.BLL.Services.Competition.Interfaces;
+using SystemService.BLL.Services.Notifications;
+using SystemService.BLL.Services.Notifications.Interfaces;
 using SystemService.DAL.Context;
 using SystemService.DAL.Entities.Competition;
 using CompetitionEntity = SystemService.DAL.Entities.Competition.Competition;
@@ -50,10 +52,12 @@ namespace SystemService.BLL.Services.Competition.Implementations
             };
 
         private readonly SystemDbContext _db;
+        private readonly INotificationService? _notifications;
 
-        public CertificateService(SystemDbContext db)
+        public CertificateService(SystemDbContext db, INotificationService? notifications = null)
         {
             _db = db;
+            _notifications = notifications;
         }
 
         public async Task<ApiResponse<TournamentCertificatesOverviewDto>> GetTournamentOverviewAsync(
@@ -168,6 +172,7 @@ namespace SystemService.BLL.Services.Competition.Implementations
 
             _db.TournamentCertificates.Add(entity);
             await _db.SaveChangesAsync(ct);
+            await NotifyIssuedAsync(entity, ct);
 
             var issuerName = await _db.Users.AsNoTracking()
                 .Where(u => u.UserId == actorUserId)
@@ -276,6 +281,8 @@ namespace SystemService.BLL.Services.Competition.Implementations
             {
                 await _db.SaveChangesAsync(ct);
                 response.Issued.AddRange(createdEntities.Select(e => MapDto(e, issuerName, null)));
+                foreach (var created in createdEntities)
+                    await NotifyIssuedAsync(created, ct);
             }
 
             return ApiResponse<BatchIssueCertificatesResponse>.SuccessResponse(
@@ -390,6 +397,7 @@ namespace SystemService.BLL.Services.Competition.Implementations
             cert.RevocationReason = reason;
 
             await _db.SaveChangesAsync(ct);
+            await NotifyRevokedAsync(cert, actorUserId, ct);
 
             var revokerName = await _db.Users.AsNoTracking()
                 .Where(u => u.UserId == actorUserId)
@@ -627,6 +635,29 @@ namespace SystemService.BLL.Services.Competition.Implementations
                 item.RevokedCount = matching.Count(c =>
                     string.Equals(c.Status, CertificateStatuses.Revoked, StringComparison.OrdinalIgnoreCase));
             }
+        }
+
+        // Thông báo gửi sau khi đã lưu; NotificationService không ném lỗi nên không làm hỏng việc cấp/thu hồi.
+        private Task NotifyIssuedAsync(TournamentCertificate cert, CancellationToken ct)
+            => _notifications == null
+                ? Task.CompletedTask
+                : _notifications.NotifyAsync(cert.UserId, Notices.CertificateIssued(
+                    cert.Id, cert.TournamentId, cert.TournamentName, cert.AchievementLabel, cert.CertificateCode), ct);
+
+        private async Task NotifyRevokedAsync(TournamentCertificate cert, int actorUserId, CancellationToken ct)
+        {
+            if (_notifications == null)
+                return;
+
+            await _notifications.NotifyAsync(cert.UserId, Notices.CertificateRevoked(
+                cert.Id, cert.TournamentId, cert.TournamentName, cert.AchievementLabel, cert.CertificateCode,
+                cert.RevocationReason, forOrganizer: false), ct);
+
+            // Ban tổ chức đã cấp chứng nhận cũng được báo (trừ khi chính họ thu hồi hoặc họ là người nhận)
+            if (cert.OrganizerId != actorUserId && cert.OrganizerId != cert.UserId)
+                await _notifications.NotifyAsync(cert.OrganizerId, Notices.CertificateRevoked(
+                    cert.Id, cert.TournamentId, cert.TournamentName, cert.AchievementLabel, cert.CertificateCode,
+                    cert.RevocationReason, forOrganizer: true), ct);
         }
 
         private async Task<string> GenerateUniqueCodeAsync(int year, CancellationToken ct)

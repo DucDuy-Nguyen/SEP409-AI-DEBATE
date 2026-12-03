@@ -2,6 +2,8 @@ using Microsoft.EntityFrameworkCore;
 using SystemService.BLL.DTOs.Competition.Certificate;
 using SystemService.BLL.Services.Competition;
 using SystemService.BLL.Services.Competition.Implementations;
+using SystemService.BLL.Services.Notifications;
+using SystemService.BLL.Services.Notifications.Implementations;
 using SystemService.DAL.Entities.Competition;
 using SystemService.Tests.Debate;
 using static SystemService.Tests.Debate.DebateTestHarness;
@@ -283,6 +285,67 @@ namespace SystemService.Tests.Organizer
             Assert.True(reissued.Success);
             Assert.NotEqual(code1, reissued.Data!.CertificateCode);
             Assert.Equal(2, await db.TournamentCertificates.CountAsync(c => c.TournamentId == compId && c.UserId == UserA));
+        }
+
+        [Fact]
+        public async Task Notifications_IssueAndBatchTellRecipients_RevokeTellsRecipientAndOrganizer()
+        {
+            int compId = SeedTournament();
+            using var db = _harness.CreateContext();
+            var service = new CertificateService(db, new NotificationService(db));
+
+            var issued = await service.IssueAsync(OwnerId, isAdmin: false, new IssueCertificateRequest
+            {
+                TournamentId = compId,
+                UserId = UserA,
+                Achievement = CertificateAchievements.Champion,
+            });
+            Assert.True(issued.Success, issued.Message);
+
+            var batch = await service.BatchIssueAsync(OwnerId, isAdmin: false, new BatchIssueCertificatesRequest
+            {
+                TournamentId = compId,
+                Items = new()
+                {
+                    new BatchIssueItem { UserId = UserA, Achievement = CertificateAchievements.Champion }, // đã có: bỏ qua
+                    new BatchIssueItem { UserId = UserB, Achievement = CertificateAchievements.RunnerUp },
+                },
+            });
+            Assert.True(batch.Success, batch.Message);
+            Assert.Single(batch.Data!.Issued);
+
+            var toA = db.Notifications.Where(n => n.UserId == UserA).ToList();
+            var issuedToA = Assert.Single(toA);
+            Assert.Equal(NotificationTypes.CertificateIssued, issuedToA.Type);
+            Assert.Equal("/debater/certificates", issuedToA.Link);
+            Assert.Contains(issued.Data!.CertificateCode, issuedToA.Message);
+            Assert.Contains("Quán quân", issuedToA.Message);
+
+            var issuedToB = Assert.Single(db.Notifications.Where(n => n.UserId == UserB).ToList());
+            Assert.Equal(NotificationTypes.CertificateIssued, issuedToB.Type);
+            Assert.Contains("Á quân", issuedToB.Message);
+            Assert.Empty(db.Notifications.Where(n => n.UserId == OwnerId).ToList());
+
+            // Admin (UserB đóng vai) thu hồi: người nhận và ban tổ chức đều được báo, kèm lý do
+            var revoked = await service.RevokeAsync(UserB, isAdmin: true, issued.Data.Id, new RevokeCertificateRequest { Reason = "Phát hành nhầm" });
+            Assert.True(revoked.Success, revoked.Message);
+
+            var revokedToA = db.Notifications.Where(n => n.UserId == UserA && n.Type == NotificationTypes.CertificateRevoked).ToList();
+            Assert.Contains("Phát hành nhầm", Assert.Single(revokedToA).Message);
+            var revokedToOwner = Assert.Single(db.Notifications.Where(n => n.UserId == OwnerId).ToList());
+            Assert.Equal(NotificationTypes.CertificateRevoked, revokedToOwner.Type);
+            Assert.Equal($"/organizer/competitions/{compId}/certificate", revokedToOwner.Link);
+
+            // Cấp trùng bị từ chối thì không có thông báo mới
+            var before = db.Notifications.Count();
+            var duplicate = await service.IssueAsync(OwnerId, isAdmin: false, new IssueCertificateRequest
+            {
+                TournamentId = compId,
+                UserId = UserB,
+                Achievement = CertificateAchievements.RunnerUp,
+            });
+            Assert.False(duplicate.Success);
+            Assert.Equal(before, db.Notifications.Count());
         }
 
         [Fact]
