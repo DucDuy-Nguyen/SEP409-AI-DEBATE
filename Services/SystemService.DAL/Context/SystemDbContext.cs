@@ -28,6 +28,7 @@ namespace SystemService.DAL.Context
 
         public DbSet<Entities.Payment.Wallet> Wallets { get; set; } = null!;
         public DbSet<Entities.Payment.WalletTransaction> WalletTransactions { get; set; } = null!;
+        public DbSet<Entities.Payment.AiHintUsage> AiHintUsages { get; set; } = null!;
         public DbSet<Entities.Payment.CreditPackage> CreditPackages { get; set; } = null!;
         public DbSet<Entities.Payment.PaymentTransaction> PaymentTransactions { get; set; } = null!;
         public DbSet<Entities.Payment.CreditRule> CreditRules { get; set; } = null!;

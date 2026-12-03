@@ -37,9 +37,13 @@ namespace SystemService.BLL.Services.Competition
         public const int MaxPrepSeconds = 900;
         public const int MinTurnSeconds = 60;
         public const int MaxTurnSeconds = 600;
+        public const int MinTurnPrepSeconds = 0;
+        public const int MaxTurnPrepSeconds = 300;
 
-        public static string? ValidateTiming(int? prepSeconds, int? turnSeconds)
+        public static string? ValidateTiming(int? prepSeconds, int? turnSeconds, int? turnPrepSeconds = null)
         {
+            if (turnPrepSeconds is < MinTurnPrepSeconds or > MaxTurnPrepSeconds)
+                return $"TurnPrepSeconds must be between {MinTurnPrepSeconds} and {MaxTurnPrepSeconds}.";
             if (prepSeconds is < MinPrepSeconds or > MaxPrepSeconds)
                 return $"PrepSeconds must be between {MinPrepSeconds} and {MaxPrepSeconds}.";
             if (turnSeconds is < MinTurnSeconds or > MaxTurnSeconds)

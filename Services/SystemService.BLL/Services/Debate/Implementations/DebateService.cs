@@ -1175,7 +1175,7 @@ namespace SystemService.BLL.Services.Debate.Implementations
                 var nextSide = participant.Side == DebateSide.PRO ? DebateSide.CON : DebateSide.PRO;
                 if (!IsAiSide(session, nextSide))
                 {
-                    currentRound.StartTime = DebatePreparation.RoundStart(DateTime.UtcNow);
+                    currentRound.StartTime = DebatePreparation.RoundStart(session, DateTime.UtcNow);
                     await _debateRepository.UpdateRoundAsync(currentRound, cancellationToken);
                 }
             }
@@ -1188,7 +1188,7 @@ namespace SystemService.BLL.Services.Debate.Implementations
                 if (nextRound != null)
                 {
                     // the next round opens with its preparation minute
-                    nextRound.StartTime = DebatePreparation.RoundStart(DateTime.UtcNow);
+                    nextRound.StartTime = DebatePreparation.RoundStart(session, DateTime.UtcNow);
                     await _debateRepository.UpdateRoundAsync(nextRound, cancellationToken);
                 }
                 else
@@ -1691,7 +1691,7 @@ namespace SystemService.BLL.Services.Debate.Implementations
                 // The next speaker of this round gets their own preparation minute (the AI speaks at once)
                 if (!IsAiSide(session, followingTurn.Side))
                 {
-                    round.StartTime = DebatePreparation.RoundStart(now);
+                    round.StartTime = DebatePreparation.RoundStart(session, now);
                     await _debateRepository.UpdateRoundAsync(round, cancellationToken);
                 }
                 return argument;
@@ -1707,7 +1707,7 @@ namespace SystemService.BLL.Services.Debate.Implementations
             if (nextRound != null)
             {
                 // the next round opens with its first speaker's preparation minute; the AI speaks at once
-                nextRound.StartTime = IsAiSide(session, followingTurn!.Side) ? now : DebatePreparation.RoundStart(now);
+                nextRound.StartTime = IsAiSide(session, followingTurn!.Side) ? now : DebatePreparation.RoundStart(session, now);
                 await _debateRepository.UpdateRoundAsync(nextRound, cancellationToken);
             }
             else
@@ -1760,20 +1760,8 @@ namespace SystemService.BLL.Services.Debate.Implementations
             return ApiResponse<SubmitAiArgumentResponse>.SuccessResponse(response, message);
         }
 
-        /// <summary>
-        /// Length of the current preparation: the minute of DebatePreparation, except before round 1 of a competition
-        /// match, where it runs from the topic reveal (StartTime) to round 1 (the match's preparation time).
-        /// </summary>
-        private static int PreparationSecondsOf(DebateSession session)
-        {
-            var first = session.DebateRounds.FirstOrDefault(r => r.RoundNumber == 1);
-            if (session.StartTime.HasValue && first?.StartTime != null && CountArguments(session) == 0)
-            {
-                var seconds = (int)Math.Round((first.StartTime.Value - session.StartTime.Value).TotalSeconds);
-                if (seconds > DebatePreparation.Seconds) return seconds;
-            }
-            return DebatePreparation.Seconds;
-        }
+        /// <summary>Length of the current preparation (DebatePreparation.CurrentSeconds).</summary>
+        private static int PreparationSecondsOf(DebateSession session) => DebatePreparation.CurrentSeconds(session);
 
         /// <summary>Before the reveal a competition room shows neither the topic nor the side guides to the players and spectators.</summary>
         private static void HideTopic(DebateSessionResponse response)
@@ -2321,7 +2309,7 @@ namespace SystemService.BLL.Services.Debate.Implementations
         /// </summary>
         public async Task<bool> TryRevealTopicAsync(int debateSessionId, int? judgeUserId = null, CancellationToken cancellationToken = default)
         {
-            int prepSeconds, turnSeconds;
+            int prepSeconds, turnSeconds, turnPrepSeconds;
             using (var transaction = await _debateRepository.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken))
             {
                 try
@@ -2339,10 +2327,12 @@ namespace SystemService.BLL.Services.Debate.Implementations
 
                     prepSeconds = match.PrepSeconds ?? match.Competition.MatchPrepSeconds;
                     turnSeconds = match.TurnSeconds ?? match.Competition.MatchTurnSeconds;
+                    turnPrepSeconds = match.TurnPrepSeconds ?? match.Competition.MatchTurnPrepSeconds;
                     var now = DateTime.UtcNow;
                     // Each speaker turn is half a round (MapToSessionResponse), so a round lasts two turns
                     var claimed = await _debateRepository.ClaimAndStartSessionAsync(debateSessionId, now, now.AddSeconds(prepSeconds),
-                        match.CompetitionMatchId, cancellationToken, judgeUserId, roundDurationSeconds: turnSeconds * 2);
+                        match.CompetitionMatchId, cancellationToken, judgeUserId, roundDurationSeconds: turnSeconds * 2,
+                        turnPrepSeconds: turnPrepSeconds);
                     if (!claimed)
                     {
                         await transaction.RollbackAsync(cancellationToken);
@@ -2387,6 +2377,7 @@ namespace SystemService.BLL.Services.Debate.Implementations
                             preparationEndsAt = mapped.PreparationEndsAt,
                             prepSeconds,
                             turnSeconds,
+                            turnPrepSeconds,
                             serverTime = mapped.ServerTime,
                         }, audience.UserIds, CancellationToken.None);
                     }

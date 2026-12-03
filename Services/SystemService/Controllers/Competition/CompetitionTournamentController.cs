@@ -76,14 +76,16 @@ public sealed class CompetitionTournamentController : ControllerBase
 
     /// <summary>
     /// Organizer or panel judge: preparation time (topic reveal to round 1) and speaker-turn time of this match, in
-    /// seconds. Body { prepSeconds, turnSeconds }: null = the competition's default. 409 once the topic is revealed.
+    /// seconds, and the preparation before each speaker turn (between and within rounds). Body { prepSeconds, turnSeconds,
+    /// turnPrepSeconds }: null = the competition's default. 409 once the topic is revealed.
     /// </summary>
     [Authorize]
     [HttpPut("matches/{matchId:int}/timing")]
     public async Task<IActionResult> SetMatchTiming(int competitionId, int matchId, [FromBody] SetMatchTimingRequest request, CancellationToken ct)
     {
         if (ActorId is not int actor) return Unauthorized(ApiResponse<object>.FailureResponse("Unauthorized access."));
-        var result = await _service.SetMatchTimingAsync(competitionId, matchId, actor, request?.PrepSeconds, request?.TurnSeconds, ct);
+        var result = await _service.SetMatchTimingAsync(competitionId, matchId, actor, request?.PrepSeconds, request?.TurnSeconds,
+            request?.TurnPrepSeconds, ct);
         return result.Success ? Ok(result) : CompetitionHttpErrors.Map(this, result);
     }
 

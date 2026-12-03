@@ -48,7 +48,8 @@ namespace SystemService.DAL.Repositories.Debate.Interfaces
         // firstRoundStartTime: Round 1 starts after the preparation (later than startTime).
         /// <param name="judgeUserId">Competition match: becomes its judge when it has none yet.</param>
         /// <param name="roundDurationSeconds">Stored as the session's round length when given.</param>
-        Task<bool> ClaimAndStartSessionAsync(int debateSessionId, DateTime startTime, DateTime firstRoundStartTime, int? linkedMatchId = null, CancellationToken cancellationToken = default, int? judgeUserId = null, int? roundDurationSeconds = null);
+        /// <param name="turnPrepSeconds">Stored as the session's preparation before each speaker turn when given.</param>
+        Task<bool> ClaimAndStartSessionAsync(int debateSessionId, DateTime startTime, DateTime firstRoundStartTime, int? linkedMatchId = null, CancellationToken cancellationToken = default, int? judgeUserId = null, int? roundDurationSeconds = null, int? turnPrepSeconds = null);
 
         /// <summary>
         /// Competition match room: its ids, and whether the topic is hidden from this user (the debate has not started,

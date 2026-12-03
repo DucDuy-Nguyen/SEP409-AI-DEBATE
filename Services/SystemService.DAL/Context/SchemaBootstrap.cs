@@ -172,6 +172,13 @@ END",
     ALTER TABLE dbo.CompetitionMatches ADD PrepSeconds INT NULL, TurnSeconds INT NULL;",
             @"IF COL_LENGTH('dbo.DebateSessions', 'RoundDurationSeconds') IS NULL
     ALTER TABLE dbo.DebateSessions ADD RoundDurationSeconds INT NULL;",
+            // Scripts/SQL/20261203_TurnPrepTiming.sql
+            @"IF COL_LENGTH('dbo.Competitions', 'MatchTurnPrepSeconds') IS NULL
+    ALTER TABLE dbo.Competitions ADD MatchTurnPrepSeconds INT NOT NULL CONSTRAINT DF_Competitions_MatchTurnPrepSeconds DEFAULT (60);",
+            @"IF COL_LENGTH('dbo.CompetitionMatches', 'TurnPrepSeconds') IS NULL
+    ALTER TABLE dbo.CompetitionMatches ADD TurnPrepSeconds INT NULL;",
+            @"IF COL_LENGTH('dbo.DebateSessions', 'TurnPrepSeconds') IS NULL
+    ALTER TABLE dbo.DebateSessions ADD TurnPrepSeconds INT NULL;",
         };
 
         /// <summary>Scripts/SQL/20261203_TournamentCertificates.sql, without its GO separators.</summary>
@@ -224,6 +231,26 @@ END",
     CREATE INDEX [IX_TournamentCertificates_Status_IssuedAt] ON [dbo].[TournamentCertificates] ([Status], [IssuedAt]);",
         };
 
+        /// <summary>Scripts/SQL/20261203_AiHintUsages.sql.</summary>
+        private static readonly string[] AiHintUsages =
+        {
+            @"IF OBJECT_ID('dbo.AiHintUsages', 'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.AiHintUsages (
+        AiHintUsageId   BIGINT IDENTITY(1,1) NOT NULL CONSTRAINT PK_AiHintUsages PRIMARY KEY,
+        DebateSessionId INT            NOT NULL,
+        UserId          INT            NOT NULL,
+        RequestId       NVARCHAR(100)  NOT NULL,
+        Status          NVARCHAR(20)   NOT NULL,
+        ResponseJson    NVARCHAR(MAX)  NULL,
+        CreatedAt       DATETIME2      NOT NULL,
+        CompletedAt     DATETIME2      NULL
+    );
+END",
+            @"IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_AiHintUsages_DebateSessionId_UserId' AND object_id = OBJECT_ID('dbo.AiHintUsages'))
+    CREATE UNIQUE INDEX IX_AiHintUsages_DebateSessionId_UserId ON dbo.AiHintUsages (DebateSessionId, UserId);",
+        };
+
         public static async Task EnsureAsync(SystemDbContext db, CancellationToken ct = default)
         {
             if (!db.Database.IsSqlServer()) return;
@@ -240,6 +267,8 @@ END",
             foreach (var sql in TournamentCertificates)
                 await db.Database.ExecuteSqlRawAsync(sql, ct);
             foreach (var sql in MatchTiming)
+                await db.Database.ExecuteSqlRawAsync(sql, ct);
+            foreach (var sql in AiHintUsages)
                 await db.Database.ExecuteSqlRawAsync(sql, ct);
         }
     }

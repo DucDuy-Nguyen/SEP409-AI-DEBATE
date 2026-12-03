@@ -45,7 +45,7 @@ namespace SystemService.Tests.Organizer
 
             var all = await GetAsync(UserA, null);
             Assert.Equal(5, all.Count);
-            Assert.Equal(new[] { false, false, true, true, true }, all.Select(c => c.IsHistory)); // active ones first
+            Assert.Equal(new[] { false, false, false, true, true }, all.Select(c => c.IsHistory)); // active ones first
 
             var champion = all.Single(c => c.CompetitionId == won);
             Assert.Equal(("Champion", true, 2, 2, 0, 2, 2), (champion.Result, champion.IsHistory, champion.MatchesPlayed, champion.Wins, champion.Losses, champion.ReachedRound, champion.TotalRounds));
@@ -59,11 +59,20 @@ namespace SystemService.Tests.Organizer
             Assert.Equal(("Rejected", true), (all.Single(c => c.CompetitionId == rejected).Result, all.Single(c => c.CompetitionId == rejected).IsHistory));
 
             var teamEntry = all.Single(c => c.CompetitionId == team);
-            Assert.Equal(("Eliminated", true, "Team B", false, "Lost", "Team O"),
+            // knocked out, but the competition goes on: it stays with the active ones
+            Assert.Equal(("Eliminated", false, "Team B", false, "Lost", "Team O"),
                 (teamEntry.Result, teamEntry.IsHistory, teamEntry.TeamName, teamEntry.IsCaptain, teamEntry.Matches.Single().Outcome, teamEntry.Matches.Single().OpponentName));
 
-            Assert.Equal(new[] { ongoing, pending }.OrderBy(i => i), (await GetAsync(UserA, "active")).Select(c => c.CompetitionId).OrderBy(i => i));
-            Assert.Equal(new[] { won, rejected, team }.OrderBy(i => i), (await GetAsync(UserA, "HISTORY")).Select(c => c.CompetitionId).OrderBy(i => i));
+            Assert.Equal(new[] { ongoing, pending, team }.OrderBy(i => i), (await GetAsync(UserA, "active")).Select(c => c.CompetitionId).OrderBy(i => i));
+            Assert.Equal(new[] { won, rejected }.OrderBy(i => i), (await GetAsync(UserA, "HISTORY")).Select(c => c.CompetitionId).OrderBy(i => i));
+
+            // once it is over, it moves to the history
+            using (var context = _harness.CreateContext())
+            {
+                context.Competitions.Single(c => c.CompetitionId == team).Status = "Completed";
+                context.SaveChanges();
+            }
+            Assert.Equal(new[] { won, rejected, team }.OrderBy(i => i), (await GetAsync(UserA, "history")).Select(c => c.CompetitionId).OrderBy(i => i));
 
             // B: eliminated in the first, captain in the TEAM competition
             var b = await GetAsync(UserB, null);

@@ -181,6 +181,19 @@ namespace SystemService.Tests.Payment
             ctx.SaveChanges();
         }
 
+        /// <summary>The debate is now in round <paramref name="roundNumber"/> (the earlier rounds are over).</summary>
+        private void MoveToRound(int sessionId, int roundNumber)
+        {
+            using var ctx = CreateContext();
+            var now = DateTime.UtcNow;
+            foreach (var round in ctx.DebateRounds.Where(r => r.DebateSessionId == sessionId).ToList())
+            {
+                round.StartTime = round.RoundNumber <= roundNumber ? now.AddMinutes(round.RoundNumber - roundNumber - 1) : null;
+                round.EndTime = round.RoundNumber < roundNumber ? now.AddMinutes(round.RoundNumber - roundNumber) : null;
+            }
+            ctx.SaveChanges();
+        }
+
         private CreditService NewCreditService(SystemDbContext ctx, IAiEvaluatorClient? evaluator = null)
         {
             return new CreditService(
@@ -489,6 +502,7 @@ namespace SystemService.Tests.Payment
                 ctx.CompetitionMatchCheckIns.AddRange(
                     new SystemService.DAL.Entities.Competition.CompetitionMatchCheckIn { CompetitionMatchId = match.CompetitionMatchId, UserId = Member1Id },
                     new SystemService.DAL.Entities.Competition.CompetitionMatchCheckIn { CompetitionMatchId = match.CompetitionMatchId, UserId = Member2Id });
+                ctx.Competitions.Single(c => c.CompetitionId == compId).Status = "Ongoing"; // matches are played once it started
                 await ctx.SaveChangesAsync();
 
                 var debateService = NewDebateService(ctx);
@@ -613,32 +627,10 @@ namespace SystemService.Tests.Payment
                 Assert.Equal(0, evaluator.Calls);
             }
 
-            // Add Round 2 (REBUTTAL) and Round 3 (CLOSING)
-            using (var ctx = CreateContext())
-            {
-                ctx.DebateRounds.AddRange(
-                    new DebateRound { DebateSessionId = sessionId, RoundNumber = 2, RoundType = RoundType.REBUTTAL, StartTime = DateTime.UtcNow },
-                    new DebateRound { DebateSessionId = sessionId, RoundNumber = 3, RoundType = RoundType.CLOSING, StartTime = DateTime.UtcNow });
-                ctx.SaveChanges();
-            }
+            // The debate reaches Round 2 (REBUTTAL)
+            MoveToRound(sessionId, 2);
 
-            // Closing round (Round 3) is also rejected with AI_HINT_REBUTTAL_ONLY
-            using (var ctx = CreateContext())
-            {
-                var evaluator = new FakeAiEvaluatorClient();
-                var res = await NewCreditService(ctx, evaluator).RequestArgumentHintAsync(Member1Id, new AiHintRequest
-                {
-                    SessionId = sessionId,
-                    RoundNumber = 3,
-                    DraftText = "Closing draft",
-                    RequestId = $"closing-{Guid.NewGuid():N}"
-                });
-                Assert.False(res.Success);
-                Assert.Equal("AI_HINT_REBUTTAL_ONLY", res.Code);
-                Assert.Equal(0, evaluator.Calls);
-            }
-
-            // AI failure in Rebuttal does not touch wallet balance (AI Hint is free)
+            // AI failure in Rebuttal does not touch wallet balance (AI Hint is free), and frees the hint for a retry
             using (var ctx = CreateContext())
             {
                 var failingEvaluator = new FakeAiEvaluatorClient { FailCoach = true };
@@ -666,10 +658,191 @@ namespace SystemService.Tests.Payment
                     RoundNumber = 2,
                     RequestId = $"free-rebuttal-{Guid.NewGuid():N}"
                 });
-                Assert.True(res.Success);
+                Assert.True(res.Success, res.Message);
                 Assert.Equal(0, res.Data!.CreditsCharged);
                 Assert.Equal(0, res.Data.RemainingBalance);
             }
+
+            // Closing round (Round 3) is rejected with AI_HINT_REBUTTAL_ONLY
+            MoveToRound(sessionId, 3);
+            using (var ctx = CreateContext())
+            {
+                var evaluator = new FakeAiEvaluatorClient();
+                var res = await NewCreditService(ctx, evaluator).RequestArgumentHintAsync(Member2Id, new AiHintRequest
+                {
+                    SessionId = sessionId,
+                    RoundNumber = 3,
+                    DraftText = "Closing draft",
+                    RequestId = $"closing-{Guid.NewGuid():N}"
+                });
+                Assert.False(res.Success);
+                Assert.Equal("AI_HINT_REBUTTAL_ONLY", res.Code);
+                Assert.Equal(0, evaluator.Calls);
+            }
+        }
+
+        [Fact]
+        public async Task AiHint_OncePerDebaterPerDebate_SameHintReturnedAgain_EachDebaterHasTheirOwn()
+        {
+            int sessionId = await StartP2pAsync();
+            MoveToRound(sessionId, 2);
+
+            var evaluator = new FakeAiEvaluatorClient();
+            AiHintResponse first;
+            using (var ctx = CreateContext())
+            {
+                var res = await NewCreditService(ctx, evaluator).RequestArgumentHintAsync(Member1Id, new AiHintRequest
+                {
+                    SessionId = sessionId, RoundNumber = 2, RequestId = "tab-1"
+                });
+                Assert.True(res.Success, res.Message);
+                Assert.False(res.Data!.AlreadyProcessed);
+                first = res.Data;
+            }
+            int callsAfterFirst = evaluator.Calls;
+
+            // Another tab / device / direct call with a new requestId: no new AI call, the same hint
+            using (var ctx = CreateContext())
+            {
+                var again = await NewCreditService(ctx, evaluator).RequestArgumentHintAsync(Member1Id, new AiHintRequest
+                {
+                    SessionId = sessionId, DraftText = "A different draft", RequestId = "tab-2"
+                });
+                Assert.True(again.Success, again.Message);
+                Assert.True(again.Data!.AlreadyProcessed);
+                Assert.Equal(callsAfterFirst, evaluator.Calls);
+                Assert.Equal(first.RequestId, again.Data.RequestId);
+                Assert.Equal(first.Hint.IdeaDevelopment!.CoreClaim, again.Data.Hint.IdeaDevelopment!.CoreClaim);
+                Assert.Equal(first.Evaluation!.OverallScore, again.Data.Evaluation!.OverallScore);
+            }
+
+            // The opponent gets their own hint
+            using (var ctx = CreateContext())
+            {
+                var other = await NewCreditService(ctx, evaluator).RequestArgumentHintAsync(Member2Id, new AiHintRequest
+                {
+                    SessionId = sessionId, RoundNumber = 2, RequestId = "tab-1"
+                });
+                Assert.True(other.Success, other.Message);
+                Assert.False(other.Data!.AlreadyProcessed);
+            }
+            // After the Rebuttal (e.g. a reload in Round 3) the hint already given is still returned
+            MoveToRound(sessionId, 3);
+            using (var ctx = CreateContext())
+            {
+                var later = await NewCreditService(ctx, evaluator).RequestArgumentHintAsync(Member1Id, new AiHintRequest
+                {
+                    SessionId = sessionId, RequestId = "reload"
+                });
+                Assert.True(later.Success, later.Message);
+                Assert.True(later.Data!.AlreadyProcessed);
+            }
+            using var check = CreateContext();
+            Assert.Equal(2, check.AiHintUsages.Count(u => u.DebateSessionId == sessionId));
+        }
+
+        [Fact]
+        public async Task AiHint_TheCurrentRoundDecides_NotTheRoundTheClientNames()
+        {
+            int sessionId = await StartP2pAsync();
+            var evaluator = new FakeAiEvaluatorClient();
+
+            // Still in Round 1: asking for Round 2 is refused
+            using (var ctx = CreateContext())
+            {
+                var res = await NewCreditService(ctx, evaluator).RequestArgumentHintAsync(Member1Id, new AiHintRequest
+                {
+                    SessionId = sessionId, RoundNumber = 2, RequestId = "early"
+                });
+                Assert.Equal("AI_HINT_REBUTTAL_ONLY", res.Code);
+            }
+
+            // Round 2 under way: an argument of Round 1 is not the Rebuttal
+            MoveToRound(sessionId, 2);
+            int openingArgumentId;
+            using (var ctx = CreateContext())
+            {
+                var round1 = ctx.DebateRounds.Single(r => r.DebateSessionId == sessionId && r.RoundNumber == 1);
+                var participant = ctx.DebateParticipants.Single(p => p.DebateSessionId == sessionId && p.UserId == Member1Id);
+                var argument = new Argument { RoundId = round1.RoundId, ParticipantId = participant.ParticipantId, Content = "Opening", SubmittedAt = DateTime.UtcNow };
+                ctx.Arguments.Add(argument);
+                ctx.SaveChanges();
+                openingArgumentId = argument.ArgumentId;
+            }
+            using (var ctx = CreateContext())
+            {
+                var res = await NewCreditService(ctx, evaluator).RequestArgumentHintAsync(Member1Id, new AiHintRequest
+                {
+                    SessionId = sessionId, ArgumentId = openingArgumentId, RequestId = "old-argument"
+                });
+                Assert.Equal("AI_HINT_REBUTTAL_ONLY", res.Code);
+            }
+
+            // Round 3 under way: asking for Round 2 is refused
+            MoveToRound(sessionId, 3);
+            using (var ctx = CreateContext())
+            {
+                var res = await NewCreditService(ctx, evaluator).RequestArgumentHintAsync(Member1Id, new AiHintRequest
+                {
+                    SessionId = sessionId, RoundNumber = 2, RequestId = "late"
+                });
+                Assert.Equal("AI_HINT_REBUTTAL_ONLY", res.Code);
+            }
+            Assert.Equal(0, evaluator.Calls);
+        }
+
+        [Fact]
+        public async Task AiHint_BeingGenerated_IsInProgress_AnAbandonedOneIsTakenOver()
+        {
+            int sessionId = await StartP2pAsync();
+            MoveToRound(sessionId, 2);
+            using (var ctx = CreateContext())
+            {
+                ctx.AiHintUsages.Add(new AiHintUsage { DebateSessionId = sessionId, UserId = Member1Id, RequestId = "running", Status = AiHintUsageStatuses.Pending, CreatedAt = DateTime.UtcNow });
+                ctx.SaveChanges();
+            }
+            using (var ctx = CreateContext())
+            {
+                var busy = await NewCreditService(ctx, new FakeAiEvaluatorClient()).RequestArgumentHintAsync(Member1Id, new AiHintRequest
+                {
+                    SessionId = sessionId, RoundNumber = 2, RequestId = "second"
+                });
+                Assert.Equal("AI_HINT_IN_PROGRESS", busy.Code);
+                var action = await CreateCreditsController(NewCreditService(ctx, new FakeAiEvaluatorClient()), Member1Id)
+                    .RequestArgumentHint(new AiHintRequest { SessionId = sessionId, RoundNumber = 2, RequestId = "third-tab" }, CancellationToken.None);
+                Assert.Equal(StatusCodes.Status409Conflict, Assert.IsType<ConflictObjectResult>(action).StatusCode);
+            }
+
+            using (var ctx = CreateContext())
+            {
+                ctx.AiHintUsages.Single(u => u.DebateSessionId == sessionId).CreatedAt = DateTime.UtcNow.AddMinutes(-10); // crashed
+                ctx.SaveChanges();
+            }
+            using (var ctx = CreateContext())
+            {
+                var taken = await NewCreditService(ctx, new FakeAiEvaluatorClient()).RequestArgumentHintAsync(Member1Id, new AiHintRequest
+                {
+                    SessionId = sessionId, RoundNumber = 2, RequestId = "third"
+                });
+                Assert.True(taken.Success, taken.Message);
+            }
+            using var check = CreateContext();
+            var usage = check.AiHintUsages.Single(u => u.DebateSessionId == sessionId);
+            Assert.Equal((AiHintUsageStatuses.Completed, "third"), (usage.Status, usage.RequestId));
+        }
+
+        private async Task<int> StartP2pAsync()
+        {
+            using var ctx = CreateContext();
+            var debateService = NewDebateService(ctx);
+            var created = await debateService.CreateP2pSessionAsync(Member1Id, new CreateP2pSessionRequest
+            {
+                TopicId = 1, Title = "P2P", Topic = "P2P", UserSide = DebateSide.PRO, IsAI = false
+            });
+            int sessionId = created.Data!.SessionId;
+            await debateService.JoinP2pSessionAsync(Member2Id, sessionId, new JoinSessionRequest());
+            await debateService.StartDebateSessionAsync(Member1Id, sessionId);
+            return sessionId;
         }
 
         [Fact]
@@ -827,18 +1000,8 @@ namespace SystemService.Tests.Payment
             var orphanReqId = $"crash-req-{Guid.NewGuid():N}";
             var debitMarker = $"[HintReq:{orphanReqId}]";
 
-            // Add Round 2 (REBUTTAL) so auto-hint works with no draftText and is idempotent on same requestId
-            using (var ctx = CreateContext())
-            {
-                ctx.DebateRounds.Add(new DebateRound
-                {
-                    DebateSessionId = sessionId,
-                    RoundNumber = 2,
-                    RoundType = RoundType.REBUTTAL,
-                    StartTime = DateTime.UtcNow
-                });
-                ctx.SaveChanges();
-            }
+            // Round 2 (REBUTTAL) so auto-hint works with no draftText and is idempotent on same requestId
+            MoveToRound(sessionId, 2);
 
             using (var ctx = CreateContext())
             {

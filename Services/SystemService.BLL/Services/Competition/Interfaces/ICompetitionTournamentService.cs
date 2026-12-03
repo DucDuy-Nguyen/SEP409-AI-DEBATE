@@ -18,7 +18,8 @@ public interface ICompetitionTournamentService
     Task<ApiResponse<BracketResponse>> GetBracketAsync(int competitionId, CancellationToken ct = default, int? actorId = null, bool preview = false);
     Task<ApiResponse<MatchDetailResponse>> GetMatchDetailAsync(int competitionId, int matchId, int? actorId, CancellationToken ct = default);
     /// <summary>Owner or panel judge: preparation / turn time of one match (null = competition default), until the topic is revealed.</summary>
-    Task<ApiResponse<MatchTimingResponse>> SetMatchTimingAsync(int competitionId, int matchId, int actorId, int? prepSeconds, int? turnSeconds, CancellationToken ct = default);
+    Task<ApiResponse<MatchTimingResponse>> SetMatchTimingAsync(int competitionId, int matchId, int actorId, int? prepSeconds, int? turnSeconds,
+        int? turnPrepSeconds = null, CancellationToken ct = default);
     Task<ApiResponse<object>> AssignJudgeAsync(int competitionId, int matchId, int actorId, int judgeUserId, CancellationToken ct = default);
     Task<ApiResponse<MatchResultResponse>> GetMatchResultAsync(int competitionId, int matchId, int? actorId, CancellationToken ct = default);
     Task<ApiResponse<MatchReviewResponse>> GetReviewAsync(int competitionId, int matchId, int actorId, CancellationToken ct = default);

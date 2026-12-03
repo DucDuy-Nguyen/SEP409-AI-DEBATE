@@ -36,6 +36,8 @@ namespace SystemService.BLL.DTOs.Competition.Management
         public int MatchPrepSeconds { get; set; }
         /// <summary>Default time of one speaker turn (seconds); a match may override it.</summary>
         public int MatchTurnSeconds { get; set; }
+        /// <summary>Default preparation before each speaker turn (seconds); a match may override it.</summary>
+        public int MatchTurnPrepSeconds { get; set; }
         /// <summary>Actual start (null until the organiser starts it). StartDate is the planned start.</summary>
         public DateTime? StartedAt { get; set; }
         /// <summary>Actual end (null until the final is confirmed). EndDate is the planned end.</summary>

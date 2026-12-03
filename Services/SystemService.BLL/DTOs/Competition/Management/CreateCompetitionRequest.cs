@@ -22,6 +22,8 @@ namespace SystemService.BLL.DTOs.Competition.Management
         public int? MatchPrepSeconds { get; set; }
         /// <summary>Default time of one speaker turn in seconds (60-600, default 180).</summary>
         public int? MatchTurnSeconds { get; set; }
+        /// <summary>Default preparation before each speaker turn, between and within rounds (0-300 s, default 60).</summary>
+        public int? MatchTurnPrepSeconds { get; set; }
         public string? RequestId { get; set; }
     }
 }

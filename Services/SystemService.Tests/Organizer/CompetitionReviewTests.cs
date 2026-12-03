@@ -203,6 +203,32 @@ namespace SystemService.Tests.Organizer
                      || m.GetCustomAttributes(typeof(Microsoft.AspNetCore.Mvc.HttpPatchAttribute), false).Length > 0);
         }
 
+        [Fact]
+        public async Task PublicList_ShowsUpcomingAndOngoingOnly_PastOnRequest_AdminsSeeAll()
+        {
+            var ids = new Dictionary<string, int>();
+            foreach (var status in new[] { "Draft", "OpenRegistration", "RegistrationClosed", "Ongoing", "Completed", "Cancelled" })
+            {
+                int id = AddCompetition();
+                using var context = _harness.CreateContext();
+                var competition = context.Competitions.Single(c => c.CompetitionId == id);
+                competition.Status = status;
+                competition.ApprovalStatus = CompetitionApprovalStatuses.Approved;
+                context.SaveChanges();
+                ids[status] = id;
+            }
+            async Task<int[]> ListAsync(CompetitionQueryRequest query, bool admin = false)
+                => Succeeds(await Competitions().GetListAsync(query, default, admin)).Select(c => c.CompetitionId).OrderBy(i => i).ToArray();
+            int[] Of(params string[] statuses) => statuses.Select(s => ids[s]).OrderBy(i => i).ToArray();
+
+            Assert.Equal(Of("Draft", "OpenRegistration", "RegistrationClosed", "Ongoing"), await ListAsync(new CompetitionQueryRequest()));
+            Assert.Equal(Of("Completed", "Cancelled"), await ListAsync(new CompetitionQueryRequest { Scope = "past" }));
+            Assert.Equal(ids.Values.OrderBy(i => i).ToArray(), await ListAsync(new CompetitionQueryRequest { Scope = "ALL" }));
+            Assert.Equal(Of("Completed"), await ListAsync(new CompetitionQueryRequest { Status = "Completed" })); // an explicit status wins
+            Assert.Equal(ids.Values.OrderBy(i => i).ToArray(), await ListAsync(new CompetitionQueryRequest(), admin: true));
+            Assert.False((await Competitions().GetListAsync(new CompetitionQueryRequest { Scope = "soon" })).Success);
+        }
+
         [Theory]
         [InlineData("2026-12-04T03:00:00Z", "2026-12-09T03:00:00Z")] // Friday 10:00 VN -> Wednesday 10:00 VN
         [InlineData("2026-12-05T03:00:00Z", "2026-12-09T03:00:00Z")] // Saturday counts from Monday

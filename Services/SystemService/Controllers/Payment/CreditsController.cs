@@ -114,6 +114,7 @@ namespace SystemService.Controllers.Payment
                 DebateErrorCodes.NotParticipant => StatusCode(StatusCodes.Status403Forbidden, result),
                 DebateErrorCodes.HintNotAllowedInCompetition => StatusCode(StatusCodes.Status403Forbidden, result),
                 "DUPLICATE_REQUEST" => Conflict(result),
+                "AI_HINT_IN_PROGRESS" => Conflict(result),
                 "AI_HINT_FAILED" => StatusCode(StatusCodes.Status502BadGateway, result),
                 _ => BadRequest(result)
             };

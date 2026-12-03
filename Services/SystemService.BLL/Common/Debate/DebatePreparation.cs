@@ -21,6 +21,31 @@ namespace SystemService.BLL.Common.Debate
         /// <summary>The start of a round that becomes the current one at <paramref name="now"/>: after its preparation.</summary>
         public static DateTime RoundStart(DateTime now) => now.AddSeconds(Seconds);
 
+        /// <summary>Preparation before each speaker turn of this debate: a competition match sets its own (TurnPrepSeconds).</summary>
+        public static int TurnSecondsOf(DebateSession session) => session.TurnPrepSeconds is >= 0 ? session.TurnPrepSeconds.Value : Seconds;
+
+        /// <summary>The start of the next speaker turn of <paramref name="session"/> passed to a person at <paramref name="now"/>.</summary>
+        public static DateTime RoundStart(DebateSession session, DateTime now) => now.AddSeconds(TurnSecondsOf(session));
+
+        /// <summary>
+        /// Length of the current preparation: the turn preparation, except before round 1 of a competition match, where
+        /// it runs from the topic reveal (session StartTime) to round 1 (the match's preparation time).
+        /// </summary>
+        public static int CurrentSeconds(DebateSession session)
+        {
+            var turn = TurnSecondsOf(session);
+            var first = session.DebateRounds.FirstOrDefault(r => r.RoundNumber == 1);
+            // No argument yet in the whole debate (the rounds are loaded with their arguments, as before)
+            if (session.StartTime.HasValue && first?.StartTime != null && session.DebateRounds.Sum(r => r.Arguments.Count) == 0)
+            {
+                var seconds = Math.Max(0, (int)Math.Round((first.StartTime.Value - session.StartTime.Value).TotalSeconds));
+                // A competition match (its own turn preparation) shows its reveal preparation, even shorter than a turn's;
+                // other rooms keep at least the usual minute (an AI practice that skipped it)
+                if (session.TurnPrepSeconds.HasValue || seconds > turn) return seconds;
+            }
+            return turn;
+        }
+
         /// <summary>The round under way or in its preparation: started (StartTime set) and not ended.</summary>
         public static DebateRound? CurrentRound(DebateSession session) =>
             session.DebateRounds

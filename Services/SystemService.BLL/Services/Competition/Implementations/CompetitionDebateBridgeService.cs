@@ -397,9 +397,7 @@ namespace SystemService.BLL.Services.Competition.Implementations
                 StartedAt = DebatePreparation.AsUtc(session.StartTime),
                 EndedAt = session.EndTime,
                 // Before round 1 the preparation runs from the topic reveal (StartTime) to round 1
-                PreparationSeconds = session.StartTime.HasValue && currentRound?.StartTime != null
-                    ? Math.Max(DebatePreparation.Seconds, (int)Math.Round((currentRound.StartTime.Value - session.StartTime.Value).TotalSeconds))
-                    : DebatePreparation.Seconds,
+                PreparationSeconds = DebatePreparation.CurrentSeconds(session),
                 PreparationEndsAt = DebatePreparation.EndsAt(session),
                 IsPreparing = isPreparing,
                 CanSkipPreparation = false,

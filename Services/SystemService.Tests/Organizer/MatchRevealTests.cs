@@ -1,5 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
+using SystemService.BLL.DTOs.Competition.Management;
 using SystemService.BLL.Services.Competition;
+using SystemService.DAL.Repositories.Identity.Implementations;
 using SystemService.BLL.Services.Competition.Implementations;
 using SystemService.BLL.Services.Competition.Interfaces;
 using SystemService.DAL.Entities.Competition;
@@ -153,6 +155,88 @@ namespace SystemService.Tests.Organizer
             var locked = await Tournament().SetMatchTimingAsync(_comp, _match, Owner, 300, 180);
             Assert.Equal(CompetitionErrorCodes.Conflict, locked.Errors);
             Assert.True((await Tournament().GetMatchDetailAsync(_comp, _match, Owner)).Data!.Timing!.Locked);
+        }
+
+        [Fact]
+        public async Task TurnPreparation_SetByCompetitionOrMatch_AppliesBeforeEveryTurnAfterTheOpening()
+        {
+            Assert.Equal(CompetitionErrorCodes.BadRequest, (await Tournament().SetMatchTimingAsync(_comp, _match, Owner, null, null, 301)).Errors);
+            Assert.Equal(CompetitionErrorCodes.BadRequest, (await Tournament().SetMatchTimingAsync(_comp, _match, Owner, null, null, -1)).Errors);
+            using (var context = _harness.CreateContext())
+            {
+                context.Competitions.Single(c => c.CompetitionId == _comp).MatchTurnPrepSeconds = 45;
+                context.SaveChanges();
+            }
+            var byDefault = (await Tournament().GetMatchDetailAsync(_comp, _match, Owner)).Data!.Timing!;
+            Assert.Equal(((int?)null, 45), (byDefault.TurnPrepSeconds, byDefault.EffectiveTurnPrepSeconds));
+            var set = await Tournament().SetMatchTimingAsync(_comp, _match, Owner, 120, null, 30);
+            Assert.True(set.Success, set.Message);
+            Assert.Equal(((int?)30, 30), (set.Data!.TurnPrepSeconds, set.Data.EffectiveTurnPrepSeconds));
+
+            int sessionId = await PrepareAsync(Owner);
+            await CheckInAsync(UserA);
+            await CheckInAsync(UserB);
+            Assert.Equal(30, Session(sessionId).TurnPrepSeconds);
+            Assert.Equal(120, (await _harness.NewService().GetSessionDetailsAsync(UserA, sessionId)).Data!.PreparationSeconds); // the reveal preparation
+
+            // PRO opens; CON gets the match's 30 s instead of the usual minute
+            var before = DateTime.UtcNow;
+            Assert.True((await _harness.UserSubmitsAsync(UserA, sessionId, "Opening PRO")).Success);
+            using (var context = _harness.CreateContext())
+            {
+                var round1 = context.DebateRounds.Single(r => r.DebateSessionId == sessionId && r.RoundNumber == 1);
+                Assert.InRange((round1.StartTime!.Value - before).TotalSeconds, 29, 32);
+            }
+            var details = (await _harness.NewService().GetSessionDetailsAsync(UserB, sessionId)).Data!;
+            Assert.Equal((30, true), (details.PreparationSeconds, details.IsPreparing));
+
+            // and the next round opens with it too
+            before = DateTime.UtcNow;
+            Assert.True((await _harness.UserSubmitsAsync(UserB, sessionId, "Opening CON")).Success);
+            using (var context = _harness.CreateContext())
+            {
+                var round2 = context.DebateRounds.Single(r => r.DebateSessionId == sessionId && r.RoundNumber == 2);
+                Assert.InRange((round2.StartTime!.Value - before).TotalSeconds, 29, 32);
+            }
+        }
+
+        [Fact]
+        public async Task TurnPreparation_Zero_TheNextSpeakerGoesAtOnce_ARevealShorterThanATurnIsShownAsIs()
+        {
+            Assert.True((await Tournament().SetMatchTimingAsync(_comp, _match, Owner, 60, null, 0)).Success);
+            int sessionId = await PrepareAsync(Owner);
+            await CheckInAsync(UserA);
+            await CheckInAsync(UserB);
+            Assert.Equal(60, (await _harness.NewService().GetSessionDetailsAsync(UserA, sessionId)).Data!.PreparationSeconds);
+
+            Assert.True((await _harness.UserSubmitsAsync(UserA, sessionId, "Opening PRO")).Success);
+            var details = (await _harness.NewService().GetSessionDetailsAsync(UserB, sessionId)).Data!;
+            Assert.Equal((0, false), (details.PreparationSeconds, details.IsPreparing));
+            _harness.AutoEndPreparation = false; // nothing to wait for
+            Assert.True((await _harness.UserSubmitsAsync(UserB, sessionId, "Opening CON")).Success);
+        }
+
+        [Fact]
+        public async Task TurnPreparation_RevealShorterThanATurn_ShowsTheRevealPreparation()
+        {
+            Assert.True((await Tournament().SetMatchTimingAsync(_comp, _match, Owner, 60, null, 120)).Success);
+            int sessionId = await PrepareAsync(Owner);
+            await CheckInAsync(UserA);
+            await CheckInAsync(UserB);
+            Assert.Equal(60, (await _harness.NewService().GetSessionDetailsAsync(UserA, sessionId)).Data!.PreparationSeconds);
+        }
+
+        [Fact]
+        public async Task CompetitionTurnPreparation_CreatePatchValidation()
+        {
+            using var context = _harness.CreateContext();
+            var service = new CompetitionService(new CompetitionRepository(context), new DebateFormatRepository(context), new UserRepository(context),
+                new CompetitionRegistrationRepository(context), new CompetitionTeamRepository(context));
+            Assert.False((await service.PatchAsync(_comp, Owner, new PatchCompetitionRequest { MatchTurnPrepSeconds = 301 })).Success);
+            Assert.False((await service.PatchAsync(_comp, Owner, new PatchCompetitionRequest { MatchTurnPrepSeconds = null })).Success);
+            var patched = await service.PatchAsync(_comp, Owner, new PatchCompetitionRequest { MatchTurnPrepSeconds = 90 });
+            Assert.True(patched.Success, patched.Message);
+            Assert.Equal(90, patched.Data!.MatchTurnPrepSeconds);
         }
 
         [Fact]

@@ -27,9 +27,9 @@ namespace SystemService.BLL.Services.Payment.Implementations
 {
     public class CreditService : ICreditService
     {
-        private static readonly ConcurrentDictionary<string, SemaphoreSlim> _hintLocks = new();
-        private static readonly ConcurrentDictionary<string, AiHintResponse> _completedHintCache = new();
         private static readonly TimeSpan AiHintTimeout = TimeSpan.FromSeconds(60);
+        // A Pending hint older than this was abandoned (crash, restart): a new request may take it over
+        private static readonly TimeSpan AiHintPendingTimeout = TimeSpan.FromMinutes(3);
 
         private readonly SystemDbContext _context;
         private readonly IRewardRepository _rewardRepository;
@@ -90,7 +90,7 @@ namespace SystemService.BLL.Services.Payment.Implementations
 
             var items = new List<CreditPriceRuleItemDto>
             {
-                BuildRuleItem(ruleLookup, CreditRuleCodes.AiHint, aiHint, "AI Hint / Hướng dẫn lập luận (mỗi lần)", true, "Usage"),
+                BuildRuleItem(ruleLookup, CreditRuleCodes.AiHint, aiHint, "AI Hint miễn phí (1 lần ở vòng Phản biện)", true, "Usage"),
                 new()
                 {
                     RuleCode = "P2P_1V1",
@@ -293,80 +293,120 @@ namespace SystemService.BLL.Services.Payment.Implementations
                     DebateErrorCodes.NotParticipant);
             }
 
-            var cacheKey = $"{userId}:{request.SessionId}:{requestId}";
-            var semaphore = _hintLocks.GetOrAdd(cacheKey, _ => new SemaphoreSlim(1, 1));
-            await semaphore.WaitAsync(cancellationToken);
-            try
+            // One free hint per debater per debate: asking again (another tab, device, reload) returns the same hint
+            var existing = await _context.AiHintUsages
+                .FirstOrDefaultAsync(u => u.DebateSessionId == session.DebateSessionId && u.UserId == userId, cancellationToken);
+            if (existing?.Status == AiHintUsageStatuses.Completed)
             {
-                if (_completedHintCache.TryGetValue(cacheKey, out var cached))
+                var replay = await ReplayHintAsync(existing, userId, cancellationToken);
+                if (replay != null) return replay;
+            }
+
+            // Only while the current round of the debate is the Rebuttal (round 2), whatever round the client names:
+            // the round under way or in its preparation minute
+            var currentRound = DebatePreparation.CurrentRound(session);
+            if (currentRound == null || currentRound.RoundType != RoundType.REBUTTAL)
+            {
+                return RebuttalOnly();
+            }
+
+            // Resolve target round & argument BEFORE invoking AI Evaluator.
+            var target = ResolveHintTarget(session, participant, request, currentRound);
+            if (!target.Success)
+            {
+                return ApiResponse<AiHintResponse>.FailureWithCode(target.ErrorMessage!, DebateErrorCodes.InvalidRequest);
+            }
+            if (target.RoundNumber != currentRound.RoundNumber)
+            {
+                return RebuttalOnly();
+            }
+
+            var now = DateTime.UtcNow;
+            if (existing != null)
+            {
+                if (existing.Status != AiHintUsageStatuses.Completed && existing.CreatedAt > now - AiHintPendingTimeout)
                 {
-                    var latestWallet = await _walletRepository.GetOrCreateWalletByUserIdAsync(userId, cancellationToken);
-                    var replayResponse = new AiHintResponse
-                    {
-                        SessionId = cached.SessionId,
-                        ArgumentId = cached.ArgumentId,
-                        RequestId = cached.RequestId,
-                        CreditsCharged = cached.CreditsCharged,
-                        RemainingBalance = latestWallet.Balance,
-                        AlreadyProcessed = true,
-                        Hint = cached.Hint,
-                        Evaluation = cached.Evaluation
-                    };
-                    return ApiResponse<AiHintResponse>.SuccessResponse(replayResponse, "AI Hint retrieved (idempotent replay).");
+                    return HintInProgress();
                 }
-
-                // Resolve target round & argument BEFORE invoking AI Evaluator.
-                var target = ResolveHintTarget(session, participant, request);
-                if (!target.Success)
-                {
-                    return ApiResponse<AiHintResponse>.FailureWithCode(target.ErrorMessage!, DebateErrorCodes.InvalidRequest);
-                }
-
-                // AI Hint is only available during the Rebuttal round (not Opening or Closing).
-                if (!string.Equals(target.StageStr, "rebuttal", StringComparison.OrdinalIgnoreCase))
-                {
-                    return ApiResponse<AiHintResponse>.FailureWithCode(
-                        "AI Hint chỉ khả dụng ở vòng Phản biện (Rebuttal).",
-                        "AI_HINT_REBUTTAL_ONLY");
-                }
-
-                // AI Hint is free (0 reward points / credits).
-                const long hintCost = 0;
-                var wallet = await _walletRepository.GetOrCreateWalletByUserIdAsync(userId, cancellationToken);
-                long currentBalance = wallet.Balance;
-
-                // Call AI Evaluator outside any DB transaction.
+                // Abandoned (or unreadable): delete it first, on its own, so the insert below cannot meet it on the
+                // unique index; a concurrent taker finds the row already gone and loses
+                _context.AiHintUsages.Remove(existing);
                 try
                 {
-                    using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-                    timeoutCts.CancelAfter(AiHintTimeout);
+                    await _context.SaveChangesAsync(cancellationToken);
+                }
+                catch (DbUpdateConcurrencyException)
+                {
+                    _context.ChangeTracker.Clear();
+                    return HintInProgress();
+                }
+            }
 
-                    var evalReq = new EvaluateArgumentRequest(
-                        Motion: target.Motion,
-                        Side: target.SideStr,
-                        Stage: target.StageStr,
-                        ArgumentText: target.ArgumentText,
-                        OpponentArgumentText: target.OpponentArgumentText,
-                        DeliveryAnalytics: null);
+            var usage = new AiHintUsage
+            {
+                DebateSessionId = session.DebateSessionId,
+                UserId = userId,
+                RequestId = requestId,
+                Status = AiHintUsageStatuses.Pending,
+                CreatedAt = now
+            };
+            _context.AiHintUsages.Add(usage);
+            try
+            {
+                await _context.SaveChangesAsync(cancellationToken);
+            }
+            catch (DbUpdateException)
+            {
+                // Another request of this debater holds the hint (unique (DebateSessionId, UserId))
+                _context.ChangeTracker.Clear();
+                var winner = await _context.AiHintUsages.AsNoTracking()
+                    .FirstOrDefaultAsync(u => u.DebateSessionId == session.DebateSessionId && u.UserId == userId, cancellationToken);
+                return winner?.Status == AiHintUsageStatuses.Completed
+                    ? await ReplayHintAsync(winner, userId, cancellationToken) ?? HintInProgress()
+                    : HintInProgress();
+            }
 
-                    var evalRes = await _aiEvaluatorClient.EvaluateArgumentAsync(evalReq, timeoutCts.Token);
-                    if (evalRes == null || evalRes.Criteria == null || evalRes.Criteria.Count == 0)
-                    {
-                        throw new InvalidOperationException("AI Evaluator returned an invalid argument evaluation.");
-                    }
+            // Call AI Evaluator outside any DB transaction. AI Hint is free (0 reward points / credits).
+            try
+            {
+                using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                timeoutCts.CancelAfter(AiHintTimeout);
 
-                    var ragTopic = TopicCategories.EvidenceTopic(session.Topic?.Category);
-                    var coachReq = new ArgumentCoachingRequest(
-                        evalReq with { Topic = ragTopic },
-                        evalRes);
-                    var coachRes = await _aiEvaluatorClient.CoachArgumentAsync(coachReq, timeoutCts.Token);
+                var evalReq = new EvaluateArgumentRequest(
+                    Motion: target.Motion,
+                    Side: target.SideStr,
+                    Stage: target.StageStr,
+                    ArgumentText: target.ArgumentText,
+                    OpponentArgumentText: target.OpponentArgumentText,
+                    DeliveryAnalytics: null);
 
-                    if (coachRes == null || coachRes.FocusCriteria == null || coachRes.FocusCriteria.Count == 0 || coachRes.IdeaDevelopment == null)
-                    {
-                        throw new InvalidOperationException("AI Evaluator returned an empty coaching hint.");
-                    }
+                var evalRes = await _aiEvaluatorClient.EvaluateArgumentAsync(evalReq, timeoutCts.Token);
+                if (evalRes == null || evalRes.Criteria == null || evalRes.Criteria.Count == 0)
+                {
+                    throw new InvalidOperationException("AI Evaluator returned an invalid argument evaluation.");
+                }
 
-                    var evaluationDto = new SingleArgumentEvaluationResponse
+                var ragTopic = TopicCategories.EvidenceTopic(session.Topic?.Category);
+                var coachReq = new ArgumentCoachingRequest(
+                    evalReq with { Topic = ragTopic },
+                    evalRes);
+                var coachRes = await _aiEvaluatorClient.CoachArgumentAsync(coachReq, timeoutCts.Token);
+
+                if (coachRes == null || coachRes.FocusCriteria == null || coachRes.FocusCriteria.Count == 0 || coachRes.IdeaDevelopment == null)
+                {
+                    throw new InvalidOperationException("AI Evaluator returned an empty coaching hint.");
+                }
+
+                var hintResponse = new AiHintResponse
+                {
+                    SessionId = session.DebateSessionId,
+                    ArgumentId = target.ArgumentId,
+                    RequestId = requestId,
+                    CreditsCharged = 0,
+                    RemainingBalance = await WalletBalanceAsync(userId, cancellationToken),
+                    AlreadyProcessed = false,
+                    Hint = coachRes,
+                    Evaluation = new SingleArgumentEvaluationResponse
                     {
                         ArgumentId = target.ArgumentId ?? 0,
                         SessionId = session.DebateSessionId,
@@ -380,116 +420,70 @@ namespace SystemService.BLL.Services.Payment.Implementations
                         Strengths = evalRes.Strengths,
                         Weaknesses = evalRes.Weaknesses,
                         Suggestions = evalRes.Suggestions
-                    };
+                    }
+                };
 
-                    var hintResponse = new AiHintResponse
-                    {
-                        SessionId = session.DebateSessionId,
-                        ArgumentId = target.ArgumentId,
-                        RequestId = requestId,
-                        CreditsCharged = hintCost,
-                        RemainingBalance = currentBalance,
-                        AlreadyProcessed = false,
-                        Hint = coachRes,
-                        Evaluation = evaluationDto
-                    };
-
-                    _completedHintCache[cacheKey] = hintResponse;
-                    return ApiResponse<AiHintResponse>.SuccessResponse(hintResponse, "Lấy gợi ý AI thành công.");
-                }
-                catch (Exception ex)
-                {
-                    _logger?.LogError(ex, "AI Hint failed for user {UserId}, session {SessionId}, requestId {RequestId}.",
-                        userId, session.DebateSessionId, requestId);
-
-                    return ApiResponse<AiHintResponse>.FailureWithCode(
-                        "Không thể tạo gợi ý AI lúc này. Vui lòng thử lại sau.",
-                        "AI_HINT_FAILED");
-                }
+                usage.Status = AiHintUsageStatuses.Completed;
+                usage.ResponseJson = System.Text.Json.JsonSerializer.Serialize(hintResponse);
+                usage.CompletedAt = DateTime.UtcNow;
+                await _context.SaveChangesAsync(CancellationToken.None);
+                return ApiResponse<AiHintResponse>.SuccessResponse(hintResponse, "Lấy gợi ý AI thành công.");
             }
-            finally
+            catch (Exception ex)
             {
-                semaphore.Release();
+                _logger?.LogError(ex, "AI Hint failed for user {UserId}, session {SessionId}, requestId {RequestId}.",
+                    userId, session.DebateSessionId, requestId);
+                await ReleaseHintAsync(usage);
+
+                return ApiResponse<AiHintResponse>.FailureWithCode(
+                    "Không thể tạo gợi ý AI lúc này. Vui lòng thử lại sau.",
+                    "AI_HINT_FAILED");
             }
         }
 
-        private async Task<long> RefundHintChargeAsync(
-            int userId,
-            int walletId,
-            int sessionId,
-            long amount,
-            string refundMarker)
+        private static ApiResponse<AiHintResponse> RebuttalOnly() => ApiResponse<AiHintResponse>.FailureWithCode(
+            "AI Hint chỉ khả dụng ở vòng Phản biện (Rebuttal).", "AI_HINT_REBUTTAL_ONLY");
+
+        private static ApiResponse<AiHintResponse> HintInProgress() => ApiResponse<AiHintResponse>.FailureWithCode(
+            "Gợi ý AI của bạn đang được tạo. Vui lòng chờ trong giây lát.", "AI_HINT_IN_PROGRESS");
+
+        private async Task<long> WalletBalanceAsync(int userId, CancellationToken cancellationToken)
+            => await _context.Wallets.AsNoTracking().Where(w => w.UserId == userId).Select(w => w.Balance).FirstOrDefaultAsync(cancellationToken);
+
+        /// <summary>The debater's hint of this debate, already given: the same content (AlreadyProcessed). Null when it cannot be read.</summary>
+        private async Task<ApiResponse<AiHintResponse>?> ReplayHintAsync(AiHintUsage usage, int userId, CancellationToken cancellationToken)
         {
-            await using var refundTx = await _context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, CancellationToken.None);
+            AiHintResponse? stored = null;
             try
             {
-                var wallet = await _walletRepository.GetByIdForUpdateAsync(walletId, CancellationToken.None);
-                if (wallet == null)
-                {
-                    await refundTx.RollbackAsync(CancellationToken.None);
-                    return 0;
-                }
-
-                var existingRefund = await _walletRepository.GetTransactionByIdempotencyAsync(
-                    wallet.WalletId, "AIHint", refundMarker, CancellationToken.None);
-                if (existingRefund != null)
-                {
-                    await refundTx.CommitAsync(CancellationToken.None);
-                    return wallet.Balance;
-                }
-
-                long balanceBefore = wallet.Balance;
-                long balanceAfter = balanceBefore + amount;
-                wallet.Balance = balanceAfter;
-                wallet.UpdatedAt = DateTime.UtcNow;
-
-                await _walletRepository.UpdateWalletAsync(wallet, CancellationToken.None);
-
-                var refundLedger = new WalletTransaction
-                {
-                    WalletId = wallet.WalletId,
-                    TransactionType = "Credit",
-                    SourceType = "Refund",
-                    Amount = amount,
-                    BalanceBefore = balanceBefore,
-                    BalanceAfter = balanceAfter,
-                    ReferenceType = "AIHint",
-                    ReferenceId = sessionId,
-                    Description = $"Refund AI Hint ({CreditRuleCodes.AiHint}) user #{userId} session #{sessionId} {refundMarker}",
-                    CreatedAt = DateTime.UtcNow
-                };
-                await _walletRepository.AddTransactionAsync(refundLedger, CancellationToken.None);
-
-                await refundTx.CommitAsync(CancellationToken.None);
-
-                if (_creditNotifier != null)
-                {
-                    _ = _creditNotifier.NotifyCreditBalanceUpdatedAsync(
-                        userId, balanceAfter, balanceBefore, amount, refundLedger.WalletTransactionId, sessionId.ToString(), "REFUND_AI_HINT_ERROR", CancellationToken.None);
-                    _ = _creditNotifier.NotifyCreditTransactionCreatedAsync(
-                        userId,
-                        new
-                        {
-                            transactionId = refundLedger.WalletTransactionId,
-                            walletId = wallet.WalletId,
-                            amount = amount,
-                            type = "Credit",
-                            sourceType = "Refund",
-                            balanceAfter = balanceAfter,
-                            description = refundLedger.Description,
-                            createdAt = refundLedger.CreatedAt
-                        },
-                        CancellationToken.None);
-                }
-
-                return balanceAfter;
+                stored = string.IsNullOrWhiteSpace(usage.ResponseJson)
+                    ? null
+                    : System.Text.Json.JsonSerializer.Deserialize<AiHintResponse>(usage.ResponseJson);
             }
-            catch (Exception refundEx)
+            catch (System.Text.Json.JsonException ex)
             {
-                _logger?.LogCritical(refundEx, "Failed to refund AI Hint charge for user {UserId}, session {SessionId}, marker {Marker}",
-                    userId, sessionId, refundMarker);
-                await refundTx.RollbackAsync(CancellationToken.None);
-                throw;
+                _logger?.LogWarning(ex, "Stored AI Hint {UsageId} cannot be read; it will be generated again.", usage.AiHintUsageId);
+            }
+            if (stored?.Hint == null) return null;
+            stored.AlreadyProcessed = true;
+            stored.CreditsCharged = 0;
+            stored.RemainingBalance = await WalletBalanceAsync(userId, cancellationToken);
+            return ApiResponse<AiHintResponse>.SuccessResponse(stored, "Bạn đã nhận gợi ý AI của phiên này (mỗi phiên 1 lần).");
+        }
+
+        /// <summary>The generation failed: free the debater's hint so a later request may try again.</summary>
+        private async Task ReleaseHintAsync(AiHintUsage usage)
+        {
+            try
+            {
+                _context.AiHintUsages.Remove(usage);
+                await _context.SaveChangesAsync(CancellationToken.None);
+            }
+            catch (Exception releaseEx)
+            {
+                // Left Pending: taken over after AiHintPendingTimeout
+                _logger?.LogWarning(releaseEx, "Could not release the AI Hint of user {UserId}, session {SessionId}.", usage.UserId, usage.DebateSessionId);
+                _context.ChangeTracker.Clear();
             }
         }
 
@@ -534,7 +528,7 @@ namespace SystemService.BLL.Services.Payment.Implementations
             string ArgumentText,
             string? OpponentArgumentText);
 
-        private static HintTargetResult ResolveHintTarget(DebateSession session, DebateParticipant participant, AiHintRequest request)
+        private static HintTargetResult ResolveHintTarget(DebateSession session, DebateParticipant participant, AiHintRequest request, DebateRound currentRound)
         {
             var motion = SystemService.BLL.Common.Debate.DebateSideGuide.ResolveMotion(session.Topic);
             var sideStr = (participant.Side == DebateSide.PRO || participant.Side == DebateSide.Affirmative) ? "pro" : "con";
@@ -575,13 +569,11 @@ namespace SystemService.BLL.Services.Payment.Implementations
             }
             else if (!string.IsNullOrWhiteSpace(request.DraftText))
             {
-                targetRound = session.DebateRounds.OrderBy(r => r.RoundNumber).FirstOrDefault(r => !r.EndTime.HasValue)
-                    ?? session.DebateRounds.OrderByDescending(r => r.RoundNumber).FirstOrDefault();
+                targetRound = currentRound;
             }
             else
             {
-                targetRound = session.DebateRounds.OrderBy(r => r.RoundNumber).FirstOrDefault(r => !r.EndTime.HasValue)
-                    ?? session.DebateRounds.OrderByDescending(r => r.RoundNumber).FirstOrDefault();
+                targetRound = currentRound;
 
                 var latest = session.DebateRounds
                     .OrderByDescending(r => r.RoundNumber)

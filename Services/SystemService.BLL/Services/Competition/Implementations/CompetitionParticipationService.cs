@@ -125,7 +125,9 @@ namespace SystemService.BLL.Services.Competition.Implementations
                 };
                 bool champion = matches.Any(m => m.IsFinal && m.Dto.Outcome is "Won" or "Bye" && PlayedMatchStatuses.Contains(m.Dto.Status));
                 dto.Result = ResultOf(entry.Status, competition.Status, dto.Losses, champion);
-                dto.IsHistory = dto.Result is not ("Active" or "Pending" or "Forming");
+                // Knocked out of a competition still under way: it stays with the active ones (follow the bracket) until it ends
+                dto.IsHistory = dto.Result is not ("Active" or "Pending" or "Forming")
+                    && !(dto.Result == "Eliminated" && competition.Status is not ("Completed" or "Cancelled"));
                 return dto;
             })
             .Where(d => scope == "all" || (scope == "history") == d.IsHistory)

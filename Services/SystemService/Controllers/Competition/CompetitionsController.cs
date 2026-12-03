@@ -71,8 +71,10 @@ namespace SystemService.Controllers.Competition
         [HttpGet]
         public async Task<IActionResult> GetList([FromQuery] CompetitionQueryRequest query, CancellationToken cancellationToken)
         {
+            // The organizers' management page lists their past competitions too
+            if (string.IsNullOrWhiteSpace(query.Scope) && User.IsInRole("Organizer")) query.Scope = "all";
             var result = await _competitionService.GetListAsync(query, cancellationToken, User.IsInRole("Admin"));
-            return Ok(result);
+            return result.Success ? Ok(result) : BadRequest(result);
         }
 
         [HttpGet("{id}")]

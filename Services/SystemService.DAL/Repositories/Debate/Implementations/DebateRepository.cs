@@ -357,7 +357,7 @@ namespace SystemService.DAL.Repositories.Debate.Implementations
             return (match.CompetitionId, match.CompetitionMatchId, hidden);
         }
 
-        public async Task<bool> ClaimAndStartSessionAsync(int debateSessionId, DateTime startTime, DateTime firstRoundStartTime, int? linkedMatchId = null, CancellationToken cancellationToken = default, int? judgeUserId = null, int? roundDurationSeconds = null)
+        public async Task<bool> ClaimAndStartSessionAsync(int debateSessionId, DateTime startTime, DateTime firstRoundStartTime, int? linkedMatchId = null, CancellationToken cancellationToken = default, int? judgeUserId = null, int? roundDurationSeconds = null, int? turnPrepSeconds = null)
         {
             if (!_context.Database.IsRelational())
             {
@@ -371,6 +371,7 @@ namespace SystemService.DAL.Repositories.Debate.Implementations
                 session.Status = SessionStatus.InProgress;
                 session.StartTime = startTime;
                 if (roundDurationSeconds.HasValue) session.RoundDurationSeconds = roundDurationSeconds;
+                if (turnPrepSeconds.HasValue) session.TurnPrepSeconds = turnPrepSeconds;
 
                 var firstRoundInMemory = await _context.DebateRounds
                     .FirstOrDefaultAsync(r => r.DebateSessionId == debateSessionId && r.RoundNumber == 1, cancellationToken);
@@ -404,7 +405,8 @@ namespace SystemService.DAL.Repositories.Debate.Implementations
                 .ExecuteUpdateAsync(setters => setters
                     .SetProperty(s => s.Status, SessionStatus.InProgress)
                     .SetProperty(s => s.StartTime, startTime)
-                    .SetProperty(s => s.RoundDurationSeconds, s => roundDurationSeconds ?? s.RoundDurationSeconds), cancellationToken);
+                    .SetProperty(s => s.RoundDurationSeconds, s => roundDurationSeconds ?? s.RoundDurationSeconds)
+                    .SetProperty(s => s.TurnPrepSeconds, s => turnPrepSeconds ?? s.TurnPrepSeconds), cancellationToken);
 
             if (claimed != 1)
             {

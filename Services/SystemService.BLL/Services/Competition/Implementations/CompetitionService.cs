@@ -103,7 +103,7 @@ namespace SystemService.BLL.Services.Competition.Implementations
                     $"ForfeitAfterMinutes must be between {CompetitionStaff.MinForfeitMinutes} and {CompetitionStaff.MaxForfeitMinutes}.");
             }
 
-            if (CompetitionStaff.ValidateTiming(request.MatchPrepSeconds, request.MatchTurnSeconds) is { } invalidTiming)
+            if (CompetitionStaff.ValidateTiming(request.MatchPrepSeconds, request.MatchTurnSeconds, request.MatchTurnPrepSeconds) is { } invalidTiming)
             {
                 return ApiResponse<CompetitionResponse>.FailureResponse("Match" + invalidTiming);
             }
@@ -212,6 +212,7 @@ namespace SystemService.BLL.Services.Competition.Implementations
                         ForfeitAfterMinutes = request.ForfeitAfterMinutes ?? CompetitionStaff.DefaultForfeitMinutes,
                 MatchPrepSeconds = request.MatchPrepSeconds ?? 300,
                 MatchTurnSeconds = request.MatchTurnSeconds ?? 180,
+                MatchTurnPrepSeconds = request.MatchTurnPrepSeconds ?? 60,
                         AllowSpectators = request.AllowSpectators,
                         CreatedAt = DateTime.UtcNow
                     };
@@ -296,6 +297,7 @@ namespace SystemService.BLL.Services.Competition.Implementations
                 ForfeitAfterMinutes = request.ForfeitAfterMinutes ?? CompetitionStaff.DefaultForfeitMinutes,
                 MatchPrepSeconds = request.MatchPrepSeconds ?? 300,
                 MatchTurnSeconds = request.MatchTurnSeconds ?? 180,
+                MatchTurnPrepSeconds = request.MatchTurnPrepSeconds ?? 60,
                         AllowSpectators = request.AllowSpectators,
                 CreatedAt = DateTime.UtcNow
             };
@@ -435,13 +437,15 @@ namespace SystemService.BLL.Services.Competition.Implementations
             }
 
             if (request.HasMatchPrepSeconds && !request.MatchPrepSeconds.HasValue
-                || request.HasMatchTurnSeconds && !request.MatchTurnSeconds.HasValue)
+                || request.HasMatchTurnSeconds && !request.MatchTurnSeconds.HasValue
+                || request.HasMatchTurnPrepSeconds && !request.MatchTurnPrepSeconds.HasValue)
             {
-                return ApiResponse<CompetitionResponse>.FailureResponse("MatchPrepSeconds and MatchTurnSeconds cannot be null.");
+                return ApiResponse<CompetitionResponse>.FailureResponse("MatchPrepSeconds, MatchTurnSeconds and MatchTurnPrepSeconds cannot be null.");
             }
 
             if (CompetitionStaff.ValidateTiming(request.HasMatchPrepSeconds ? request.MatchPrepSeconds : null,
-                    request.HasMatchTurnSeconds ? request.MatchTurnSeconds : null) is { } invalidTiming)
+                    request.HasMatchTurnSeconds ? request.MatchTurnSeconds : null,
+                    request.HasMatchTurnPrepSeconds ? request.MatchTurnPrepSeconds : null) is { } invalidTiming)
             {
                 return ApiResponse<CompetitionResponse>.FailureResponse("Match" + invalidTiming);
             }
@@ -594,6 +598,11 @@ namespace SystemService.BLL.Services.Competition.Implementations
                 competition.MatchTurnSeconds = request.MatchTurnSeconds.Value;
             }
 
+            if (request.HasMatchTurnPrepSeconds && request.MatchTurnPrepSeconds.HasValue)
+            {
+                competition.MatchTurnPrepSeconds = request.MatchTurnPrepSeconds.Value;
+            }
+
             if (request.HasAllowSpectators && request.AllowSpectators.HasValue)
             {
                 competition.AllowSpectators = request.AllowSpectators.Value;
@@ -642,6 +651,7 @@ namespace SystemService.BLL.Services.Competition.Implementations
                 ForfeitAfterMinutes = competition.ForfeitAfterMinutes,
                 MatchPrepSeconds = competition.MatchPrepSeconds,
                 MatchTurnSeconds = competition.MatchTurnSeconds,
+                MatchTurnPrepSeconds = competition.MatchTurnPrepSeconds,
                 AllowSpectators = competition.AllowSpectators,
                 StartedAt = competition.StartedAt,
                 CompletedAt = competition.CompletedAt,
@@ -657,9 +667,18 @@ namespace SystemService.BLL.Services.Competition.Implementations
             return ApiResponse<CompetitionDetailResponse>.SuccessResponse(response);
         }
 
+        /// <summary>A competition over: the others (Draft, OpenRegistration, RegistrationClosed, Ongoing) are upcoming or under way.</summary>
+        private static readonly string[] PastCompetitionStatuses = { "Completed", "Cancelled" };
+
         public async Task<ApiResponse<List<CompetitionListItemResponse>>> GetListAsync(CompetitionQueryRequest query, CancellationToken cancellationToken = default,
             bool viewerIsAdmin = false)
         {
+            var scope = (query.Scope ?? (viewerIsAdmin ? "all" : "current")).Trim().ToLowerInvariant();
+            if (scope is not ("current" or "past" or "all"))
+            {
+                return ApiResponse<List<CompetitionListItemResponse>>.FailureResponse("scope must be 'current', 'past' or 'all'.");
+            }
+
             var list = await _competitionRepository.GetListAsync(
                 query.Status,
                 query.CompetitionType,
@@ -669,6 +688,10 @@ namespace SystemService.BLL.Services.Competition.Implementations
 
             // A competition is public only once an admin approved it; admins manage every competition
             var visible = viewerIsAdmin ? list : list.Where(c => c.ApprovalStatus == CompetitionApprovalStatuses.Approved && !c.IsHidden && !c.IsBlocked);
+            if (string.IsNullOrWhiteSpace(query.Status) && scope != "all")
+            {
+                visible = visible.Where(c => PastCompetitionStatuses.Contains(c.Status) == (scope == "past"));
+            }
 
             var result = visible.Select(c => new CompetitionListItemResponse
             {
@@ -924,6 +947,7 @@ namespace SystemService.BLL.Services.Competition.Implementations
                 ForfeitAfterMinutes = c.ForfeitAfterMinutes,
                 MatchPrepSeconds = c.MatchPrepSeconds,
                 MatchTurnSeconds = c.MatchTurnSeconds,
+                MatchTurnPrepSeconds = c.MatchTurnPrepSeconds,
                 AllowSpectators = c.AllowSpectators,
                 StartedAt = c.StartedAt,
                 CompletedAt = c.CompletedAt,

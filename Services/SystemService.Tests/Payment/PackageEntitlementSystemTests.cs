@@ -654,13 +654,11 @@ namespace SystemService.Tests.Payment
             Assert.Equal("AI_HINT_REBUTTAL_ONLY", openingHint.Code);
 
             // Round 2 (REBUTTAL) succeeds for FREE (0 points charged)
-            ctx.DebateRounds.Add(new DebateRound
+            foreach (var round in ctx.DebateRounds.Where(r => r.DebateSessionId == session.Data.SessionId).ToList())
             {
-                DebateSessionId = session.Data.SessionId,
-                RoundNumber = 2,
-                RoundType = RoundType.REBUTTAL,
-                StartTime = DateTime.UtcNow
-            });
+                round.StartTime = round.RoundNumber <= 2 ? DateTime.UtcNow.AddMinutes(-1) : null;
+                round.EndTime = round.RoundNumber == 1 ? DateTime.UtcNow.AddSeconds(-30) : null;
+            }
             await ctx.SaveChangesAsync();
 
             var hintResp = await creditService.RequestArgumentHintAsync(Member2Id, new AiHintRequest

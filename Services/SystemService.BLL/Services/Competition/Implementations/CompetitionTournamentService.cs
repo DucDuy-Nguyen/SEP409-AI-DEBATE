@@ -728,7 +728,8 @@ public sealed class CompetitionTournamentService : ICompetitionTournamentService
     private static MatchTimingResponse TimingOf(SystemService.DAL.Entities.Competition.Competition competition, CompetitionMatch match)
         => new(match.CompetitionMatchId, match.PrepSeconds, match.TurnSeconds,
             match.PrepSeconds ?? competition.MatchPrepSeconds, match.TurnSeconds ?? competition.MatchTurnSeconds,
-            IsTimingLocked(match, match.DebateSession));
+            IsTimingLocked(match, match.DebateSession),
+            match.TurnPrepSeconds, match.TurnPrepSeconds ?? competition.MatchTurnPrepSeconds);
 
     private async Task<bool> IsStaffOrAdminAsync(SystemService.DAL.Entities.Competition.Competition competition, int? actorId, CancellationToken ct)
     {
@@ -738,11 +739,12 @@ public sealed class CompetitionTournamentService : ICompetitionTournamentService
         return await _db.UserRoles.AnyAsync(ur => ur.UserId == actorId.Value && ur.Role.RoleName == "Admin", ct);
     }
 
-    public async Task<ApiResponse<MatchTimingResponse>> SetMatchTimingAsync(int competitionId, int matchId, int actorId, int? prepSeconds, int? turnSeconds, CancellationToken ct = default)
+    public async Task<ApiResponse<MatchTimingResponse>> SetMatchTimingAsync(int competitionId, int matchId, int actorId, int? prepSeconds, int? turnSeconds,
+        int? turnPrepSeconds = null, CancellationToken ct = default)
     {
         if (await CompetitionStaff.IsBlockedAsync(_db, competitionId, ct))
             return ApiResponse<MatchTimingResponse>.FailureResponse(CompetitionStaff.BlockedMessage, CompetitionErrorCodes.Conflict);
-        if (CompetitionStaff.ValidateTiming(prepSeconds, turnSeconds) is { } invalid)
+        if (CompetitionStaff.ValidateTiming(prepSeconds, turnSeconds, turnPrepSeconds) is { } invalid)
             return ApiResponse<MatchTimingResponse>.FailureResponse(invalid, CompetitionErrorCodes.BadRequest);
 
         var competition = await _db.Competitions.SingleOrDefaultAsync(c => c.CompetitionId == competitionId, ct);
@@ -758,6 +760,7 @@ public sealed class CompetitionTournamentService : ICompetitionTournamentService
 
         match.PrepSeconds = prepSeconds;
         match.TurnSeconds = turnSeconds;
+        match.TurnPrepSeconds = turnPrepSeconds;
         match.UpdatedAt = DateTime.UtcNow;
         try
         {
@@ -771,6 +774,7 @@ public sealed class CompetitionTournamentService : ICompetitionTournamentService
         await NotifyAsync("CompetitionMatchTimingChanged", new
         {
             competitionId, matchId, prepSeconds = timing.EffectivePrepSeconds, turnSeconds = timing.EffectiveTurnSeconds,
+            turnPrepSeconds = timing.EffectiveTurnPrepSeconds,
         }, await CompetitionStaff.MatchUserIdsAsync(_db, matchId, ct), competitionId, ct);
         return ApiResponse<MatchTimingResponse>.SuccessResponse(timing, "Match timing updated.");
     }

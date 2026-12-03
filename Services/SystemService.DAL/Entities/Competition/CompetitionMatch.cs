@@ -20,6 +20,8 @@ namespace SystemService.DAL.Entities.Competition
         public int? PrepSeconds { get; set; }
         /// <summary>Time of one speaker turn of this match (null = the competition's MatchTurnSeconds). Locked once the topic is revealed.</summary>
         public int? TurnSeconds { get; set; }
+        /// <summary>Preparation before each speaker turn of this match (null = the competition's MatchTurnPrepSeconds). Locked once the topic is revealed.</summary>
+        public int? TurnPrepSeconds { get; set; }
         public DateTime? StartedAt { get; set; }
         public DateTime? CompletedAt { get; set; }
         public string Status { get; set; } = "Scheduled";

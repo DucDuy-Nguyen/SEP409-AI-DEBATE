@@ -27,14 +27,15 @@ public sealed record MatchResponse(int MatchId, int BracketPosition, int? NextMa
 public sealed record MatchCheckInResponse(int MatchId, string? Side, bool ProReady, bool ConReady, DateTime? OpensAt, DateTime? Deadline,
     IReadOnlyList<int>? ReadyUserIds = null, int TotalPlayers = 0);
 
-/// <summary>PUT matches/{id}/timing: null = the competition's default (MatchPrepSeconds / MatchTurnSeconds).</summary>
-public sealed record SetMatchTimingRequest(int? PrepSeconds, int? TurnSeconds);
+/// <summary>PUT matches/{id}/timing: null = the competition's default (MatchPrepSeconds / MatchTurnSeconds / MatchTurnPrepSeconds).</summary>
+public sealed record SetMatchTimingRequest(int? PrepSeconds, int? TurnSeconds, int? TurnPrepSeconds = null);
 
 /// <summary>
 /// Timing of a match. PrepSeconds / TurnSeconds = the match's own values (null = competition default);
 /// Effective* = what applies. Locked once the topic is revealed (the debate started).
 /// </summary>
-public sealed record MatchTimingResponse(int MatchId, int? PrepSeconds, int? TurnSeconds, int EffectivePrepSeconds, int EffectiveTurnSeconds, bool Locked);
+public sealed record MatchTimingResponse(int MatchId, int? PrepSeconds, int? TurnSeconds, int EffectivePrepSeconds, int EffectiveTurnSeconds, bool Locked,
+    int? TurnPrepSeconds = null, int EffectiveTurnPrepSeconds = 60);
 
 /// <summary>POST matches/{id}/forfeit: the side that forfeits (PRO or CON) and why.</summary>
 public sealed record ForfeitMatchRequest(string ForfeitSide, string? Reason);

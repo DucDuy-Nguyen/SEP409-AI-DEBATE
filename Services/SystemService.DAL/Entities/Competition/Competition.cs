@@ -32,6 +32,8 @@ namespace SystemService.DAL.Entities.Competition
         public int MatchPrepSeconds { get; set; } = 300;
         /// <summary>Default time of one speaker turn of a match (a match may override it).</summary>
         public int MatchTurnSeconds { get; set; } = 180;
+        /// <summary>Default preparation before each speaker turn of a match, between and within rounds (a match may override it).</summary>
+        public int MatchTurnPrepSeconds { get; set; } = 60;
         public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
         public DateTime? UpdatedAt { get; set; }
 

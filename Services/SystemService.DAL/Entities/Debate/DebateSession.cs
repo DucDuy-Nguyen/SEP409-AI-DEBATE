@@ -22,6 +22,8 @@ namespace SystemService.DAL.Entities.Debate
         public int TurnTimeLimitSeconds { get; set; } = 180;
         /// <summary>Length of one round (each speaker turn gets half of it). Null on rooms made before the column: the format's.</summary>
         public int? RoundDurationSeconds { get; set; }
+        /// <summary>Preparation before each speaker turn (between and within rounds). Null: DebatePreparation.Seconds.</summary>
+        public int? TurnPrepSeconds { get; set; }
         public DateTime? StartTime { get; set; }
         public DateTime? EndTime { get; set; }
         public DateTime CreatedAt { get; set; } = DateTime.UtcNow;

@@ -143,6 +143,22 @@ namespace SystemService.BLL.DTOs.Competition.Management
         [JsonIgnore]
         public bool HasMatchTurnSeconds { get; private set; }
 
+        private int? _matchTurnPrepSeconds;
+
+        /// <summary>Default preparation before each speaker turn (0-300 s). Matches already started keep theirs.</summary>
+        public int? MatchTurnPrepSeconds
+        {
+            get => _matchTurnPrepSeconds;
+            set
+            {
+                _matchTurnPrepSeconds = value;
+                HasMatchTurnPrepSeconds = true;
+            }
+        }
+
+        [JsonIgnore]
+        public bool HasMatchTurnPrepSeconds { get; private set; }
+
         private bool? _allowSpectators;
 
         /// <summary>Let spectators watch the match rooms. Can change until the competition ends.</summary>
@@ -200,6 +216,6 @@ namespace SystemService.BLL.DTOs.Competition.Management
         public bool HasAnyProperty => HasTitle || HasDescription || HasFormatId || HasMaxParticipants ||
                                       HasRegistrationStart || HasRegistrationEnd || HasStartDate ||
                                       HasEndDate || HasIsPublic || HasForfeitAfterMinutes || HasAllowSpectators ||
-                                      HasMatchPrepSeconds || HasMatchTurnSeconds;
+                                      HasMatchPrepSeconds || HasMatchTurnSeconds || HasMatchTurnPrepSeconds;
     }
 }
