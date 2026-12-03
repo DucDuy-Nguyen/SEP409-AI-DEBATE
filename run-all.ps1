@@ -23,6 +23,8 @@ param(
 
 $ErrorActionPreference = "Stop"
 $root = $PSScriptRoot
+# Terminal của VS Code (C# Dev Kit) gài các biến này: cửa sổ con kế thừa và `dotnet run` lỗi MSB4062
+Remove-Item Env:CustomAfterMicrosoftCommonTargets, Env:CustomAfterMicrosoftCommonCrossTargetingTargets, Env:EnableProjectDataOnBuild, Env:EnableProjectDataInProjectFolder -ErrorAction SilentlyContinue
 $titles = "ADPP Opponent 8002", "ADPP Evaluator 8000", "ADPP Multimodal 8003", "ADPP SystemService 5001",
           "ADPP Gateway 5000", "ADPP Frontend 5173"
 $ports = 8002, 8000, 8003, 5001, 5000, 5173
