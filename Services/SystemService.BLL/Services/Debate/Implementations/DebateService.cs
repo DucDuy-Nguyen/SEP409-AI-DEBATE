@@ -30,7 +30,7 @@ using System.Data;
 
 namespace SystemService.BLL.Services.Debate.Implementations
 {
-    public class DebateService : IDebateService
+    public class DebateService : IDebateService, SystemService.BLL.Services.Competition.Interfaces.ICompetitionMatchStarter
     {
         private static readonly ConcurrentDictionary<string, SideSwapRequestModel> _pendingSwapRequests = new();
         private static readonly ConcurrentDictionary<int, DeliveryAnalyticsDto> _argumentDeliveryAnalytics = new();
@@ -38,9 +38,15 @@ namespace SystemService.BLL.Services.Debate.Implementations
         // User arguments have no length limit today; this caps AI speeches (~500 words) with generous headroom.
         private const int MaxAiArgumentLength = 10000;
 
-        // DebateSession.TurnTimeLimitSeconds is [NotMapped], so persist the per-session round duration in memory
-        // so 2p / 3p / 4p / 5p rooms keep their chosen duration across subsequent GET /api/debate/{id} calls.
+        // Round length chosen for a room. Stored in DebateSession.RoundDurationSeconds; this cache only covers rooms
+        // made before that column (it is lost on restart).
         internal static readonly ConcurrentDictionary<int, int> SessionRoundDurationSeconds = new();
+
+        /// <summary>Round length of a room: the stored one, else the cached one, else the format's (180 s by default).</summary>
+        private static int RoundDurationOf(DebateSession session) =>
+            session.RoundDurationSeconds is > 0 ? session.RoundDurationSeconds.Value
+            : SessionRoundDurationSeconds.TryGetValue(session.DebateSessionId, out var configured) && configured > 0 ? configured
+            : session.Format?.RoundDurationSeconds ?? (session.TurnTimeLimitSeconds > 0 ? session.TurnTimeLimitSeconds : 180);
 
         // Public vs Private visibility per P2P (1v1 / 2v2) session.
         internal static readonly ConcurrentDictionary<int, bool> SessionIsPublicMap = new();
@@ -208,6 +214,7 @@ namespace SystemService.BLL.Services.Debate.Implementations
                     Difficulty = isAi && !string.IsNullOrWhiteSpace(request.Difficulty) ? request.Difficulty.Trim() : null,
                     EnableRag = request.EnableRag ?? true,
                     TurnTimeLimitSeconds = timeLimit,
+                    RoundDurationSeconds = timeLimit > 0 ? timeLimit : null,
                     Status = SessionStatus.Waiting,
                     StartTime = null,
                     CreatedAt = DateTime.UtcNow
@@ -364,6 +371,7 @@ namespace SystemService.BLL.Services.Debate.Implementations
                 FormatId = format.FormatId,
                 CreatedBy = userId,
                 TurnTimeLimitSeconds = timeLimit,
+                RoundDurationSeconds = timeLimit > 0 ? timeLimit : null,
                 Status = SessionStatus.Waiting,
                 StartTime = null,
                 CreatedAt = DateTime.UtcNow
@@ -487,7 +495,15 @@ namespace SystemService.BLL.Services.Debate.Implementations
             if (await _debateRepository.GetEndedMatchForPlayerAsync(sessionId, userId, cancellationToken) is { } ended)
                 return CompetitionMatchEnded<DebateSessionResponse>(ended);
 
-            return ApiResponse<DebateSessionResponse>.SuccessResponse(MapToSessionResponse(session, userId), "Session details retrieved.");
+            var competitionView = await _debateRepository.GetCompetitionTopicViewAsync(sessionId, userId, cancellationToken);
+            // Before the reveal only the organizer, the judges and the admins see the topic
+            var response = MapToSessionResponse(session, userId, revealTopic: competitionView is { TopicHidden: false });
+            if (competitionView is { } view)
+            {
+                response.CompetitionId = view.CompetitionId;
+                response.CompetitionMatchId = view.CompetitionMatchId;
+            }
+            return ApiResponse<DebateSessionResponse>.SuccessResponse(response, "Session details retrieved.");
         }
 
         public async Task<ApiResponse<DebateSessionResponse>> SubmitArgumentAsync(
@@ -857,6 +873,16 @@ namespace SystemService.BLL.Services.Debate.Implementations
                 return await ForfeitByLeavingAsync(userId, sessionId, cancellationToken);
             }
 
+            // Competition match not started yet: the players are fixed by the bracket, leaving the room changes nothing
+            // (an absent side forfeits by the no-show rule)
+            if (session.Status == SessionStatus.Waiting
+                && await _debateRepository.IsSessionInCompetitionAsync(sessionId, cancellationToken))
+            {
+                await transaction.RollbackAsync(cancellationToken);
+                return ApiResponse<DebateSessionResponse>.SuccessResponse(MapToSessionResponse(session, userId),
+                    "Bạn đã rời phòng chờ. Hãy quay lại và bấm Sẵn sàng trước hạn check-in.");
+            }
+
             // If a non-host participant leaves while the room is still in Waiting lobby,
             // remove only that participant and keep the host's waiting room open for another opponent.
             if (session.Status == SessionStatus.Waiting && session.CreatedBy != userId)
@@ -1199,6 +1225,7 @@ namespace SystemService.BLL.Services.Debate.Implementations
                 FormatId = format.FormatId,
                 CreatedBy = userId,
                 TurnTimeLimitSeconds = timeLimit,
+                RoundDurationSeconds = timeLimit > 0 ? timeLimit : null,
                 Status = SessionStatus.Waiting,
                 StartTime = null,
                 CreatedAt = DateTime.UtcNow
@@ -1340,11 +1367,12 @@ namespace SystemService.BLL.Services.Debate.Implementations
                 return ApiResponse<DebateTranscriptResponse>.FailureResponse("Bạn không có quyền xem trận đấu này.", new ApiErrorDetail(DebateErrorCodes.NotParticipant));
             }
 
+            bool topicHidden = (await _debateRepository.GetCompetitionTopicViewAsync(sessionId, userId, cancellationToken))?.TopicHidden == true;
             var transcript = new DebateTranscriptResponse
             {
                 SessionId = session.DebateSessionId,
-                Title = session.Topic?.Title ?? "Debate Session",
-                Topic = session.Topic?.Description ?? session.Topic?.Title ?? string.Empty,
+                Title = topicHidden ? "Trận đấu giải" : session.Topic?.Title ?? "Debate Session",
+                Topic = topicHidden ? string.Empty : session.Topic?.Description ?? session.Topic?.Title ?? string.Empty,
                 Status = session.Status,
                 Arguments = session.DebateRounds
                     .SelectMany(r => r.Arguments.Select(a => new ArgumentDetailDto
@@ -1401,9 +1429,7 @@ namespace SystemService.BLL.Services.Debate.Implementations
 
                 int proCount = session.Participants.Count(p => p.Side == DebateSide.PRO);
                 int conCount = session.Participants.Count(p => p.Side == DebateSide.CON);
-                int roundDurationSeconds = SessionRoundDurationSeconds.TryGetValue(session.DebateSessionId, out var configuredSeconds) && configuredSeconds > 0
-                    ? configuredSeconds
-                    : (session.Format?.RoundDurationSeconds ?? 180);
+                int roundDurationSeconds = RoundDurationOf(session);
                 int perTurnSeconds = Math.Max(15, roundDurationSeconds / 2);
 
                 var hostParticipant = session.Participants.FirstOrDefault(p => p.UserId == session.CreatedBy);
@@ -1443,17 +1469,21 @@ namespace SystemService.BLL.Services.Debate.Implementations
         public async Task<ApiResponse<List<DebateHistoryItemDto>>> GetUserHistoryAsync(int userId, CancellationToken cancellationToken = default)
         {
             var sessions = await _debateRepository.GetUserSessionsAsync(userId, cancellationToken);
+            // A competition match whose topic is not revealed yet
+            var hiddenTopics = await _debateRepository.GetHiddenTopicSessionIdsAsync(
+                sessions.Where(x => x.Status == SessionStatus.Waiting).Select(x => x.DebateSessionId).ToList(), userId, cancellationToken);
 
             var history = sessions.Select(s =>
             {
                 var myParticipant = s.Participants.FirstOrDefault(p => p.UserId == userId);
                 var maxParticipants = GetMaxArgsPerRound(s);
+                bool topicHidden = hiddenTopics.Contains(s.DebateSessionId);
                 return new DebateHistoryItemDto
                 {
                     SessionId = s.DebateSessionId,
                     RoomCode = s.RoomCode,
-                    Title = s.Topic?.Title ?? "Debate Session",
-                    Topic = s.Topic?.Description ?? s.Topic?.Title ?? string.Empty,
+                    Title = topicHidden ? "Trận đấu giải" : s.Topic?.Title ?? "Debate Session",
+                    Topic = topicHidden ? string.Empty : s.Topic?.Description ?? s.Topic?.Title ?? string.Empty,
                     DebateType = InferDebateType(s),
                     Status = s.Status,
                     UserSide = myParticipant?.Side ?? DebateSide.PRO,
@@ -1674,7 +1704,36 @@ namespace SystemService.BLL.Services.Debate.Implementations
             return ApiResponse<SubmitAiArgumentResponse>.SuccessResponse(response, message);
         }
 
-        private DebateSessionResponse MapToSessionResponse(DebateSession session, int currentUserId)
+        /// <summary>
+        /// Length of the current preparation: the minute of DebatePreparation, except before round 1 of a competition
+        /// match, where it runs from the topic reveal (StartTime) to round 1 (the match's preparation time).
+        /// </summary>
+        private static int PreparationSecondsOf(DebateSession session)
+        {
+            var first = session.DebateRounds.FirstOrDefault(r => r.RoundNumber == 1);
+            if (session.StartTime.HasValue && first?.StartTime != null && CountArguments(session) == 0)
+            {
+                var seconds = (int)Math.Round((first.StartTime.Value - session.StartTime.Value).TotalSeconds);
+                if (seconds > DebatePreparation.Seconds) return seconds;
+            }
+            return DebatePreparation.Seconds;
+        }
+
+        /// <summary>Before the reveal a competition room shows neither the topic nor the side guides to the players and spectators.</summary>
+        private static void HideTopic(DebateSessionResponse response)
+        {
+            response.Title = "Trận đấu giải";
+            response.Topic = string.Empty;
+            response.Motion = string.Empty;
+            response.EvidenceTopic = null;
+            response.ProGuide = string.Empty;
+            response.ConGuide = string.Empty;
+            response.IsTopicHidden = true;
+        }
+
+        /// <param name="revealTopic">A competition match not started yet shows no topic (HideTopic) unless the caller
+        /// checked that this viewer is staff (GetSessionDetailsAsync): every other response is safe by default.</param>
+        private DebateSessionResponse MapToSessionResponse(DebateSession session, int currentUserId, bool revealTopic = false)
         {
             DebateRound? currentRound;
             var currentTurnSide = DebateSide.PRO;
@@ -1706,9 +1765,7 @@ namespace SystemService.BLL.Services.Debate.Implementations
             bool isPreparing = DebatePreparation.IsPreparing(session, now);
             var debateType = InferDebateType(session);
             int maxArgsPerRound = GetMaxArgsPerRound(session);
-            int roundDurationSeconds = SessionRoundDurationSeconds.TryGetValue(session.DebateSessionId, out var configuredSeconds) && configuredSeconds > 0
-                ? configuredSeconds
-                : (session.Format?.RoundDurationSeconds ?? (session.TurnTimeLimitSeconds > 0 ? session.TurnTimeLimitSeconds : 180));
+            int roundDurationSeconds = RoundDurationOf(session);
             // Split each round 50/50 between the two sides (PRO and CON) in all modes (1v1, 2v2, AI):
             // e.g. 4-minute round (240s) => 2m00s (120s), 5-minute round (300s) => 2m30s (150s) per side turn.
             int perTurnTimeLimitSeconds = Math.Max(15, roundDurationSeconds / 2);
@@ -1725,7 +1782,7 @@ namespace SystemService.BLL.Services.Debate.Implementations
                     : roundStartUtc;
             }
 
-            return new DebateSessionResponse
+            var response = new DebateSessionResponse
             {
                 SessionId = session.DebateSessionId,
                 RoomCode = session.RoomCode,
@@ -1748,7 +1805,7 @@ namespace SystemService.BLL.Services.Debate.Implementations
                 CreatedAt = session.CreatedAt,
                 StartedAt = DebatePreparation.AsUtc(session.StartTime),
                 EndedAt = session.EndTime,
-                PreparationSeconds = DebatePreparation.Seconds,
+                PreparationSeconds = PreparationSecondsOf(session),
                 PreparationEndsAt = DebatePreparation.EndsAt(session),
                 IsPreparing = isPreparing,
                 CanSkipPreparation = isPreparing && debateType == DebateType.AiPractice,
@@ -1777,6 +1834,11 @@ namespace SystemService.BLL.Services.Debate.Implementations
                     StartedAt = currentTurnStartedAt
                 }
             };
+            if (debateType == DebateType.Competition && session.Status == SessionStatus.Waiting && !revealTopic)
+            {
+                HideTopic(response);
+            }
+            return response;
         }
 
         #endregion
@@ -2194,6 +2256,93 @@ namespace SystemService.BLL.Services.Debate.Implementations
             _realtimeNotifier.ScheduleTeamCallEnd(session.SessionId, session.CurrentTurn.TurnOrder, endsAt);
         }
 
+        /// <summary>
+        /// Competition match: once its debate is prepared and every player has checked in (pressed Ready), reveals the
+        /// topic: the room goes InProgress now and round 1 opens after the match's preparation time; each turn lasts
+        /// the match's turn time (both locked from now on). No background job: round 1's StartTime is the end of the
+        /// preparation. Idempotent: false when not ready yet, already revealed, or the match is not playable.
+        /// Tells the room "SessionStarted" and the players, organizer and judges "MatchTopicRevealed".
+        /// </summary>
+        public async Task<bool> TryRevealTopicAsync(int debateSessionId, int? judgeUserId = null, CancellationToken cancellationToken = default)
+        {
+            int prepSeconds, turnSeconds;
+            using (var transaction = await _debateRepository.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken))
+            {
+                try
+                {
+                    await _debateRepository.LockSessionForUpdateAsync(debateSessionId, cancellationToken);
+                    var session = await _debateRepository.GetSessionWithDetailsAsync(debateSessionId, cancellationToken);
+                    var match = await _debateRepository.GetLinkedCompetitionMatchAsync(debateSessionId, cancellationToken);
+                    if (session == null || match == null || session.Status != SessionStatus.Waiting || match.Status != "Ready"
+                        || match.Competition.Status != "Ongoing" || match.Competition.IsBlocked
+                        || !await _debateRepository.AreMatchPlayersCheckedInAsync(match.CompetitionMatchId, cancellationToken))
+                    {
+                        await transaction.RollbackAsync(cancellationToken);
+                        return false;
+                    }
+
+                    prepSeconds = match.PrepSeconds ?? match.Competition.MatchPrepSeconds;
+                    turnSeconds = match.TurnSeconds ?? match.Competition.MatchTurnSeconds;
+                    var now = DateTime.UtcNow;
+                    // Each speaker turn is half a round (MapToSessionResponse), so a round lasts two turns
+                    var claimed = await _debateRepository.ClaimAndStartSessionAsync(debateSessionId, now, now.AddSeconds(prepSeconds),
+                        match.CompetitionMatchId, cancellationToken, judgeUserId, roundDurationSeconds: turnSeconds * 2);
+                    if (!claimed)
+                    {
+                        await transaction.RollbackAsync(cancellationToken);
+                        _debateRepository.ClearChangeTracker();
+                        return false;
+                    }
+                    await transaction.CommitAsync(cancellationToken);
+                }
+                catch (DbUpdateConcurrencyException)
+                {
+                    await transaction.RollbackAsync(cancellationToken);
+                    _debateRepository.ClearChangeTracker();
+                    return false;
+                }
+            }
+
+            _debateRepository.ClearChangeTracker();
+            var started = await _debateRepository.GetSessionWithDetailsAsync(debateSessionId, cancellationToken);
+            var mapped = MapToSessionResponse(started!, 0);
+            if (_realtimeNotifier != null)
+            {
+                _ = _realtimeNotifier.NotifySessionStartedAsync(debateSessionId, mapped, CancellationToken.None);
+            }
+            await NotifyCompetitionMatchStatusAsync(debateSessionId);
+            ScheduleTeamCallEnd(mapped); // the team call of the preparation ends with it
+            if (_competitionNotifier != null)
+            {
+                try
+                {
+                    var audience = await _debateRepository.GetCompetitionMatchAudienceAsync(debateSessionId, CancellationToken.None);
+                    if (audience != null)
+                    {
+                        await _competitionNotifier.NotifyMatchEventAsync("MatchTopicRevealed", new
+                        {
+                            competitionId = audience.CompetitionId,
+                            matchId = audience.MatchId,
+                            debateSessionId,
+                            topicId = started!.TopicId,
+                            topicTitle = mapped.Title,
+                            motion = mapped.Motion,
+                            revealedAt = mapped.StartedAt,
+                            preparationEndsAt = mapped.PreparationEndsAt,
+                            prepSeconds,
+                            turnSeconds,
+                            serverTime = mapped.ServerTime,
+                        }, audience.UserIds, CancellationToken.None);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    _logger?.LogWarning(ex, "Failed to send MatchTopicRevealed for session {SessionId}", debateSessionId);
+                }
+            }
+            return true;
+        }
+
         public async Task<ApiResponse<DebateSessionResponse>> StartDebateSessionAsync(
             int userId, int sessionId, CancellationToken cancellationToken = default)
         {
@@ -2245,6 +2394,18 @@ namespace SystemService.BLL.Services.Debate.Implementations
                         return ApiResponse<DebateSessionResponse>.FailureResponse(
                             "Cả hai bên phải check-in (có mặt) trước khi bắt đầu trận đấu.");
                     }
+
+                    // A match starts by itself when its last player is ready (TryRevealTopicAsync). This call only
+                    // retries that reveal, e.g. after a failure; the caller judges the match when it has no judge.
+                    await transaction.RollbackAsync(cancellationToken);
+                    _debateRepository.ClearChangeTracker();
+                    if (!await TryRevealTopicAsync(sessionId, userId, cancellationToken))
+                    {
+                        return ApiResponse<DebateSessionResponse>.FailureResponse(
+                            "Trận đấu đã được bắt đầu hoặc không còn ở trạng thái sẵn sàng.");
+                    }
+                    var revealed = await _debateRepository.GetSessionWithDetailsAsync(sessionId, cancellationToken);
+                    return ApiResponse<DebateSessionResponse>.SuccessResponse(MapToSessionResponse(revealed!, userId), "Đã công bố đề, bắt đầu thời gian chuẩn bị.");
                 }
                 else
                 {

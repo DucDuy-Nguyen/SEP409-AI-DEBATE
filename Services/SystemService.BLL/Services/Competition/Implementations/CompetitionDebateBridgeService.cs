@@ -27,14 +27,17 @@ namespace SystemService.BLL.Services.Competition.Implementations
         private readonly ICompetitionTeamRepository _teamRepository;
         private readonly ICompetitionRealtimeNotifier? _notifier;
         private readonly INotificationService? _notifications;
+        private readonly ICompetitionMatchStarter? _starter;
 
         public CompetitionDebateBridgeService(
             SystemDbContext context,
             IDebateRepository debateRepository,
             ICompetitionTeamRepository teamRepository,
             ICompetitionRealtimeNotifier? notifier = null,
-            INotificationService? notifications = null)
+            INotificationService? notifications = null,
+            ICompetitionMatchStarter? starter = null)
         {
+            _starter = starter;
             _context = context;
             _notifications = notifications;
             _debateRepository = debateRepository;
@@ -61,7 +64,7 @@ namespace SystemService.BLL.Services.Competition.Implementations
                 return ApiResponse<DebateSessionResponse>.FailureResponse("Giải đấu đang bị quản trị viên tạm khóa.", CompetitionErrorCodes.Conflict);
             }
 
-            // The organizer or a judge of the panel prepares the match (the one who starts it will judge it).
+            // The organizer or a judge of the panel prepares the match, and judges it unless it already has a judge.
             if (matchCheck.Competition.CreatedBy != userId
                 && !await _context.CompetitionJudges.AnyAsync(j => j.CompetitionId == matchCheck.CompetitionId && j.UserId == userId, cancellationToken))
             {
@@ -276,6 +279,7 @@ namespace SystemService.BLL.Services.Competition.Implementations
                 await _context.SaveChangesAsync(cancellationToken); // Generates session.DebateSessionId
 
                 match.DebateSessionId = session.DebateSessionId;
+                match.AssignedJudgeUserId ??= userId;
                 match.UpdatedAt = DateTime.UtcNow;
 
                 await _context.SaveChangesAsync(cancellationToken); // Evaluates RowVersion concurrency token
@@ -289,21 +293,36 @@ namespace SystemService.BLL.Services.Competition.Implementations
                         competitionId = match.CompetitionId,
                         matchId = match.CompetitionMatchId,
                         debateSessionId = session.DebateSessionId,
-                        topicTitle = topic.Title,
                         scheduledAt = match.ScheduledAt?.ToString("o"),
                     }, await CompetitionStaff.MatchUserIdsAsync(_context, match.CompetitionMatchId, cancellationToken), cancellationToken);
                 }
                 if (_notifications != null)
                 {
                     await _notifications.NotifyMatchPlayersAsync(match.CompetitionMatchId,
-                        Notices.MatchReady(match.CompetitionId, match.CompetitionMatchId, session.DebateSessionId, topic.Title), cancellationToken);
+                        Notices.MatchReady(match.CompetitionId, match.CompetitionMatchId, session.DebateSessionId, null), cancellationToken);
                 }
+
+                // Every player already pressed Ready: the topic is revealed now. After the commit above on purpose:
+                // the reveal opens its own transaction on the same scoped DbContext
+                bool revealed = false;
+                try
+                {
+                    revealed = _starter != null
+                        && await _starter.TryRevealTopicAsync(session.DebateSessionId, null, cancellationToken);
+                }
+                catch (Exception)
+                {
+                    // The match is prepared (committed); the next check-in or the judge's start retries the reveal
+                }
+                _context.ChangeTracker.Clear();
 
                 var fullSession = await _debateRepository.GetSessionWithDetailsAsync(
                     session.DebateSessionId, cancellationToken);
 
                 return ApiResponse<DebateSessionResponse>.SuccessResponse(
-                    MapSession(fullSession!, userId), "Chuẩn bị phiên tranh biện cho trận đấu thành công.");
+                    MapSession(fullSession!, userId), revealed
+                        ? "Chuẩn bị trận đấu thành công. Thí sinh đã sẵn sàng nên đề được công bố ngay."
+                        : "Chuẩn bị phiên tranh biện cho trận đấu thành công. Đề sẽ được công bố khi tất cả thí sinh bấm Sẵn sàng.");
             }
             catch (DbUpdateConcurrencyException)
             {
@@ -377,7 +396,10 @@ namespace SystemService.BLL.Services.Competition.Implementations
                 CreatedAt = session.CreatedAt,
                 StartedAt = DebatePreparation.AsUtc(session.StartTime),
                 EndedAt = session.EndTime,
-                PreparationSeconds = DebatePreparation.Seconds,
+                // Before round 1 the preparation runs from the topic reveal (StartTime) to round 1
+                PreparationSeconds = session.StartTime.HasValue && currentRound?.StartTime != null
+                    ? Math.Max(DebatePreparation.Seconds, (int)Math.Round((currentRound.StartTime.Value - session.StartTime.Value).TotalSeconds))
+                    : DebatePreparation.Seconds,
                 PreparationEndsAt = DebatePreparation.EndsAt(session),
                 IsPreparing = isPreparing,
                 CanSkipPreparation = false,
@@ -400,7 +422,9 @@ namespace SystemService.BLL.Services.Competition.Implementations
                     Side = DebateSide.PRO,
                     TurnOrder = currentRound.RoundNumber,
                     RoundLabel = DebatePreparation.RoundLabel(currentRound.RoundNumber),
-                    TimeLimitSeconds = session.TurnTimeLimitSeconds > 0 ? session.TurnTimeLimitSeconds : (session.Format?.RoundDurationSeconds ?? 180),
+                    TimeLimitSeconds = session.RoundDurationSeconds is > 0
+                        ? Math.Max(15, session.RoundDurationSeconds.Value / 2)
+                        : (session.Format?.RoundDurationSeconds ?? 180),
                     Status = session.Status == SessionStatus.InProgress && !isPreparing ? TurnStatus.Active : TurnStatus.Pending,
                     StartedAt = DebatePreparation.AsUtc(currentRound.StartTime)
                 }

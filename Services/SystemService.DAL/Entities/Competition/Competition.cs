@@ -28,6 +28,10 @@ namespace SystemService.DAL.Entities.Competition
         public int ForfeitAfterMinutes { get; set; } = 10;
         /// <summary>Anyone who may see the competition may watch its match rooms (otherwise players and staff only).</summary>
         public bool AllowSpectators { get; set; } = true;
+        /// <summary>Default preparation time of a match, from the topic reveal to round 1 (a match may override it).</summary>
+        public int MatchPrepSeconds { get; set; } = 300;
+        /// <summary>Default time of one speaker turn of a match (a match may override it).</summary>
+        public int MatchTurnSeconds { get; set; } = 180;
         public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
         public DateTime? UpdatedAt { get; set; }
 

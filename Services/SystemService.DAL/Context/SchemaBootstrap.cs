@@ -119,6 +119,19 @@ END",
     CREATE INDEX IX_TermsAcceptances_UserId_TermsType_Version_CompetitionId ON dbo.TermsAcceptances (UserId, TermsType, Version, CompetitionId);",
         };
 
+        /// <summary>Scripts/SQL/20261203_MatchTiming.sql.</summary>
+        private static readonly string[] MatchTiming =
+        {
+            @"IF COL_LENGTH('dbo.Competitions', 'MatchPrepSeconds') IS NULL
+    ALTER TABLE dbo.Competitions ADD
+        MatchPrepSeconds INT NOT NULL CONSTRAINT DF_Competitions_MatchPrepSeconds DEFAULT (300),
+        MatchTurnSeconds INT NOT NULL CONSTRAINT DF_Competitions_MatchTurnSeconds DEFAULT (180);",
+            @"IF COL_LENGTH('dbo.CompetitionMatches', 'PrepSeconds') IS NULL
+    ALTER TABLE dbo.CompetitionMatches ADD PrepSeconds INT NULL, TurnSeconds INT NULL;",
+            @"IF COL_LENGTH('dbo.DebateSessions', 'RoundDurationSeconds') IS NULL
+    ALTER TABLE dbo.DebateSessions ADD RoundDurationSeconds INT NULL;",
+        };
+
         public static async Task EnsureAsync(SystemDbContext db, CancellationToken ct = default)
         {
             if (!db.Database.IsSqlServer()) return;
@@ -129,6 +142,8 @@ END",
             foreach (var sql in CompetitionTopics)
                 await db.Database.ExecuteSqlRawAsync(sql, ct);
             foreach (var sql in TermsAcceptances)
+                await db.Database.ExecuteSqlRawAsync(sql, ct);
+            foreach (var sql in MatchTiming)
                 await db.Database.ExecuteSqlRawAsync(sql, ct);
         }
     }

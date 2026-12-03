@@ -21,9 +21,20 @@ public sealed record MatchResponse(int MatchId, int BracketPosition, int? NextMa
 /// <summary>
 /// Who is here for a ready match. A side is ready when all its players checked in. OpensAt / Deadline are null when
 /// the match is not scheduled (check-in open, no automatic forfeit). After Deadline a side that is not ready forfeits.
-/// Side = the caller's side (check-in response only).
+/// Side = the caller's side (check-in response only). ReadyUserIds = the players who pressed Ready (check-in is
+/// "Ready": the topic is revealed when every player of both sides is ready and the debate is prepared).
 /// </summary>
-public sealed record MatchCheckInResponse(int MatchId, string? Side, bool ProReady, bool ConReady, DateTime? OpensAt, DateTime? Deadline);
+public sealed record MatchCheckInResponse(int MatchId, string? Side, bool ProReady, bool ConReady, DateTime? OpensAt, DateTime? Deadline,
+    IReadOnlyList<int>? ReadyUserIds = null, int TotalPlayers = 0);
+
+/// <summary>PUT matches/{id}/timing: null = the competition's default (MatchPrepSeconds / MatchTurnSeconds).</summary>
+public sealed record SetMatchTimingRequest(int? PrepSeconds, int? TurnSeconds);
+
+/// <summary>
+/// Timing of a match. PrepSeconds / TurnSeconds = the match's own values (null = competition default);
+/// Effective* = what applies. Locked once the topic is revealed (the debate started).
+/// </summary>
+public sealed record MatchTimingResponse(int MatchId, int? PrepSeconds, int? TurnSeconds, int EffectivePrepSeconds, int EffectiveTurnSeconds, bool Locked);
 
 /// <summary>POST matches/{id}/forfeit: the side that forfeits (PRO or CON) and why.</summary>
 public sealed record ForfeitMatchRequest(string ForfeitSide, string? Reason);
@@ -51,7 +62,9 @@ public sealed record MatchDetailResponse(
     MatchSideResponse? ConSide,
     int? WinnerUserId,
     int? WinnerTeamId,
-    DateTime? ScheduledAt = null);
+    DateTime? ScheduledAt = null,
+    bool IsTopicHidden = false,
+    MatchTimingResponse? Timing = null);
 public sealed record MatchTopicResponse(int TopicId, string Title);
 public sealed record MatchDebateSessionResponse(int DebateSessionId, string Status);
 public sealed record MatchSideResponse(string Side, int? UserId, string? DisplayName, int? TeamId, string? TeamName, IReadOnlyList<MatchMemberResponse> Members);

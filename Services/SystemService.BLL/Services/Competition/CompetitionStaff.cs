@@ -32,6 +32,21 @@ namespace SystemService.BLL.Services.Competition
         public const int MinForfeitMinutes = 1;
         public const int MaxForfeitMinutes = 120;
 
+        /// <summary>Match timing bounds (Competition.MatchPrepSeconds / MatchTurnSeconds and the per-match override).</summary>
+        public const int MinPrepSeconds = 60;
+        public const int MaxPrepSeconds = 900;
+        public const int MinTurnSeconds = 60;
+        public const int MaxTurnSeconds = 600;
+
+        public static string? ValidateTiming(int? prepSeconds, int? turnSeconds)
+        {
+            if (prepSeconds is < MinPrepSeconds or > MaxPrepSeconds)
+                return $"PrepSeconds must be between {MinPrepSeconds} and {MaxPrepSeconds}.";
+            if (turnSeconds is < MinTurnSeconds or > MaxTurnSeconds)
+                return $"TurnSeconds must be between {MinTurnSeconds} and {MaxTurnSeconds}.";
+            return null;
+        }
+
         /// <summary>Players may check in from this long before the scheduled time.</summary>
         public static readonly TimeSpan CheckInOpensBefore = TimeSpan.FromMinutes(30);
 

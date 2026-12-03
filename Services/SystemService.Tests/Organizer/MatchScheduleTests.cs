@@ -75,7 +75,7 @@ namespace SystemService.Tests.Organizer
             var ready = Assert.Single(_notifier.Events);
             Assert.Equal("CompetitionMatchReady", ready.Name);
             Assert.Equal(new[] { UserA, UserB }, ready.UserIds.OrderBy(x => x));
-            Assert.Contains("Motion", ready.Payload.ToString());
+            Assert.DoesNotContain("Motion", ready.Payload.ToString()); // the topic stays secret until the players are ready
 
             var row = (await Organizer().GetMatchesToJudgeAsync(Owner, new())).Data!.Single();
             Assert.False(row.CanStart); // nobody checked in yet

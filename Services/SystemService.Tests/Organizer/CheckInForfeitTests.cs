@@ -59,7 +59,7 @@ namespace SystemService.Tests.Organizer
         }
 
         [Fact]
-        public async Task Start_NeedsBothSides_AnyPanelJudgeMayStart_AndBecomesTheJudge()
+        public async Task Start_NeedsBothSides_AnyPanelJudgeMayStart_ThePreparerJudges()
         {
             int sessionId = await PrepareAsync(_semi, Owner);
 
@@ -74,7 +74,7 @@ namespace SystemService.Tests.Organizer
 
             using var context = _harness.CreateContext();
             var match = context.CompetitionMatches.Single(m => m.CompetitionMatchId == _semi);
-            Assert.Equal(("Ongoing", (int?)_judge), (match.Status, match.AssignedJudgeUserId));
+            Assert.Equal(("Ongoing", (int?)Owner), (match.Status, match.AssignedJudgeUserId)); // whoever prepared it
         }
 
         [Fact]

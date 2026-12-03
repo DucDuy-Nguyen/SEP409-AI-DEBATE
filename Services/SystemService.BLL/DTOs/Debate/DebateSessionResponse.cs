@@ -42,6 +42,11 @@ namespace SystemService.BLL.DTOs.Debate
         public bool CanSkipPreparation { get; set; }
         public int TotalRounds { get; set; }
         public DateTime ServerTime { get; set; }
+        // Competition match room (GET /debate/{id} only): the ids to check in with (POST /competitions/{id}/matches/{matchId}/check-in).
+        public int? CompetitionId { get; set; }
+        public int? CompetitionMatchId { get; set; }
+        // The topic is not revealed yet (Title, Topic, Motion and the guides are blank): it is revealed when every player is ready.
+        public bool IsTopicHidden { get; set; }
         public long? CurrentUserBalance { get; set; }
 
         public List<ParticipantDto> Participants { get; set; } = new List<ParticipantDto>();

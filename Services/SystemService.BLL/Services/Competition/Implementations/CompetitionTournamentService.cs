@@ -6,6 +6,7 @@ using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using SystemService.BLL.Common.Responses;
 using SystemService.BLL.DTOs.Competition.Tournament;
 using SystemService.BLL.Services.Competition.Interfaces;
@@ -23,12 +24,35 @@ public sealed class CompetitionTournamentService : ICompetitionTournamentService
     private readonly SystemDbContext _db;
     private readonly ICompetitionRealtimeNotifier? _notifier;
     private readonly INotificationService? _notifications;
+    private readonly IServiceProvider? _services;
+    private readonly ILogger<CompetitionTournamentService>? _logger;
 
-    public CompetitionTournamentService(SystemDbContext db, ICompetitionRealtimeNotifier? notifier = null, INotificationService? notifications = null)
+    /// <param name="services">Resolves ICompetitionMatchStarter (DebateService) when needed: DebateService depends on this service.</param>
+    public CompetitionTournamentService(SystemDbContext db, ICompetitionRealtimeNotifier? notifier = null, INotificationService? notifications = null,
+        IServiceProvider? services = null, ILogger<CompetitionTournamentService>? logger = null)
     {
         _db = db;
+        _services = services;
+        _logger = logger;
         _notifier = notifier;
         _notifications = notifications;
+    }
+
+    private ICompetitionMatchStarter? Starter => _services?.GetService(typeof(ICompetitionMatchStarter)) as ICompetitionMatchStarter;
+
+    /// <summary>Every player is ready and the debate is prepared: reveal the topic (idempotent, best effort).</summary>
+    private async Task TryRevealAsync(int? debateSessionId, CancellationToken ct)
+    {
+        if (debateSessionId is not int sessionId || Starter is not { } starter) return;
+        try
+        {
+            await starter.TryRevealTopicAsync(sessionId, null, ct);
+        }
+        catch (Exception ex)
+        {
+            // The check-in is committed; the next one or the judge's start retries the reveal
+            _logger?.LogWarning(ex, "Revealing the topic of session {SessionId} failed", sessionId);
+        }
     }
 
     private async Task<SystemService.DAL.Entities.Competition.Competition?> LockCompetitionAsync(int id, CancellationToken ct)
@@ -235,6 +259,8 @@ public sealed class CompetitionTournamentService : ICompetitionTournamentService
     {
         public bool ProReady => ProUsers.Count > 0 && ProUsers.All(CheckedIn.Contains);
         public bool ConReady => ConUsers.Count > 0 && ConUsers.All(CheckedIn.Contains);
+        public List<int> ReadyUserIds => ProUsers.Concat(ConUsers).Where(CheckedIn.Contains).Distinct().OrderBy(id => id).ToList();
+        public int TotalPlayers => ProUsers.Concat(ConUsers).Distinct().Count();
     }
 
     private async Task<CheckInState> LoadCheckInStateAsync(SystemService.DAL.Entities.Competition.Competition competition, CompetitionMatch match, CancellationToken ct)
@@ -290,10 +316,11 @@ public sealed class CompetitionTournamentService : ICompetitionTournamentService
         await tx.CommitAsync(ct);
 
         var response = new MatchCheckInResponse(matchId, state.ProUsers.Contains(userId) ? "PRO" : "CON",
-            state.ProReady, state.ConReady, state.OpensAt, state.Deadline);
+            state.ProReady, state.ConReady, state.OpensAt, state.Deadline, state.ReadyUserIds, state.TotalPlayers);
         await NotifyAsync("CompetitionMatchCheckIn", new
         {
             competitionId, matchId, userId, side = response.Side, proReady = response.ProReady, conReady = response.ConReady,
+            readyUserIds = response.ReadyUserIds, totalPlayers = response.TotalPlayers,
         }, state.ProUsers.Concat(state.ConUsers), competitionId, ct);
         if (!wasBothReady && response.ProReady && response.ConReady)
         {
@@ -302,6 +329,9 @@ public sealed class CompetitionTournamentService : ICompetitionTournamentService
                 competitionId, matchId, debateSessionId = match.DebateSessionId, scheduledAt = match.ScheduledAt?.ToString("o"),
             }, state.ProUsers.Concat(state.ConUsers), competitionId, ct);
         }
+        // Ready is one-way. The last player ready reveals the topic (or the preparation does, if it comes later)
+        if (response.ProReady && response.ConReady)
+            await TryRevealAsync(match.DebateSessionId, ct);
         return ApiResponse<MatchCheckInResponse>.SuccessResponse(response, "Checked in.");
     }
 
@@ -438,7 +468,7 @@ public sealed class CompetitionTournamentService : ICompetitionTournamentService
             .SingleOrDefaultAsync(m => m.CompetitionMatchId == matchId && m.CompetitionId == competitionId, ct);
         if (competition == null || match == null) return null;
         var state = await LoadCheckInStateAsync(competition, match, ct);
-        return new MatchCheckInResponse(matchId, null, state.ProReady, state.ConReady, state.OpensAt, state.Deadline);
+        return new MatchCheckInResponse(matchId, null, state.ProReady, state.ConReady, state.OpensAt, state.Deadline, state.ReadyUserIds, state.TotalPlayers);
     }
 
     /// <summary>"CompetitionMatchStatusChanged" for a decided match and for the next one (its new player / Ready).</summary>
@@ -668,6 +698,9 @@ public sealed class CompetitionTournamentService : ICompetitionTournamentService
         if (!await CanViewCompetitionAsync(match.Competition, actorId, ct))
             return ApiResponse<MatchDetailResponse>.FailureResponse("You do not have permission to view this competition.", CompetitionErrorCodes.Forbidden);
 
+        // Before the reveal (debate prepared, not started) only the organizer, the judges and the admins see the topic
+        bool topicHidden = match.DebateSession?.Status == SessionStatus.Waiting && !await IsStaffOrAdminAsync(match.Competition, actorId, ct);
+
         return ApiResponse<MatchDetailResponse>.SuccessResponse(new MatchDetailResponse(
             match.CompetitionMatchId,
             match.CompetitionRoundId,
@@ -675,13 +708,69 @@ public sealed class CompetitionTournamentService : ICompetitionTournamentService
             match.BracketPosition,
             match.NextMatchId,
             match.Status,
-            match.DebateSession?.Topic == null ? null : new MatchTopicResponse(match.DebateSession.Topic.TopicId, match.DebateSession.Topic.Title),
+            match.DebateSession?.Topic == null || topicHidden ? null : new MatchTopicResponse(match.DebateSession.Topic.TopicId, match.DebateSession.Topic.Title),
             match.DebateSession == null ? null : new MatchDebateSessionResponse(match.DebateSessionId!.Value, match.DebateSession.Status.ToString()),
             MapMatchSide(match.Participants.SingleOrDefault(p => p.Side == "PRO")),
             MapMatchSide(match.Participants.SingleOrDefault(p => p.Side == "CON")),
             match.WinnerUserId,
             match.WinnerTeamId,
-            match.ScheduledAt));
+            match.ScheduledAt,
+            topicHidden,
+            TimingOf(match.Competition, match)));
+    }
+
+    private static bool IsTimingLocked(CompetitionMatch match, DebateSession? session)
+        => match.Status != "Scheduled" && match.Status != "Ready"
+           || session != null && session.Status != SessionStatus.Waiting && session.Status != SessionStatus.Cancelled;
+
+    private static MatchTimingResponse TimingOf(SystemService.DAL.Entities.Competition.Competition competition, CompetitionMatch match)
+        => new(match.CompetitionMatchId, match.PrepSeconds, match.TurnSeconds,
+            match.PrepSeconds ?? competition.MatchPrepSeconds, match.TurnSeconds ?? competition.MatchTurnSeconds,
+            IsTimingLocked(match, match.DebateSession));
+
+    private async Task<bool> IsStaffOrAdminAsync(SystemService.DAL.Entities.Competition.Competition competition, int? actorId, CancellationToken ct)
+    {
+        if (!actorId.HasValue) return false;
+        if (competition.CreatedBy == actorId.Value) return true;
+        if (await _db.CompetitionJudges.AnyAsync(j => j.CompetitionId == competition.CompetitionId && j.UserId == actorId.Value, ct)) return true;
+        return await _db.UserRoles.AnyAsync(ur => ur.UserId == actorId.Value && ur.Role.RoleName == "Admin", ct);
+    }
+
+    public async Task<ApiResponse<MatchTimingResponse>> SetMatchTimingAsync(int competitionId, int matchId, int actorId, int? prepSeconds, int? turnSeconds, CancellationToken ct = default)
+    {
+        if (await CompetitionStaff.IsBlockedAsync(_db, competitionId, ct))
+            return ApiResponse<MatchTimingResponse>.FailureResponse(CompetitionStaff.BlockedMessage, CompetitionErrorCodes.Conflict);
+        if (CompetitionStaff.ValidateTiming(prepSeconds, turnSeconds) is { } invalid)
+            return ApiResponse<MatchTimingResponse>.FailureResponse(invalid, CompetitionErrorCodes.BadRequest);
+
+        var competition = await _db.Competitions.SingleOrDefaultAsync(c => c.CompetitionId == competitionId, ct);
+        if (competition == null) return ApiResponse<MatchTimingResponse>.FailureResponse("Competition not found.", CompetitionErrorCodes.NotFound);
+        if (competition.CreatedBy != actorId
+            && !await _db.CompetitionJudges.AnyAsync(j => j.CompetitionId == competitionId && j.UserId == actorId, ct))
+            return ApiResponse<MatchTimingResponse>.FailureResponse("Only the organizer or a judge of the competition may set the match timing.", CompetitionErrorCodes.Forbidden);
+        var match = await _db.CompetitionMatches.Include(m => m.DebateSession)
+            .SingleOrDefaultAsync(m => m.CompetitionMatchId == matchId && m.CompetitionId == competitionId, ct);
+        if (match == null) return ApiResponse<MatchTimingResponse>.FailureResponse("Match not found.", CompetitionErrorCodes.NotFound);
+        if (IsTimingLocked(match, match.DebateSession))
+            return ApiResponse<MatchTimingResponse>.FailureResponse("The timing is locked: the topic of this match has been revealed or the match is over.", CompetitionErrorCodes.Conflict);
+
+        match.PrepSeconds = prepSeconds;
+        match.TurnSeconds = turnSeconds;
+        match.UpdatedAt = DateTime.UtcNow;
+        try
+        {
+            await _db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return ApiResponse<MatchTimingResponse>.FailureResponse("The match changed meanwhile (its topic may have been revealed). Reload and try again.", CompetitionErrorCodes.Conflict);
+        }
+        var timing = TimingOf(competition, match);
+        await NotifyAsync("CompetitionMatchTimingChanged", new
+        {
+            competitionId, matchId, prepSeconds = timing.EffectivePrepSeconds, turnSeconds = timing.EffectiveTurnSeconds,
+        }, await CompetitionStaff.MatchUserIdsAsync(_db, matchId, ct), competitionId, ct);
+        return ApiResponse<MatchTimingResponse>.SuccessResponse(timing, "Match timing updated.");
     }
 
     private static MatchSideResponse? MapMatchSide(MatchParticipant? participant)

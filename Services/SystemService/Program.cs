@@ -155,6 +155,9 @@ builder.Services.AddScoped<SystemService.BLL.Services.Notifications.Interfaces.I
 builder.Services.AddScoped<SystemService.BLL.Services.Notifications.Interfaces.INotificationService,
     SystemService.BLL.Services.Notifications.Implementations.NotificationService>();
 builder.Services.AddScoped<IDebateService, DebateService>();
+// The same scoped DebateService reveals a competition match's topic (check-in and match preparation call it)
+builder.Services.AddScoped<SystemService.BLL.Services.Competition.Interfaces.ICompetitionMatchStarter>(
+    sp => (DebateService)sp.GetRequiredService<IDebateService>());
 // Team call (2v2, preparation minute): STUN / Cloudflare TURN (TeamCall:Cloudflare:TurnKeyId / TurnKeyApiToken)
 builder.Services.AddHttpClient<IIceServerProvider, CloudflareIceServerProvider>(client =>
 {

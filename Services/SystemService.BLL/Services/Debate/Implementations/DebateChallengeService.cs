@@ -208,12 +208,12 @@ namespace SystemService.BLL.Services.Debate.Implementations
                 });
 
                 CreateStandardRounds(session);
-
-                await _debateRepository.AddSessionAsync(session, cancellationToken);
                 if (challenge.TurnTimeLimitSeconds >= 30 && challenge.TurnTimeLimitSeconds <= 360)
                 {
-                    DebateService.SessionRoundDurationSeconds[session.DebateSessionId] = challenge.TurnTimeLimitSeconds;
+                    session.RoundDurationSeconds = challenge.TurnTimeLimitSeconds;
                 }
+
+                await _debateRepository.AddSessionAsync(session, cancellationToken);
 
                 challenge.Status = ChallengeStatus.Accepted;
                 challenge.DebateSessionId = session.DebateSessionId;

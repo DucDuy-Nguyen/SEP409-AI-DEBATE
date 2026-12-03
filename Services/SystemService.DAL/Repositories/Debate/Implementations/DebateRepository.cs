@@ -306,7 +306,38 @@ namespace SystemService.DAL.Repositories.Debate.Implementations
             }
         }
 
-        public async Task<bool> ClaimAndStartSessionAsync(int debateSessionId, DateTime startTime, DateTime firstRoundStartTime, int? linkedMatchId = null, CancellationToken cancellationToken = default, int? judgeUserId = null)
+        public async Task<HashSet<int>> GetHiddenTopicSessionIdsAsync(IReadOnlyCollection<int> waitingSessionIds, int userId, CancellationToken cancellationToken = default)
+        {
+            if (waitingSessionIds.Count == 0) return new HashSet<int>();
+            var matches = await _context.CompetitionMatches.AsNoTracking()
+                .Where(m => m.DebateSessionId != null && waitingSessionIds.Contains(m.DebateSessionId.Value)
+                    && m.DebateSession!.Status == SessionStatus.Waiting)
+                .Select(m => new { SessionId = m.DebateSessionId!.Value, m.CompetitionId, m.Competition.CreatedBy })
+                .ToListAsync(cancellationToken);
+            if (matches.Count == 0) return new HashSet<int>();
+            if (await _context.UserRoles.AnyAsync(ur => ur.UserId == userId && ur.Role.RoleName == "Admin", cancellationToken))
+                return new HashSet<int>();
+            var competitionIds = matches.Select(m => m.CompetitionId).Distinct().ToList();
+            var judging = (await _context.CompetitionJudges
+                .Where(j => j.UserId == userId && competitionIds.Contains(j.CompetitionId))
+                .Select(j => j.CompetitionId).ToListAsync(cancellationToken)).ToHashSet();
+            return matches.Where(m => m.CreatedBy != userId && !judging.Contains(m.CompetitionId)).Select(m => m.SessionId).ToHashSet();
+        }
+
+        public async Task<(int CompetitionId, int CompetitionMatchId, bool TopicHidden)?> GetCompetitionTopicViewAsync(int debateSessionId, int userId, CancellationToken cancellationToken = default)
+        {
+            var match = await _context.CompetitionMatches.AsNoTracking()
+                .Where(m => m.DebateSessionId == debateSessionId)
+                .Select(m => new { m.CompetitionId, m.CompetitionMatchId, m.Competition.CreatedBy, Waiting = m.DebateSession!.Status == SessionStatus.Waiting })
+                .FirstOrDefaultAsync(cancellationToken);
+            if (match == null) return null;
+            bool hidden = match.Waiting && match.CreatedBy != userId
+                && !await _context.CompetitionJudges.AnyAsync(j => j.CompetitionId == match.CompetitionId && j.UserId == userId, cancellationToken)
+                && !await _context.UserRoles.AnyAsync(ur => ur.UserId == userId && ur.Role.RoleName == "Admin", cancellationToken);
+            return (match.CompetitionId, match.CompetitionMatchId, hidden);
+        }
+
+        public async Task<bool> ClaimAndStartSessionAsync(int debateSessionId, DateTime startTime, DateTime firstRoundStartTime, int? linkedMatchId = null, CancellationToken cancellationToken = default, int? judgeUserId = null, int? roundDurationSeconds = null)
         {
             if (!_context.Database.IsRelational())
             {
@@ -319,6 +350,7 @@ namespace SystemService.DAL.Repositories.Debate.Implementations
 
                 session.Status = SessionStatus.InProgress;
                 session.StartTime = startTime;
+                if (roundDurationSeconds.HasValue) session.RoundDurationSeconds = roundDurationSeconds;
 
                 var firstRoundInMemory = await _context.DebateRounds
                     .FirstOrDefaultAsync(r => r.DebateSessionId == debateSessionId && r.RoundNumber == 1, cancellationToken);
@@ -339,7 +371,7 @@ namespace SystemService.DAL.Repositories.Debate.Implementations
                     match.Status = "Ongoing";
                     match.StartedAt = startTime;
                     match.UpdatedAt = startTime;
-                    if (judgeUserId.HasValue) match.AssignedJudgeUserId = judgeUserId; // whoever starts it judges it
+                    if (judgeUserId.HasValue && match.AssignedJudgeUserId == null) match.AssignedJudgeUserId = judgeUserId;
                 }
 
                 await _context.SaveChangesAsync(cancellationToken);
@@ -351,7 +383,8 @@ namespace SystemService.DAL.Repositories.Debate.Implementations
                 .Where(s => s.DebateSessionId == debateSessionId && s.Status == SessionStatus.Waiting)
                 .ExecuteUpdateAsync(setters => setters
                     .SetProperty(s => s.Status, SessionStatus.InProgress)
-                    .SetProperty(s => s.StartTime, startTime), cancellationToken);
+                    .SetProperty(s => s.StartTime, startTime)
+                    .SetProperty(s => s.RoundDurationSeconds, s => roundDurationSeconds ?? s.RoundDurationSeconds), cancellationToken);
 
             if (claimed != 1)
             {
@@ -379,10 +412,10 @@ namespace SystemService.DAL.Repositories.Debate.Implementations
                     return false;
                 }
 
-                if (judgeUserId.HasValue) // whoever starts it judges it
+                if (judgeUserId.HasValue) // the match has no judge yet: whoever starts it judges it
                 {
                     await _context.CompetitionMatches
-                        .Where(m => m.CompetitionMatchId == linkedMatchId.Value)
+                        .Where(m => m.CompetitionMatchId == linkedMatchId.Value && m.AssignedJudgeUserId == null)
                         .ExecuteUpdateAsync(setters => setters.SetProperty(m => m.AssignedJudgeUserId, judgeUserId), cancellationToken);
                 }
             }

@@ -20,6 +20,8 @@ namespace SystemService.DAL.Entities.Debate
         public bool? EnableRag { get; set; } = true;
         [NotMapped]
         public int TurnTimeLimitSeconds { get; set; } = 180;
+        /// <summary>Length of one round (each speaker turn gets half of it). Null on rooms made before the column: the format's.</summary>
+        public int? RoundDurationSeconds { get; set; }
         public DateTime? StartTime { get; set; }
         public DateTime? EndTime { get; set; }
         public DateTime CreatedAt { get; set; } = DateTime.UtcNow;

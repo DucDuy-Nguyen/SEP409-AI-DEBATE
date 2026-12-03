@@ -74,7 +74,23 @@ public sealed class CompetitionTournamentController : ControllerBase
         return result.Success ? Ok(result) : CompetitionHttpErrors.Map(this, result);
     }
 
-    /// <summary>A player of the match checks in ("I am here").</summary>
+    /// <summary>
+    /// Organizer or panel judge: preparation time (topic reveal to round 1) and speaker-turn time of this match, in
+    /// seconds. Body { prepSeconds, turnSeconds }: null = the competition's default. 409 once the topic is revealed.
+    /// </summary>
+    [Authorize]
+    [HttpPut("matches/{matchId:int}/timing")]
+    public async Task<IActionResult> SetMatchTiming(int competitionId, int matchId, [FromBody] SetMatchTimingRequest request, CancellationToken ct)
+    {
+        if (ActorId is not int actor) return Unauthorized(ApiResponse<object>.FailureResponse("Unauthorized access."));
+        var result = await _service.SetMatchTimingAsync(competitionId, matchId, actor, request?.PrepSeconds, request?.TurnSeconds, ct);
+        return result.Success ? Ok(result) : CompetitionHttpErrors.Map(this, result);
+    }
+
+    /// <summary>
+    /// A player of the match presses "Ready" (check-in, one-way). When every player of both sides is ready and the
+    /// debate is prepared, the topic is revealed and the preparation time starts ("MatchTopicRevealed").
+    /// </summary>
     [Authorize]
     [HttpPost("matches/{matchId:int}/check-in")]
     public async Task<IActionResult> CheckIn(int competitionId, int matchId, CancellationToken ct)

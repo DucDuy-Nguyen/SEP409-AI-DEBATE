@@ -16,6 +16,10 @@ namespace SystemService.DAL.Entities.Competition
         public int? NextMatchId { get; set; }
         public int? AssignedJudgeUserId { get; set; }
         public DateTime? ScheduledAt { get; set; }
+        /// <summary>Preparation time of this match (null = the competition's MatchPrepSeconds). Locked once the topic is revealed.</summary>
+        public int? PrepSeconds { get; set; }
+        /// <summary>Time of one speaker turn of this match (null = the competition's MatchTurnSeconds). Locked once the topic is revealed.</summary>
+        public int? TurnSeconds { get; set; }
         public DateTime? StartedAt { get; set; }
         public DateTime? CompletedAt { get; set; }
         public string Status { get; set; } = "Scheduled";

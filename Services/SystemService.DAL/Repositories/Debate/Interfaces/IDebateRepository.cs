@@ -45,7 +45,19 @@ namespace SystemService.DAL.Repositories.Debate.Interfaces
         Task UpdateLinkedMatchStatusOnSessionCompleteAsync(int debateSessionId, DateTime completedAt, CancellationToken cancellationToken = default);
         Task ResetLinkedMatchOnSessionCancelAsync(int debateSessionId, DateTime cancelledAt, CancellationToken cancellationToken = default);
         // firstRoundStartTime: Round 1 starts after the preparation (later than startTime).
-        Task<bool> ClaimAndStartSessionAsync(int debateSessionId, DateTime startTime, DateTime firstRoundStartTime, int? linkedMatchId = null, CancellationToken cancellationToken = default, int? judgeUserId = null);
+        /// <param name="judgeUserId">Competition match: becomes its judge when it has none yet.</param>
+        /// <param name="roundDurationSeconds">Stored as the session's round length when given.</param>
+        Task<bool> ClaimAndStartSessionAsync(int debateSessionId, DateTime startTime, DateTime firstRoundStartTime, int? linkedMatchId = null, CancellationToken cancellationToken = default, int? judgeUserId = null, int? roundDurationSeconds = null);
+
+        /// <summary>
+        /// Competition match room: its ids, and whether the topic is hidden from this user (the debate has not started,
+        /// i.e. the topic is not revealed yet, and the user is not the organizer, a judge of the competition or an admin).
+        /// Null for a practice room.
+        /// </summary>
+        /// <summary>Of these waiting rooms, the competition matches whose topic is hidden from this user (same rule, in one go).</summary>
+        Task<HashSet<int>> GetHiddenTopicSessionIdsAsync(IReadOnlyCollection<int> waitingSessionIds, int userId, CancellationToken cancellationToken = default);
+
+        Task<(int CompetitionId, int CompetitionMatchId, bool TopicHidden)?> GetCompetitionTopicViewAsync(int debateSessionId, int userId, CancellationToken cancellationToken = default);
         /// <summary>The user is on the judge panel of the competition.</summary>
         Task<bool> IsCompetitionJudgeAsync(int competitionId, int userId, CancellationToken cancellationToken = default);
         /// <summary>
