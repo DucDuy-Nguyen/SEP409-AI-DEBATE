@@ -131,6 +131,20 @@ builder.Services.AddScoped<SystemService.BLL.Services.Debate.Interfaces.IDebateR
 builder.Services.AddSingleton(builder.Configuration.GetSection(SystemService.BLL.Services.Competition.Review.CompetitionReviewOptions.SectionName)
     .Get<SystemService.BLL.Services.Competition.Review.CompetitionReviewOptions>() ?? new SystemService.BLL.Services.Competition.Review.CompetitionReviewOptions());
 builder.Services.AddScoped<ICompetitionReviewService, SystemService.BLL.Services.Competition.Implementations.CompetitionReviewService>();
+builder.Services.AddScoped<ICertificateService, SystemService.BLL.Services.Competition.Implementations.CertificateService>();
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = Microsoft.AspNetCore.Http.StatusCodes.Status429TooManyRequests;
+    options.AddPolicy("certificate-verify", httpContext =>
+        System.Threading.RateLimiting.RateLimitPartition.GetFixedWindowLimiter(
+            partitionKey: httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            factory: _ => new System.Threading.RateLimiting.FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 60,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0
+            }));
+});
 builder.Services.AddScoped<IAdminCompetitionService, SystemService.BLL.Services.Competition.Implementations.AdminCompetitionService>();
 builder.Services.AddScoped<ICompetitionTopicService, SystemService.BLL.Services.Competition.Implementations.CompetitionTopicService>();
 builder.Services.AddScoped<SystemService.BLL.Services.Terms.ITermsService, SystemService.BLL.Services.Terms.TermsService>();
@@ -337,6 +351,7 @@ if (app.Environment.IsDevelopment())
 
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseRateLimiter();
 
 app.MapControllers();
 app.MapHub<DebateHub>("/hubs/debate");

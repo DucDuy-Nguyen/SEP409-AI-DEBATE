@@ -52,6 +52,7 @@ namespace SystemService.DAL.Context
         public DbSet<Entities.Competition.JudgeScore> JudgeScores { get; set; } = null!;
         public DbSet<Entities.Competition.CompetitionMatchCheckIn> CompetitionMatchCheckIns { get; set; } = null!;
         public DbSet<Entities.Competition.CompetitionDocument> CompetitionDocuments { get; set; } = null!;
+        public DbSet<Entities.Competition.TournamentCertificate> TournamentCertificates { get; set; } = null!;
 
         public DbSet<DebateCriteria> DebateCriteria { get; set; } = null!;
         public DbSet<AIJudgement> AIJudgements { get; set; } = null!;

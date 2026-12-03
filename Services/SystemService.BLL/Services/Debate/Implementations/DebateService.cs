@@ -487,6 +487,32 @@ namespace SystemService.BLL.Services.Debate.Implementations
             if (await _debateRepository.GetEndedMatchForPlayerAsync(sessionId, userId, cancellationToken) is { } ended)
                 return CompetitionMatchEnded<DebateSessionResponse>(ended);
 
+            bool isParticipant = session.Participants.Any(p => p.UserId == userId);
+            if (!isParticipant)
+            {
+                int maxParticipants = GetMaxArgsPerRound(session);
+                bool isFullOrActive =
+                    session.Participants.Count >= maxParticipants ||
+                    session.Status == SessionStatus.InProgress;
+
+                if (isFullOrActive)
+                {
+                    var requester = await _userRepository.GetByIdAsync(userId, cancellationToken);
+                    bool isPrivileged = requester?.UserRoles?.Any(ur =>
+                        ur.Role != null &&
+                        (string.Equals(ur.Role.RoleName, "Admin", StringComparison.OrdinalIgnoreCase) ||
+                         string.Equals(ur.Role.RoleName, "Organizer", StringComparison.OrdinalIgnoreCase))) == true;
+                    bool isCompetition = await _debateRepository.IsSessionInCompetitionAsync(sessionId, cancellationToken);
+
+                    if (!isPrivileged && !isCompetition)
+                    {
+                        return ApiResponse<DebateSessionResponse>.FailureResponse(
+                            "Phòng tranh biện đã đầy hoặc đang diễn ra. Bạn không có quyền truy cập vào phòng này.",
+                            new ApiErrorDetail(DebateErrorCodes.NotParticipant));
+                    }
+                }
+            }
+
             return ApiResponse<DebateSessionResponse>.SuccessResponse(MapToSessionResponse(session, userId), "Session details retrieved.");
         }
 
@@ -847,9 +873,10 @@ namespace SystemService.BLL.Services.Debate.Implementations
                 return ApiResponse<DebateSessionResponse>.SuccessResponse(MapToSessionResponse(session, userId), "Debate session was already cancelled.");
             }
 
+            bool isCompetitionSession = await _debateRepository.IsSessionInCompetitionAsync(sessionId, cancellationToken);
+
             // Competition match being played: leaving is a forfeit, the debate is not replayed
-            if (session.Status == SessionStatus.InProgress && _competitionTournament != null
-                && await _debateRepository.IsSessionInCompetitionAsync(sessionId, cancellationToken))
+            if (session.Status == SessionStatus.InProgress && _competitionTournament != null && isCompetitionSession)
             {
                 // The forfeit takes the competition lock in its own transaction
                 await transaction.RollbackAsync(cancellationToken);
@@ -857,30 +884,60 @@ namespace SystemService.BLL.Services.Debate.Implementations
                 return await ForfeitByLeavingAsync(userId, sessionId, cancellationToken);
             }
 
-            // If a non-host participant leaves while the room is still in Waiting lobby,
-            // remove only that participant and keep the host's waiting room open for another opponent.
-            if (session.Status == SessionStatus.Waiting && session.CreatedBy != userId)
+            // Non-host leaving a non-competition P2P/2v2 room (whether Waiting OR InProgress):
+            // remove only the leaving participant and return the host (and any remaining players) to the Waiting lobby
+            // instead of cancelling the host's room.
+            bool isAiSession = session.Participants.Any(p => p.ParticipantType == ParticipantType.AI);
+            if (!isAiSession && !isCompetitionSession && session.CreatedBy != userId &&
+                (session.Status == SessionStatus.Waiting || session.Status == SessionStatus.InProgress))
             {
+                bool wasInProgress = session.Status == SessionStatus.InProgress;
                 var leavingParticipant = session.Participants.FirstOrDefault(p => p.UserId == userId);
                 if (leavingParticipant != null)
                 {
                     await _debateRepository.RemoveParticipantAsync(leavingParticipant, cancellationToken);
                     session.Participants.Remove(leavingParticipant);
-                    session.UpdatedAt = DateTime.UtcNow;
-                    await _debateRepository.UpdateSessionAsync(session, cancellationToken);
                 }
+
+                if (wasInProgress)
+                {
+                    await _debateRepository.ResetRoundsForWaitingLobbyAsync(sessionId, cancellationToken);
+                    foreach (var r in session.DebateRounds)
+                    {
+                        r.Arguments?.Clear();
+                        r.StartTime = null;
+                        r.EndTime = null;
+                    }
+                    session.Status = SessionStatus.Waiting;
+                    session.StartTime = null;
+                    session.EndTime = null;
+                }
+
+                session.UpdatedAt = DateTime.UtcNow;
+                await _debateRepository.UpdateSessionAsync(session, cancellationToken);
                 await transaction.CommitAsync(cancellationToken);
 
                 if (_realtimeNotifier != null)
                 {
                     var leavingUser = await _userRepository.GetByIdAsync(userId, cancellationToken);
-                    _ = _realtimeNotifier.NotifyUserLeftAsync(sessionId, userId, leavingUser?.FullName ?? "Thí sinh", CancellationToken.None);
-                    NotifyPublicRoomsIfApplicable(sessionId, "left");
+                    var leaverName = leavingUser?.FullName ?? "Thí sinh";
+                    _ = _realtimeNotifier.NotifyUserLeftAsync(sessionId, userId, leaverName, CancellationToken.None);
+                    if (wasInProgress)
+                    {
+                        _ = _realtimeNotifier.NotifySessionStatusChangedAsync(
+                            sessionId,
+                            "Waiting",
+                            $"{leaverName} đã rời trận đấu. Phòng đã quay lại phòng chờ đối thủ.",
+                            CancellationToken.None);
+                    }
+                    NotifyPublicRoomsIfApplicable(sessionId, wasInProgress ? "returned_to_lobby" : "left");
                 }
 
                 return ApiResponse<DebateSessionResponse>.SuccessResponse(
                     MapToSessionResponse(session, userId),
-                    "Đã rời khỏi phòng chờ. Chủ phòng vẫn đang chờ đối thủ khác.");
+                    wasInProgress
+                        ? "Đã rời trận đấu. Chủ phòng đã được chuyển về phòng chờ đối thủ."
+                        : "Đã rời khỏi phòng chờ. Chủ phòng vẫn đang chờ đối thủ khác.");
             }
 
             // Determine if any speech turn was submitted (used for post-commit pass/credit refund)
