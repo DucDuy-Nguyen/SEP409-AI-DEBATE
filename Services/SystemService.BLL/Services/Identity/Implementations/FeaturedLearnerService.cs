@@ -19,7 +19,7 @@ namespace SystemService.BLL.Services.Identity.Implementations
     /// </summary>
     public class FeaturedLearnerService : IFeaturedLearnerService
     {
-        private static readonly string[] StaffRoles = { "Admin", "Lecturer", "Organizer" };
+        private static readonly string[] StaffRoles = { "Admin", "Organizer" };
 
         private readonly SystemDbContext _db;
 

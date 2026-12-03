@@ -39,6 +39,11 @@ namespace SystemService.BLL.Services.Payment.Interfaces
 
         Task<ApiResponse<AdminEntitlementGrantResponse>> AdminGrantDebatePassesAsync(int adminUserId, AdminGrantDebatePassesRequest request, CancellationToken cancellationToken = default);
         Task<ApiResponse<List<AdminEntitlementGrantResponse>>> GetAdminGrantsAsync(int? targetUserId = null, int page = 1, int pageSize = 20, CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// Idempotently grants welcome AI Debate passes to a user (at most once per user via GrantSource = WELCOME_BONUS).
+        /// </summary>
+        Task<bool> GrantWelcomeDebatePassesAsync(int userId, int passCount = 5, CancellationToken cancellationToken = default);
     }
 
     public class EntitlementConsumptionResult

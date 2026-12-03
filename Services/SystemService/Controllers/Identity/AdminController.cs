@@ -15,10 +15,12 @@ namespace SystemService.Controllers.Identity
     public class AdminController : ControllerBase
     {
         private readonly IAdminService _adminService;
+        private readonly IAuditMonitoringService? _auditMonitoringService;
 
-        public AdminController(IAdminService adminService)
+        public AdminController(IAdminService adminService, IAuditMonitoringService? auditMonitoringService = null)
         {
             _adminService = adminService;
+            _auditMonitoringService = auditMonitoringService;
         }
 
         #region 1. Dashboard
@@ -104,6 +106,44 @@ namespace SystemService.Controllers.Identity
             {
                 return BadRequest(result);
             }
+            return Ok(result);
+        }
+
+        #endregion
+
+        #region 4. Audit & Monitoring
+
+        [HttpGet("audit-logs")]
+        public async Task<IActionResult> GetAuditLogs(
+            [FromQuery] int pageNumber = 1,
+            [FromQuery] int pageSize = 20,
+            [FromQuery] string? action = null,
+            CancellationToken cancellationToken = default)
+        {
+            if (_auditMonitoringService == null)
+            {
+                return Ok(ApiResponse<PagedResult<AuditLogItemDto>>.SuccessResponse(
+                    new PagedResult<AuditLogItemDto> { PageNumber = pageNumber, PageSize = pageSize }));
+            }
+
+            var result = await _auditMonitoringService.GetAuditLogsAsync(pageNumber, pageSize, action, cancellationToken);
+            return Ok(result);
+        }
+
+        [HttpGet("monitoring-events")]
+        public async Task<IActionResult> GetMonitoringEvents(
+            [FromQuery] int pageNumber = 1,
+            [FromQuery] int pageSize = 20,
+            [FromQuery] string? source = null,
+            CancellationToken cancellationToken = default)
+        {
+            if (_auditMonitoringService == null)
+            {
+                return Ok(ApiResponse<PagedResult<MonitoringEventItemDto>>.SuccessResponse(
+                    new PagedResult<MonitoringEventItemDto> { PageNumber = pageNumber, PageSize = pageSize }));
+            }
+
+            var result = await _auditMonitoringService.GetMonitoringEventsAsync(pageNumber, pageSize, source, cancellationToken);
             return Ok(result);
         }
 

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Data;
 using System.Linq;
 using System.Security.Cryptography;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
@@ -13,6 +14,7 @@ using SystemService.BLL.Services.Competition.Interfaces;
 using SystemService.BLL.Services.Notifications;
 using SystemService.BLL.Services.Notifications.Interfaces;
 using SystemService.DAL.Context;
+using SystemService.DAL.Entities.Admin;
 using SystemService.DAL.Entities.Competition;
 using SystemService.DAL.Entities.Debate;
 using SystemService.DAL.Entities.Debate.Enums;
@@ -1221,6 +1223,77 @@ public sealed class CompetitionTournamentService : ICompetitionTournamentService
 
         var completion = await CompleteMatchAsync(competition, match, winner, decisionType, request?.DecisionReason?.Trim(), actorId, ct);
         if (completion != null) return completion;
+
+        if (decisionType == "OVERRIDE")
+        {
+            var aiScoresForAudit = await _db.JudgeScores
+                .AsNoTracking()
+                .Where(s => s.CompetitionMatchId == matchId && s.ScoreSource == "AI")
+                .ToListAsync(ct);
+
+            decimal? aiProScore = null;
+            decimal? aiConScore = null;
+            if (aiScoresForAudit.Count > 0)
+            {
+                aiProScore = Math.Round(aiScoresForAudit
+                    .Where(s => s.MatchParticipantId == proParticipant.MatchParticipantId)
+                    .Sum(s => s.Score * criteria.Single(c => c.CriteriaId == s.CriteriaId).Weight), 2);
+                aiConScore = Math.Round(aiScoresForAudit
+                    .Where(s => s.MatchParticipantId == conParticipant.MatchParticipantId)
+                    .Sum(s => s.Score * criteria.Single(c => c.CriteriaId == s.CriteriaId).Weight), 2);
+            }
+            else if (match.DebateSessionId.HasValue)
+            {
+                var judgement = await _db.AIJudgements
+                    .AsNoTracking()
+                    .Where(j => j.DebateSessionId == match.DebateSessionId.Value)
+                    .OrderByDescending(j => j.CreatedAt)
+                    .FirstOrDefaultAsync(ct);
+                if (judgement != null)
+                {
+                    aiProScore = judgement.OverallScorePro;
+                    aiConScore = judgement.OverallScoreCon;
+                }
+            }
+
+            string? aiSuggestedWinnerSide = aiProScore.HasValue && aiConScore.HasValue
+                ? (aiProScore.Value > aiConScore.Value ? "PRO" : aiConScore.Value > aiProScore.Value ? "CON" : "TIE")
+                : null;
+
+            var actorEmail = await _db.Users
+                .AsNoTracking()
+                .Where(u => u.UserId == actorId)
+                .Select(u => u.Email)
+                .FirstOrDefaultAsync(ct);
+
+            var cleanReason = request?.DecisionReason?.Trim();
+            _db.AuditLogs.Add(new AuditLog
+            {
+                ActorUserId = actorId,
+                ActorEmail = actorEmail,
+                ActorRole = competition.CreatedBy == actorId ? "Organizer" : "Judge",
+                Action = "MATCH_RESULT_OVERRIDDEN",
+                EntityType = "CompetitionMatch",
+                EntityId = matchId.ToString(),
+                Summary = $"Overrode match #{matchId} (Comp #{competitionId}): AI={aiSuggestedWinnerSide ?? "N/A"} -> Official={winner.Side} ({proScore} vs {conScore}). Reason: {cleanReason}",
+                DetailsJson = JsonSerializer.Serialize(new
+                {
+                    competitionId,
+                    matchId,
+                    aiSuggestedWinnerSide,
+                    aiProScore,
+                    aiConScore,
+                    officialWinnerSide = winner.Side,
+                    officialProScore = proScore,
+                    officialConScore = conScore,
+                    decisionType,
+                    reason = cleanReason
+                }),
+                CreatedAt = DateTime.UtcNow
+            });
+            await _db.SaveChangesAsync(ct);
+        }
+
         await tx.CommitAsync(ct);
         await NotifyStatusAsync(competitionId, match, ct);
         await NotifyResultAsync(competition, match, forfeit: false, ct);

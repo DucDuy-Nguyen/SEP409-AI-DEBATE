@@ -3,9 +3,11 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.EntityFrameworkCore;
 using SystemService.BLL.Common.Responses;
 using SystemService.BLL.DTOs.Identity.Admin;
 using SystemService.BLL.Services.Identity.Interfaces;
+using SystemService.DAL.Context;
 using SystemService.DAL.Repositories.Debate.Interfaces;
 using SystemService.DAL.Repositories.Identity.Interfaces;
 
@@ -17,17 +19,23 @@ namespace SystemService.BLL.Services.Identity.Implementations
         private readonly IRoleRepository _roleRepository;
         private readonly IDebateRepository _debateRepository;
         private readonly ITopicRepository _topicRepository;
+        private readonly SystemDbContext? _db;
+        private readonly IAuditMonitoringService? _auditMonitoring;
 
         public AdminService(
             IUserRepository userRepository,
             IRoleRepository roleRepository,
             IDebateRepository debateRepository,
-            ITopicRepository topicRepository)
+            ITopicRepository topicRepository,
+            SystemDbContext? db = null,
+            IAuditMonitoringService? auditMonitoring = null)
         {
             _userRepository = userRepository;
             _roleRepository = roleRepository;
             _debateRepository = debateRepository;
             _topicRepository = topicRepository;
+            _db = db;
+            _auditMonitoring = auditMonitoring;
         }
 
         public async Task<ApiResponse<PagedResult<AdminUserListItemDto>>> GetUsersAsync(
@@ -166,7 +174,78 @@ namespace SystemService.BLL.Services.Identity.Implementations
                 }
             }
 
-            await _userRepository.UpdateUserRolesAsync(targetUserId, request.RoleIds, cancellationToken);
+            var beforeRoles = user.UserRoles
+                .Where(ur => ur.Role != null)
+                .Select(ur => ur.Role.RoleName)
+                .OrderBy(r => r)
+                .ToList();
+            var afterRoles = allRoles
+                .Where(r => request.RoleIds.Contains(r.RoleId))
+                .Select(r => r.RoleName)
+                .OrderBy(r => r)
+                .ToList();
+
+            if (_db != null && _db.Database.IsRelational())
+            {
+                await using var tx = await _db.Database.BeginTransactionAsync(cancellationToken);
+                await _userRepository.UpdateUserRolesAsync(targetUserId, request.RoleIds, cancellationToken);
+
+                if (_auditMonitoring != null)
+                {
+                    var actor = await _db.Users
+                        .AsNoTracking()
+                        .Where(u => u.UserId == currentAdminId)
+                        .Select(u => new { u.Email })
+                        .FirstOrDefaultAsync(cancellationToken);
+
+                    await _auditMonitoring.RecordAuditAsync(
+                        actorUserId: currentAdminId,
+                        actorEmail: actor?.Email,
+                        actorRole: "Admin",
+                        action: "USER_ROLE_UPDATED",
+                        entityType: "User",
+                        entityId: targetUserId.ToString(),
+                        summary: $"Updated roles for {user.Email}: [{string.Join(", ", beforeRoles)}] -> [{string.Join(", ", afterRoles)}]",
+                        details: new
+                        {
+                            targetUserId,
+                            targetEmail = user.Email,
+                            targetFullName = user.FullName,
+                            beforeRoles,
+                            afterRoles
+                        },
+                        saveChanges: true,
+                        cancellationToken: cancellationToken);
+                }
+
+                await tx.CommitAsync(cancellationToken);
+            }
+            else
+            {
+                await _userRepository.UpdateUserRolesAsync(targetUserId, request.RoleIds, cancellationToken);
+
+                if (_auditMonitoring != null)
+                {
+                    await _auditMonitoring.RecordAuditAsync(
+                        actorUserId: currentAdminId,
+                        actorEmail: null,
+                        actorRole: "Admin",
+                        action: "USER_ROLE_UPDATED",
+                        entityType: "User",
+                        entityId: targetUserId.ToString(),
+                        summary: $"Updated roles for {user.Email}: [{string.Join(", ", beforeRoles)}] -> [{string.Join(", ", afterRoles)}]",
+                        details: new
+                        {
+                            targetUserId,
+                            targetEmail = user.Email,
+                            targetFullName = user.FullName,
+                            beforeRoles,
+                            afterRoles
+                        },
+                        saveChanges: true,
+                        cancellationToken: cancellationToken);
+                }
+            }
 
             return ApiResponse<object>.SuccessResponse(new { }, "User roles updated successfully.");
         }

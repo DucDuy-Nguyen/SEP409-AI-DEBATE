@@ -19,6 +19,9 @@ namespace SystemService.BLL.DTOs.Identity.Auth
         public string? UserCode { get; set; }
         public string FullName { get; set; } = null!;
         public string Email { get; set; } = null!;
+        public string? PhoneNumber { get; set; }
+        public string? OrganizationName { get; set; }
+        public string? OrganizationType { get; set; }
         public List<string> Roles { get; set; } = new List<string>();
     }
 }

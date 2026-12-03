@@ -597,45 +597,78 @@ namespace SystemService.Tests.Payment
             }
             Assert.Equal(100, GetBalance(Member3Id));
 
-            // AI failure refunds deducted 5 Credits
+            // Opening round (Round 1) is rejected with AI_HINT_REBUTTAL_ONLY without calling AI
+            using (var ctx = CreateContext())
+            {
+                var evaluator = new FakeAiEvaluatorClient();
+                var res = await NewCreditService(ctx, evaluator).RequestArgumentHintAsync(Member1Id, new AiHintRequest
+                {
+                    SessionId = sessionId,
+                    RoundNumber = 1,
+                    DraftText = "Opening draft",
+                    RequestId = $"opening-{Guid.NewGuid():N}"
+                });
+                Assert.False(res.Success);
+                Assert.Equal("AI_HINT_REBUTTAL_ONLY", res.Code);
+                Assert.Equal(0, evaluator.Calls);
+            }
+
+            // Add Round 2 (REBUTTAL) and Round 3 (CLOSING)
+            using (var ctx = CreateContext())
+            {
+                ctx.DebateRounds.AddRange(
+                    new DebateRound { DebateSessionId = sessionId, RoundNumber = 2, RoundType = RoundType.REBUTTAL, StartTime = DateTime.UtcNow },
+                    new DebateRound { DebateSessionId = sessionId, RoundNumber = 3, RoundType = RoundType.CLOSING, StartTime = DateTime.UtcNow });
+                ctx.SaveChanges();
+            }
+
+            // Closing round (Round 3) is also rejected with AI_HINT_REBUTTAL_ONLY
+            using (var ctx = CreateContext())
+            {
+                var evaluator = new FakeAiEvaluatorClient();
+                var res = await NewCreditService(ctx, evaluator).RequestArgumentHintAsync(Member1Id, new AiHintRequest
+                {
+                    SessionId = sessionId,
+                    RoundNumber = 3,
+                    DraftText = "Closing draft",
+                    RequestId = $"closing-{Guid.NewGuid():N}"
+                });
+                Assert.False(res.Success);
+                Assert.Equal("AI_HINT_REBUTTAL_ONLY", res.Code);
+                Assert.Equal(0, evaluator.Calls);
+            }
+
+            // AI failure in Rebuttal does not touch wallet balance (AI Hint is free)
             using (var ctx = CreateContext())
             {
                 var failingEvaluator = new FakeAiEvaluatorClient { FailCoach = true };
                 var res = await NewCreditService(ctx, failingEvaluator).RequestArgumentHintAsync(Member1Id, new AiHintRequest
                 {
                     SessionId = sessionId,
+                    RoundNumber = 2,
                     DraftText = "Will fail AI",
                     RequestId = $"fail-{Guid.NewGuid():N}"
                 });
                 Assert.False(res.Success);
+                Assert.Equal("AI_HINT_FAILED", res.Code);
             }
             Assert.Equal(20, GetBalance(Member1Id));
-            var txs = GetTransactions(Member1Id);
-            Assert.Equal(2, txs.Count);
-            Assert.Equal("Debit", txs[0].TransactionType);
-            Assert.Equal("Credit", txs[1].TransactionType);
-            Assert.Equal("Refund", txs[1].SourceType);
+            Assert.Empty(GetTransactions(Member1Id));
 
-            // Insufficient credits (< 5) -> rejected without calling AI
-            SetBalance(Member1Id, 3);
+            // Even with 0 credits/points, Rebuttal AI Hint succeeds for FREE (0 charged)
+            SetBalance(Member1Id, 0);
             using (var ctx = CreateContext())
             {
                 var evaluator = new FakeAiEvaluatorClient();
-                var controller = CreateCreditsController(NewCreditService(ctx, evaluator), Member1Id);
-                var action = await controller.RequestArgumentHint(new AiHintRequest
+                var res = await NewCreditService(ctx, evaluator).RequestArgumentHintAsync(Member1Id, new AiHintRequest
                 {
                     SessionId = sessionId,
-                    DraftText = "Too poor",
-                    RequestId = $"poor-{Guid.NewGuid():N}"
-                }, CancellationToken.None);
-                var bad = Assert.IsType<BadRequestObjectResult>(action);
-                var payload = Assert.IsType<ApiResponse<InsufficientCreditsData>>(bad.Value);
-
-                Assert.Equal("INSUFFICIENT_CREDITS", payload.Code);
-                Assert.Equal(5, payload.Data!.RequiredCredits);
-                Assert.Equal(3, payload.Data.CurrentCredits);
-                Assert.Equal(2, payload.Data.MissingCredits);
-                Assert.Equal(0, evaluator.Calls);
+                    RoundNumber = 2,
+                    RequestId = $"free-rebuttal-{Guid.NewGuid():N}"
+                });
+                Assert.True(res.Success);
+                Assert.Equal(0, res.Data!.CreditsCharged);
+                Assert.Equal(0, res.Data.RemainingBalance);
             }
         }
 
@@ -794,49 +827,48 @@ namespace SystemService.Tests.Payment
             var orphanReqId = $"crash-req-{Guid.NewGuid():N}";
             var debitMarker = $"[HintReq:{orphanReqId}]";
 
-            // Simulate server crash after debit: debit committed to DB 5 minutes ago, but process died before refund or completed cache
+            // Add Round 2 (REBUTTAL) so auto-hint works with no draftText and is idempotent on same requestId
             using (var ctx = CreateContext())
             {
-                var wallet = ctx.Wallets.Single(w => w.UserId == Member1Id);
-                wallet.Balance -= 5;
-                ctx.WalletTransactions.Add(new WalletTransaction
+                ctx.DebateRounds.Add(new DebateRound
                 {
-                    WalletId = wallet.WalletId,
-                    TransactionType = "Debit",
-                    SourceType = "AiUsage",
-                    Amount = 5,
-                    BalanceBefore = 100,
-                    BalanceAfter = 95,
-                    ReferenceType = "AIHint",
-                    ReferenceId = sessionId,
-                    Description = $"AI Hint (AI_HINT) user #{Member1Id} session #{sessionId} {debitMarker}",
-                    CreatedAt = DateTime.UtcNow.AddMinutes(-5)
+                    DebateSessionId = sessionId,
+                    RoundNumber = 2,
+                    RoundType = RoundType.REBUTTAL,
+                    StartTime = DateTime.UtcNow
                 });
                 ctx.SaveChanges();
             }
-            Assert.Equal(95, GetBalance(Member1Id));
 
-            // User retries with same requestId after server restart (empty in-memory cache)
             using (var ctx = CreateContext())
             {
-                var res = await NewCreditService(ctx).RequestArgumentHintAsync(Member1Id, new AiHintRequest
+                var evaluator = new FakeAiEvaluatorClient();
+                var svc = NewCreditService(ctx, evaluator);
+
+                var first = await svc.RequestArgumentHintAsync(Member1Id, new AiHintRequest
                 {
                     SessionId = sessionId,
-                    DraftText = "Draft text",
+                    RoundNumber = 2,
                     RequestId = orphanReqId
                 });
+                Assert.True(first.Success);
+                Assert.Equal(0, first.Data!.CreditsCharged);
+                Assert.Equal(100, first.Data.RemainingBalance);
+                Assert.False(first.Data.AlreadyProcessed);
 
-                // Auto-refunds the orphaned debit
-                Assert.False(res.Success);
-                Assert.Equal("ORPHANED_REQUEST_REFUNDED", res.Code);
+                var replay = await svc.RequestArgumentHintAsync(Member1Id, new AiHintRequest
+                {
+                    SessionId = sessionId,
+                    RoundNumber = 2,
+                    RequestId = orphanReqId
+                });
+                Assert.True(replay.Success);
+                Assert.True(replay.Data!.AlreadyProcessed);
+                Assert.Equal(0, replay.Data.CreditsCharged);
             }
 
-            // Balance is restored to 100
             Assert.Equal(100, GetBalance(Member1Id));
-
-            // A refund transaction exists in database
-            var txs = GetTransactions(Member1Id);
-            Assert.Contains(txs, t => t.TransactionType == "Credit" && t.SourceType == "Refund" && t.Amount == 5);
+            Assert.Empty(GetTransactions(Member1Id));
         }
 
         // ============================================================

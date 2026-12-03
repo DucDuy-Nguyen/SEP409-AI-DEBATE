@@ -23,6 +23,8 @@ namespace SystemService.BLL.Services.Competition.Implementations
         private const int MaxNoteLength = 1000;
         private const int MaxDocumentNoteLength = 500;
         private const int MaxPageSize = 50;
+        private const string ChampionCertificateDocumentType = "CHAMPION_CERTIFICATE";
+        private const int MaxChampionCertificatesPerCompetition = 5;
 
         /// <summary>Accepted files: content type → extension of the stored file.</summary>
         private static readonly Dictionary<string, string> AllowedTypes = new()
@@ -88,7 +90,8 @@ namespace SystemService.BLL.Services.Competition.Implementations
             if (!CanEdit(competition))
                 return Conflict<CompetitionDocumentDto>(LockedMessage(competition));
 
-            var count = await _db.CompetitionDocuments.CountAsync(d => d.CompetitionId == competitionId, ct);
+            var count = await _db.CompetitionDocuments.CountAsync(
+                d => d.CompetitionId == competitionId && d.DocumentType != ChampionCertificateDocumentType, ct);
             if (count >= _options.MaxDocumentsPerCompetition)
                 return Conflict<CompetitionDocumentDto>($"Mỗi giải tối đa {_options.MaxDocumentsPerCompetition} giấy tờ. Hãy xóa bớt trước khi tải thêm.");
 
@@ -356,6 +359,142 @@ namespace SystemService.BLL.Services.Competition.Implementations
                 approve ? "Đã duyệt giải." : "Đã từ chối giải.");
         }
 
+        // ================================================================ champion certificates
+
+        public async Task<ApiResponse<List<CompetitionDocumentDto>>> GetChampionCertificatesAsync(int userId, bool isAdmin, int competitionId, CancellationToken ct = default)
+        {
+            var competition = await _db.Competitions.AsNoTracking().FirstOrDefaultAsync(c => c.CompetitionId == competitionId, ct);
+            if (competition == null) return NotFound<List<CompetitionDocumentDto>>();
+            if (!await CanViewChampionCertificateAsync(competition, userId, isAdmin, ct))
+                return Forbidden<List<CompetitionDocumentDto>>();
+
+            var docs = await _db.CompetitionDocuments.AsNoTracking()
+                .Where(d => d.CompetitionId == competitionId && d.DocumentType == ChampionCertificateDocumentType)
+                .OrderByDescending(d => d.UploadedAt).ThenByDescending(d => d.CompetitionDocumentId)
+                .ToListAsync(ct);
+
+            return ApiResponse<List<CompetitionDocumentDto>>.SuccessResponse(docs.Select(MapChampionCertificate).ToList());
+        }
+
+        public async Task<ApiResponse<CompetitionDocumentDto>> UploadChampionCertificateAsync(int userId, int competitionId, string? note,
+            string? fileName, string? contentType, long length, Stream content, CancellationToken ct = default)
+        {
+            var mime = (contentType ?? "").Split(';')[0].Trim().ToLowerInvariant();
+            if (!AllowedTypes.TryGetValue(mime, out var extension))
+                return Bad<CompetitionDocumentDto>("Chỉ nhận ảnh (PNG, JPG) hoặc file (PDF, DOC, DOCX).");
+            if (length <= 0 || length > _options.MaxDocumentBytes)
+                return Bad<CompetitionDocumentDto>($"File phải lớn hơn 0 và không quá {_options.MaxDocumentBytes / (1024 * 1024)} MB.");
+            if (note?.Trim().Length > MaxDocumentNoteLength)
+                return Bad<CompetitionDocumentDto>($"Ghi chú tối đa {MaxDocumentNoteLength} ký tự.");
+
+            var competition = await _db.Competitions.FirstOrDefaultAsync(c => c.CompetitionId == competitionId, ct);
+            if (competition == null) return NotFound<CompetitionDocumentDto>();
+            if (competition.CreatedBy != userId) return Forbidden<CompetitionDocumentDto>();
+            if (!string.Equals(competition.Status, "Completed", StringComparison.OrdinalIgnoreCase))
+                return Conflict<CompetitionDocumentDto>("Chỉ có thể tải lên giấy chứng nhận khi giải đấu đã hoàn thành.");
+
+            var hasChampion = await _db.CompetitionMatches.AnyAsync(
+                m => m.CompetitionId == competitionId
+                     && m.NextMatchId == null
+                     && (m.WinnerUserId != null || m.WinnerTeamId != null), ct);
+            if (!hasChampion)
+                return Conflict<CompetitionDocumentDto>("Giải đấu chưa xác định nhà vô địch nên chưa thể tải lên giấy chứng nhận.");
+
+            var count = await _db.CompetitionDocuments.CountAsync(
+                d => d.CompetitionId == competitionId && d.DocumentType == ChampionCertificateDocumentType, ct);
+            if (count >= MaxChampionCertificatesPerCompetition)
+                return Conflict<CompetitionDocumentDto>($"Mỗi giải tối đa {MaxChampionCertificatesPerCompetition} tệp giấy chứng nhận. Hãy xóa bớt trước khi tải thêm.");
+
+            using var buffer = new MemoryStream();
+            await content.CopyToAsync(buffer, ct);
+            if (buffer.Length != length)
+                return Bad<CompetitionDocumentDto>("Dung lượng file không khớp với dữ liệu gửi lên.");
+            if (!HasSignatureOf(mime, buffer.GetBuffer().AsSpan(0, (int)Math.Min(buffer.Length, 8))))
+                return Bad<CompetitionDocumentDto>("Nội dung file không đúng định dạng đã khai báo.");
+            buffer.Position = 0;
+
+            var key = $"competitions/{competitionId}/certificates/{Guid.NewGuid():N}{extension}";
+            await _storage.SaveAsync(key, buffer, ct);
+
+            var document = new CompetitionDocument
+            {
+                CompetitionId = competitionId,
+                UploadedBy = userId,
+                DocumentType = ChampionCertificateDocumentType,
+                FileName = CleanFileName(fileName, extension),
+                ContentType = mime,
+                SizeBytes = length,
+                StorageKey = key,
+                Note = string.IsNullOrWhiteSpace(note) ? null : note.Trim(),
+                UploadedAt = DateTime.UtcNow,
+            };
+            _db.CompetitionDocuments.Add(document);
+            try
+            {
+                await _db.SaveChangesAsync(ct);
+            }
+            catch
+            {
+                await _storage.DeleteAsync(key, CancellationToken.None);
+                throw;
+            }
+
+            return ApiResponse<CompetitionDocumentDto>.SuccessResponse(MapChampionCertificate(document), "Đã tải giấy chứng nhận lên.");
+        }
+
+        public async Task<ApiResponse<object>> DeleteChampionCertificateAsync(int userId, int competitionId, long documentId, CancellationToken ct = default)
+        {
+            var document = await _db.CompetitionDocuments.Include(d => d.Competition)
+                .FirstOrDefaultAsync(d => d.CompetitionDocumentId == documentId
+                    && d.CompetitionId == competitionId
+                    && d.DocumentType == ChampionCertificateDocumentType, ct);
+            if (document == null) return NotFound<object>("Không tìm thấy giấy chứng nhận.");
+            if (document.Competition.CreatedBy != userId) return Forbidden<object>();
+
+            _db.CompetitionDocuments.Remove(document);
+            await _db.SaveChangesAsync(ct);
+            await _storage.DeleteAsync(document.StorageKey, CancellationToken.None);
+            return ApiResponse<object>.SuccessResponse(new { documentId }, "Đã xóa giấy chứng nhận.");
+        }
+
+        public async Task<ApiResponse<DocumentContent>> OpenChampionCertificateAsync(int userId, bool isAdmin, int competitionId, long documentId, CancellationToken ct = default)
+        {
+            var document = await _db.CompetitionDocuments.AsNoTracking().Include(d => d.Competition)
+                .FirstOrDefaultAsync(d => d.CompetitionDocumentId == documentId
+                    && d.CompetitionId == competitionId
+                    && d.DocumentType == ChampionCertificateDocumentType, ct);
+            if (document == null) return NotFound<DocumentContent>("Không tìm thấy giấy chứng nhận.");
+            if (!await CanViewChampionCertificateAsync(document.Competition, userId, isAdmin, ct))
+                return Forbidden<DocumentContent>();
+
+            var stream = await _storage.OpenReadAsync(document.StorageKey, ct);
+            if (stream == null) return NotFound<DocumentContent>("File không còn trên máy chủ.");
+            return ApiResponse<DocumentContent>.SuccessResponse(new DocumentContent(stream, document.ContentType, document.FileName));
+        }
+
+        private async Task<bool> CanViewChampionCertificateAsync(CompetitionEntity competition, int userId, bool isAdmin, CancellationToken ct)
+        {
+            if (isAdmin || competition.CreatedBy == userId || competition.IsPublic) return true;
+            var isJudge = await _db.CompetitionJudges.AnyAsync(j => j.CompetitionId == competition.CompetitionId && j.UserId == userId, ct);
+            if (isJudge) return true;
+            var isRegistered = await _db.CompetitionRegistrations.AnyAsync(r => r.CompetitionId == competition.CompetitionId && r.UserId == userId, ct);
+            if (isRegistered) return true;
+            return await _db.CompetitionTeamMembers.AnyAsync(m => m.Team.CompetitionId == competition.CompetitionId && m.UserId == userId, ct);
+        }
+
+        private static CompetitionDocumentDto MapChampionCertificate(CompetitionDocument d) => new()
+        {
+            DocumentId = d.CompetitionDocumentId,
+            DocumentType = d.DocumentType,
+            DocumentTypeLabel = "Giấy chứng nhận nhà vô địch",
+            FileName = d.FileName,
+            ContentType = d.ContentType,
+            SizeBytes = d.SizeBytes,
+            Note = d.Note,
+            UploadedAt = d.UploadedAt,
+            DownloadUrl = $"/api/competitions/{d.CompetitionId}/champion-certificates/{d.CompetitionDocumentId}/content",
+        };
+
         // ================================================================ helpers
 
         /// <summary>The organizer may change the papers (and submit) before submitting and after a rejection.</summary>
@@ -375,7 +514,8 @@ namespace SystemService.BLL.Services.Competition.Implementations
         {
             var required = _options.NormalizedRequiredTypes;
             if (required.Count == 0) return new List<string>();
-            var present = await _db.CompetitionDocuments.Where(d => d.CompetitionId == competitionId)
+            var present = await _db.CompetitionDocuments
+                .Where(d => d.CompetitionId == competitionId && d.DocumentType != ChampionCertificateDocumentType)
                 .Select(d => d.DocumentType).Distinct().ToListAsync(ct);
             return required.Except(present).ToList();
         }
@@ -387,7 +527,7 @@ namespace SystemService.BLL.Services.Competition.Implementations
         private async Task<CompetitionReviewResponse> BuildReviewAsync(CompetitionEntity c, CancellationToken ct)
         {
             var documents = await _db.CompetitionDocuments.AsNoTracking()
-                .Where(d => d.CompetitionId == c.CompetitionId)
+                .Where(d => d.CompetitionId == c.CompetitionId && d.DocumentType != ChampionCertificateDocumentType)
                 .OrderBy(d => d.UploadedAt).ThenBy(d => d.CompetitionDocumentId)
                 .ToListAsync(ct);
             var reviewer = c.ReviewedBy is int rid

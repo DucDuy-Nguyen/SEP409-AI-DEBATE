@@ -304,9 +304,10 @@ namespace SystemService.BLL.Services.KnowledgeBase.Implementations
 
                 if (resp.IsSuccessStatusCode)
                 {
-                    var doc = string.IsNullOrWhiteSpace(raw)
-                        ? JsonDocument.Parse("{}").RootElement
-                        : JsonDocument.Parse(raw).RootElement.Clone();
+                    using var parsed = string.IsNullOrWhiteSpace(raw)
+                        ? JsonDocument.Parse("{}")
+                        : JsonDocument.Parse(raw);
+                    var doc = parsed.RootElement.Clone();
                     return ((int)resp.StatusCode, ApiResponse<JsonElement>.SuccessResponse(doc, "Success"));
                 }
 
@@ -315,7 +316,7 @@ namespace SystemService.BLL.Services.KnowledgeBase.Implementations
                     // Could be missing item or RAG_ENABLED=false on evaluator
                     return (
                         503,
-                        ApiResponse<JsonElement>.FailureResponse(
+                        FailureJson(
                             string.IsNullOrWhiteSpace(raw)
                                 ? "AI Evaluator chưa bật RAG_ENABLED=true hoặc không tìm thấy tài nguyên."
                                 : raw
@@ -323,18 +324,29 @@ namespace SystemService.BLL.Services.KnowledgeBase.Implementations
                     );
                 }
 
-                return ((int)resp.StatusCode, ApiResponse<JsonElement>.FailureResponse(
+                return ((int)resp.StatusCode, FailureJson(
                     string.IsNullOrWhiteSpace(raw) ? resp.ReasonPhrase ?? "Evaluator error" : raw));
             }
             catch (Exception ex)
             {
                 _logger.LogWarning(ex, "KnowledgeBase forward failed for {Method} {Url}", method, relativeUrl);
-                return (503, ApiResponse<JsonElement>.FailureResponse($"Không thể kết nối AI Evaluator RAG service: {ex.Message}"));
+                return (503, FailureJson($"Không thể kết nối AI Evaluator RAG service: {ex.Message}"));
             }
         }
 
+        private static readonly JsonElement NullJsonElement = CreateNullJsonElement();
+
+        private static JsonElement CreateNullJsonElement()
+        {
+            using var doc = JsonDocument.Parse("null");
+            return doc.RootElement.Clone();
+        }
+
+        private static ApiResponse<JsonElement> FailureJson(string message)
+            => new(false, message, NullJsonElement);
+
         private static (int StatusCode, ApiResponse<JsonElement> Body) BadRequest(string message)
-            => (400, ApiResponse<JsonElement>.FailureResponse(message));
+            => (400, FailureJson(message));
     }
 }
 

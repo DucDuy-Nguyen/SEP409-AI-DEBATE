@@ -2,13 +2,19 @@ using System;
 using System.Collections.Generic;
 using System.Net;
 using System.Net.Http;
+using System.Reflection;
+using System.Security.Claims;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging.Abstractions;
 using SystemService.BLL.Common.Debate;
 using SystemService.BLL.DTOs.KnowledgeBase;
 using SystemService.BLL.Services.KnowledgeBase.Implementations;
+using SystemService.Controllers;
 using Xunit;
 
 namespace SystemService.Tests.Debate
@@ -62,6 +68,8 @@ namespace SystemService.Tests.Debate
             Assert.False(body.Success);
             Assert.Equal(TopicCategories.InvalidMessage, body.Message);
             Assert.Null(handler.LastRequest);
+            var serialized = System.Text.Json.JsonSerializer.Serialize(body);
+            Assert.Contains("\"Data\":null", serialized);
         }
 
         [Fact]
@@ -122,6 +130,73 @@ namespace SystemService.Tests.Debate
             Assert.True(body.Success);
             Assert.Equal("http://localhost:8000/rag/knowledge-base/facts/batch-status", handler.LastRequest!.RequestUri!.ToString());
             Assert.Contains("\"status\":\"approved\"", handler.LastBody);
+        }
+
+        [Fact]
+        public void KnowledgeBaseController_AllowsLecturerOrganizerAdmin_AndRestrictsModerationToAdmin()
+        {
+            var classAttr = typeof(KnowledgeBaseController).GetCustomAttribute<AuthorizeAttribute>();
+            Assert.NotNull(classAttr);
+            var allowedRoles = (classAttr!.Roles ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            Assert.Contains("Organizer", allowedRoles);
+            Assert.Contains("Admin", allowedRoles);
+            Assert.DoesNotContain("Debater", allowedRoles);
+
+            var adminOnlyMethods = new[]
+            {
+                nameof(KnowledgeBaseController.DeleteSource),
+                nameof(KnowledgeBaseController.UpdateFact),
+                nameof(KnowledgeBaseController.UpdateFactStatus),
+                nameof(KnowledgeBaseController.BatchUpdateFactStatus),
+                nameof(KnowledgeBaseController.DeleteFact),
+            };
+            foreach (var name in adminOnlyMethods)
+            {
+                var method = typeof(KnowledgeBaseController).GetMethod(name);
+                Assert.NotNull(method);
+                var attr = method!.GetCustomAttribute<AuthorizeAttribute>();
+                Assert.NotNull(attr);
+                Assert.Equal("Admin", attr!.Roles);
+            }
+        }
+
+        [Fact]
+        public async Task KnowledgeBaseController_CreateSource_ForcesAutoApproveFalse_ForNonAdminOrganizer()
+        {
+            var handler = new FakeHttpMessageHandler
+            {
+                StatusToReturn = HttpStatusCode.Created,
+                ResponseBody = "{\"source_id\":\"11111111-1111-1111-1111-111111111111\",\"status\":\"pending\",\"created_facts\":1}"
+            };
+            var svc = new KnowledgeBaseService(new FakeFactory(handler), NullLogger<KnowledgeBaseService>.Instance);
+            var controller = new KnowledgeBaseController(svc)
+            {
+                ControllerContext = new ControllerContext
+                {
+                    HttpContext = new DefaultHttpContext
+                    {
+                        User = new ClaimsPrincipal(new ClaimsIdentity(new[]
+                        {
+                            new Claim(ClaimTypes.NameIdentifier, "606"),
+                            new Claim(ClaimTypes.Role, "Organizer")
+                        }, "Bearer"))
+                    }
+                }
+            };
+
+            var req = new CreateKnowledgeSourceRequest
+            {
+                Topic = "education",
+                Title = "Organizer Source",
+                RawText = "Mot su kien hop le.",
+                AutoApprove = true
+            };
+
+            var result = await controller.CreateSource(req, CancellationToken.None) as ObjectResult;
+            Assert.NotNull(result);
+            Assert.Equal(201, result!.StatusCode);
+            Assert.False(req.AutoApprove);
+            Assert.Contains("\"auto_approve\":false", handler.LastBody);
         }
     }
 }

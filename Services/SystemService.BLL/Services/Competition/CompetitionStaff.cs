@@ -21,7 +21,7 @@ namespace SystemService.BLL.Services.Competition
         /// Roles that may judge. Anyone who has created a competition also counts as an organiser.
         /// Admin is not one of them: running the platform and running competitions are separate roles.
         /// </summary>
-        public static readonly string[] OrganizerRoles = { "Organizer", "Lecturer" };
+        public static readonly string[] OrganizerRoles = { "Organizer" };
 
         /// <summary>Registration and team statuses that mean the user takes part in the competition.</summary>
         public static readonly string[] ActiveRegistrationStatuses = { "Pending", "Approved" };

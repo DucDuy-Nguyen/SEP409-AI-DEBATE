@@ -21,9 +21,9 @@ namespace SystemService.Tests.Organizer
 
         public CompetitionOrganizerServiceTests()
         {
-            _owner = AddUser("Owner", "Lecturer");
-            _lecturer = AddUser("Judge Lecturer", "Lecturer");
-            _otherLecturer = AddUser("Other Lecturer", "Lecturer");
+            _owner = AddUser("Owner", "Organizer");
+            _lecturer = AddUser("Judge Lecturer", "Organizer");
+            _otherLecturer = AddUser("Other Lecturer", "Organizer");
         }
 
         public void Dispose() => _harness.Dispose();
@@ -215,7 +215,11 @@ namespace SystemService.Tests.Organizer
             Assert.Equal("Admin", Roles(topics, "CreateTopic"));
             Assert.Equal("Admin", Roles(topics, "UpdateTopic"));
             Assert.Equal("Admin", Roles(topics, "DeleteTopic"));
-            Assert.Equal("Organizer,Admin", Roles(typeof(SystemService.Controllers.KnowledgeBaseController)));
+            var kb = typeof(SystemService.Controllers.KnowledgeBaseController);
+            Assert.Equal("Organizer,Admin", Roles(kb));
+            Assert.Equal("Admin", Roles(kb, "UpdateFactStatus"));
+            Assert.Equal("Admin", Roles(kb, "BatchUpdateFactStatus"));
+            Assert.Equal("Admin", Roles(kb, "DeleteSource"));
         }
 
         [Theory]

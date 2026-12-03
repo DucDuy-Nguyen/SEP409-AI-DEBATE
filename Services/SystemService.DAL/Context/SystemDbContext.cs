@@ -52,11 +52,14 @@ namespace SystemService.DAL.Context
         public DbSet<Entities.Competition.JudgeScore> JudgeScores { get; set; } = null!;
         public DbSet<Entities.Competition.CompetitionMatchCheckIn> CompetitionMatchCheckIns { get; set; } = null!;
         public DbSet<Entities.Competition.CompetitionDocument> CompetitionDocuments { get; set; } = null!;
+        public DbSet<Entities.Competition.TournamentCertificate> TournamentCertificates { get; set; } = null!;
 
         public DbSet<DebateCriteria> DebateCriteria { get; set; } = null!;
         public DbSet<AIJudgement> AIJudgements { get; set; } = null!;
         public DbSet<SavedEvidence> SavedEvidence { get; set; } = null!;
         public DbSet<Entities.Notifications.Notification> Notifications { get; set; } = null!;
+        public DbSet<Entities.Admin.AuditLog> AuditLogs { get; set; } = null!;
+        public DbSet<Entities.Admin.MonitoringEvent> MonitoringEvents { get; set; } = null!;
         public DbSet<Entities.Identity.TermsAcceptance> TermsAcceptances { get; set; } = null!;
 
         public override int SaveChanges(bool acceptAllChangesOnSuccess)

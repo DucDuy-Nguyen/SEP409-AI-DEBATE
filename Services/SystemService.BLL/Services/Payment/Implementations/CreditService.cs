@@ -315,152 +315,27 @@ namespace SystemService.BLL.Services.Payment.Implementations
                     return ApiResponse<AiHintResponse>.SuccessResponse(replayResponse, "AI Hint retrieved (idempotent replay).");
                 }
 
-                // Resolve target argument or draft text BEFORE charging wallet.
+                // Resolve target round & argument BEFORE invoking AI Evaluator.
                 var target = ResolveHintTarget(session, participant, request);
                 if (!target.Success)
                 {
                     return ApiResponse<AiHintResponse>.FailureWithCode(target.ErrorMessage!, DebateErrorCodes.InvalidRequest);
                 }
 
-                var hintCost = await GetRulePriceAsync(CreditRuleCodes.AiHint, cancellationToken);
-                var debitMarker = $"[HintReq:{requestId}]";
-                var refundMarker = $"[HintRefund:{requestId}]";
-
-                // Ensure wallet row exists before acquiring UPDLOCK transaction.
-                await _walletRepository.GetOrCreateWalletByUserIdAsync(userId, cancellationToken);
-
-                int walletId;
-                long balanceAfterDebit;
-
-                await using (var debitTx = await _context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken))
+                // AI Hint is only available during the Rebuttal round (not Opening or Closing).
+                if (!string.Equals(target.StageStr, "rebuttal", StringComparison.OrdinalIgnoreCase))
                 {
-                    var wallet = await _walletRepository.GetByUserIdForUpdateAsync(userId, cancellationToken);
-                    if (wallet == null)
-                    {
-                        await debitTx.RollbackAsync(cancellationToken);
-                        return ApiResponse<AiHintResponse>.FailureResponse("Wallet not found.");
-                    }
-
-                    walletId = wallet.WalletId;
-
-                    var existingDebit = await _walletRepository.GetTransactionByIdempotencyAsync(
-                        wallet.WalletId, "AIHint", debitMarker, cancellationToken);
-                    var existingRefund = await _walletRepository.GetTransactionByIdempotencyAsync(
-                        wallet.WalletId, "AIHint", refundMarker, cancellationToken);
-
-                    if (existingDebit != null && existingRefund == null)
-                    {
-                        // Check if this debit was orphaned due to server crash or timeout
-                        var elapsed = DateTime.UtcNow - existingDebit.CreatedAt;
-                        if (elapsed > TimeSpan.FromSeconds(30))
-                        {
-                            long restoredBalance = wallet.Balance + existingDebit.Amount;
-                            wallet.Balance = restoredBalance;
-                            wallet.UpdatedAt = DateTime.UtcNow;
-                            await _walletRepository.UpdateWalletAsync(wallet, cancellationToken);
-
-                            var autoRefund = new WalletTransaction
-                            {
-                                WalletId = wallet.WalletId,
-                                TransactionType = "Credit",
-                                SourceType = "Refund",
-                                Amount = existingDebit.Amount,
-                                BalanceBefore = wallet.Balance - existingDebit.Amount,
-                                BalanceAfter = restoredBalance,
-                                ReferenceType = "AIHint",
-                                ReferenceId = session.DebateSessionId,
-                                Description = $"Auto-refund orphaned AI Hint charge (crash/timeout recovery) user #{userId} session #{session.DebateSessionId} {refundMarker}",
-                                CreatedAt = DateTime.UtcNow
-                            };
-                            await _walletRepository.AddTransactionAsync(autoRefund, cancellationToken);
-                            await debitTx.CommitAsync(cancellationToken);
-
-                            if (_creditNotifier != null)
-                            {
-                                _ = _creditNotifier.NotifyCreditBalanceUpdatedAsync(
-                                    userId, restoredBalance, wallet.Balance - existingDebit.Amount, existingDebit.Amount, autoRefund.WalletTransactionId, session.DebateSessionId.ToString(), "REFUND_ORPHANED_AI_HINT", CancellationToken.None);
-                                _ = _creditNotifier.NotifyCreditTransactionCreatedAsync(
-                                    userId,
-                                    new
-                                    {
-                                        transactionId = autoRefund.WalletTransactionId,
-                                        walletId = wallet.WalletId,
-                                        amount = existingDebit.Amount,
-                                        type = "Credit",
-                                        sourceType = "Refund",
-                                        balanceAfter = restoredBalance,
-                                        description = autoRefund.Description,
-                                        createdAt = autoRefund.CreatedAt
-                                    },
-                                    CancellationToken.None);
-                            }
-
-                            _logger?.LogWarning("Auto-refunded orphaned AI Hint debit for user {UserId}, session {SessionId}, requestId {RequestId} after crash/timeout.",
-                                userId, session.DebateSessionId, requestId);
-
-                            return ApiResponse<AiHintResponse>.FailureWithCode(
-                                $"Yêu cầu trước đó bị gián đoạn do hệ thống quá tải hoặc khởi động lại. Đã tự động hoàn trả {existingDebit.Amount} Credit vào ví (Số dư: {restoredBalance}). Vui lòng thử lại.",
-                                "ORPHANED_REQUEST_REFUNDED");
-                        }
-
-                        await debitTx.RollbackAsync(cancellationToken);
-                        return ApiResponse<AiHintResponse>.FailureWithCode(
-                            "A hint request with this RequestId is already being processed or has completed.",
-                            "DUPLICATE_REQUEST");
-                    }
-
-                    if (wallet.Balance < hintCost)
-                    {
-                        await debitTx.RollbackAsync(cancellationToken);
-                        return ApiResponse<AiHintResponse>.InsufficientCreditsResponse(hintCost, wallet.Balance);
-                    }
-
-                    long balanceBefore = wallet.Balance;
-                    balanceAfterDebit = balanceBefore - hintCost;
-                    wallet.Balance = balanceAfterDebit;
-                    wallet.UpdatedAt = DateTime.UtcNow;
-
-                    await _walletRepository.UpdateWalletAsync(wallet, cancellationToken);
-
-                    var debitLedger = new WalletTransaction
-                    {
-                        WalletId = wallet.WalletId,
-                        TransactionType = "Debit",
-                        SourceType = "AiUsage",
-                        Amount = hintCost,
-                        BalanceBefore = balanceBefore,
-                        BalanceAfter = balanceAfterDebit,
-                        ReferenceType = "AIHint",
-                        ReferenceId = session.DebateSessionId,
-                        Description = $"AI Hint ({CreditRuleCodes.AiHint}) user #{userId} session #{session.DebateSessionId} {debitMarker}",
-                        CreatedAt = DateTime.UtcNow
-                    };
-                    await _walletRepository.AddTransactionAsync(debitLedger, cancellationToken);
-
-                    await debitTx.CommitAsync(cancellationToken);
-
-                    if (_creditNotifier != null)
-                    {
-                        _ = _creditNotifier.NotifyCreditBalanceUpdatedAsync(
-                            userId, balanceAfterDebit, balanceBefore, -hintCost, debitLedger.WalletTransactionId, session.DebateSessionId.ToString(), "AI_HINT", CancellationToken.None);
-                        _ = _creditNotifier.NotifyCreditTransactionCreatedAsync(
-                            userId,
-                            new
-                            {
-                                transactionId = debitLedger.WalletTransactionId,
-                                walletId = wallet.WalletId,
-                                amount = hintCost,
-                                type = "Debit",
-                                sourceType = "AiUsage",
-                                balanceAfter = balanceAfterDebit,
-                                description = debitLedger.Description,
-                                createdAt = debitLedger.CreatedAt
-                            },
-                            CancellationToken.None);
-                    }
+                    return ApiResponse<AiHintResponse>.FailureWithCode(
+                        "AI Hint chỉ khả dụng ở vòng Phản biện (Rebuttal).",
+                        "AI_HINT_REBUTTAL_ONLY");
                 }
 
-                // Call AI Evaluator outside the DB transaction so locks are not held across external HTTP calls.
+                // AI Hint is free (0 reward points / credits).
+                const long hintCost = 0;
+                var wallet = await _walletRepository.GetOrCreateWalletByUserIdAsync(userId, cancellationToken);
+                long currentBalance = wallet.Balance;
+
+                // Call AI Evaluator outside any DB transaction.
                 try
                 {
                     using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -513,7 +388,7 @@ namespace SystemService.BLL.Services.Payment.Implementations
                         ArgumentId = target.ArgumentId,
                         RequestId = requestId,
                         CreditsCharged = hintCost,
-                        RemainingBalance = balanceAfterDebit,
+                        RemainingBalance = currentBalance,
                         AlreadyProcessed = false,
                         Hint = coachRes,
                         Evaluation = evaluationDto
@@ -524,13 +399,11 @@ namespace SystemService.BLL.Services.Payment.Implementations
                 }
                 catch (Exception ex)
                 {
-                    _logger?.LogError(ex, "AI Hint failed for user {UserId}, session {SessionId}, requestId {RequestId}. Refunding {Amount} credits.",
-                        userId, session.DebateSessionId, requestId, hintCost);
-
-                    var refundedBalance = await RefundHintChargeAsync(userId, walletId, session.DebateSessionId, hintCost, refundMarker);
+                    _logger?.LogError(ex, "AI Hint failed for user {UserId}, session {SessionId}, requestId {RequestId}.",
+                        userId, session.DebateSessionId, requestId);
 
                     return ApiResponse<AiHintResponse>.FailureWithCode(
-                        $"Không thể tạo gợi ý AI lúc này. Đã hoàn lại {hintCost} Credit vào ví (Số dư: {refundedBalance}).",
+                        "Không thể tạo gợi ý AI lúc này. Vui lòng thử lại sau.",
                         "AI_HINT_FAILED");
                 }
             }
@@ -688,15 +561,28 @@ namespace SystemService.BLL.Services.Payment.Implementations
                 targetRound = found.Round;
                 targetArgument = found.Argument;
             }
+            else if (request.RoundNumber.HasValue)
+            {
+                targetRound = session.DebateRounds.FirstOrDefault(r => r.RoundNumber == request.RoundNumber.Value);
+                if (string.IsNullOrWhiteSpace(request.DraftText) && targetRound != null)
+                {
+                    targetArgument = targetRound.Arguments
+                        .Where(a => a.ParticipantId == participant.ParticipantId)
+                        .OrderByDescending(a => a.SubmittedAt)
+                        .ThenByDescending(a => a.ArgumentId)
+                        .FirstOrDefault();
+                }
+            }
             else if (!string.IsNullOrWhiteSpace(request.DraftText))
             {
-                targetRound = request.RoundNumber.HasValue
-                    ? session.DebateRounds.FirstOrDefault(r => r.RoundNumber == request.RoundNumber.Value)
-                    : session.DebateRounds.OrderBy(r => r.RoundNumber).FirstOrDefault(r => !r.EndTime.HasValue)
-                      ?? session.DebateRounds.OrderByDescending(r => r.RoundNumber).FirstOrDefault();
+                targetRound = session.DebateRounds.OrderBy(r => r.RoundNumber).FirstOrDefault(r => !r.EndTime.HasValue)
+                    ?? session.DebateRounds.OrderByDescending(r => r.RoundNumber).FirstOrDefault();
             }
             else
             {
+                targetRound = session.DebateRounds.OrderBy(r => r.RoundNumber).FirstOrDefault(r => !r.EndTime.HasValue)
+                    ?? session.DebateRounds.OrderByDescending(r => r.RoundNumber).FirstOrDefault();
+
                 var latest = session.DebateRounds
                     .OrderByDescending(r => r.RoundNumber)
                     .SelectMany(r => r.Arguments
@@ -708,22 +594,17 @@ namespace SystemService.BLL.Services.Payment.Implementations
 
                 if (latest != null)
                 {
-                    targetRound = latest.Round;
+                    targetRound ??= latest.Round;
                     targetArgument = latest.Argument;
                 }
             }
 
-            var argumentText = targetArgument?.Content ?? request.DraftText?.Trim() ?? string.Empty;
-            if (string.IsNullOrWhiteSpace(argumentText))
-            {
-                return new HintTargetResult(
-                    false,
-                    "Vui lòng nhập nội dung lập luận (draftText) hoặc chọn một lập luận đã gửi (argumentId) để nhận gợi ý AI.",
-                    null, 1, motion, sideStr, "opening", string.Empty, null);
-            }
-
-            int roundNumber = targetRound?.RoundNumber ?? 1;
-            var roundType = targetRound?.RoundType ?? RoundType.OPENING;
+            int roundNumber = targetRound?.RoundNumber ?? request.RoundNumber ?? 1;
+            var roundType = targetRound?.RoundType ?? (roundNumber == 2
+                ? RoundType.REBUTTAL
+                : roundNumber >= 3
+                    ? RoundType.CLOSING
+                    : RoundType.OPENING);
             var stageStr = roundType switch
             {
                 RoundType.OPENING => "opening",
@@ -731,6 +612,31 @@ namespace SystemService.BLL.Services.Payment.Implementations
                 RoundType.CLOSING => "closing",
                 _ => "rebuttal"
             };
+
+            var argumentText = targetArgument?.Content ?? request.DraftText?.Trim() ?? string.Empty;
+            if (string.IsNullOrWhiteSpace(argumentText) && stageStr == "rebuttal")
+            {
+                // Auto-hint at the start of a Rebuttal round: fall back to the participant's previous speech or motion context.
+                var ownPrevArg = session.DebateRounds
+                    .Where(r => r.RoundNumber < roundNumber)
+                    .OrderByDescending(r => r.RoundNumber)
+                    .SelectMany(r => r.Arguments
+                        .Where(a => a.ParticipantId == participant.ParticipantId)
+                        .OrderByDescending(a => a.SubmittedAt))
+                    .FirstOrDefault();
+
+                argumentText = !string.IsNullOrWhiteSpace(ownPrevArg?.Content)
+                    ? ownPrevArg.Content
+                    : $"Chuẩn bị lập luận phản biện ({sideStr}) cho chủ đề: {motion}";
+            }
+
+            if (string.IsNullOrWhiteSpace(argumentText))
+            {
+                return new HintTargetResult(
+                    false,
+                    "Vui lòng nhập nội dung lập luận (draftText) hoặc chọn một lập luận đã gửi (argumentId) để nhận gợi ý AI.",
+                    null, roundNumber, motion, sideStr, stageStr, string.Empty, null);
+            }
 
             Argument? opponentArg = null;
             if (targetRound != null)

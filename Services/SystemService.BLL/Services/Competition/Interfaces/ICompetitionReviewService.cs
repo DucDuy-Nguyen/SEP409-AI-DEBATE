@@ -27,6 +27,13 @@ namespace SystemService.BLL.Services.Competition.Interfaces
         Task<ApiResponse<AdminCompetitionReviewDetail>> GetForAdminAsync(int competitionId, CancellationToken ct = default);
         Task<ApiResponse<CompetitionReviewResponse>> ApproveAsync(int adminId, int competitionId, CompetitionReviewDecisionRequest request, CancellationToken ct = default);
         Task<ApiResponse<CompetitionReviewResponse>> RejectAsync(int adminId, int competitionId, CompetitionReviewDecisionRequest request, CancellationToken ct = default);
+
+        // Champion certificates (uploaded by the organizer once the competition is completed with a champion)
+        Task<ApiResponse<System.Collections.Generic.List<CompetitionDocumentDto>>> GetChampionCertificatesAsync(int userId, bool isAdmin, int competitionId, CancellationToken ct = default);
+        Task<ApiResponse<CompetitionDocumentDto>> UploadChampionCertificateAsync(int userId, int competitionId, string? note,
+            string? fileName, string? contentType, long length, Stream content, CancellationToken ct = default);
+        Task<ApiResponse<object>> DeleteChampionCertificateAsync(int userId, int competitionId, long documentId, CancellationToken ct = default);
+        Task<ApiResponse<DocumentContent>> OpenChampionCertificateAsync(int userId, bool isAdmin, int competitionId, long documentId, CancellationToken ct = default);
     }
 
     public sealed record DocumentContent(Stream Stream, string ContentType, string FileName);

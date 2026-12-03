@@ -36,6 +36,48 @@ END",
     CREATE INDEX IX_Notifications_UserId_CreatedAt ON dbo.Notifications (UserId, CreatedAt);",
         };
 
+        /// <summary>Scripts/SQL/20261202_AuditAndMonitoring.sql, without its GO separators.</summary>
+        private static readonly string[] AuditAndMonitoring =
+        {
+            @"IF OBJECT_ID(N'dbo.AuditLogs', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.AuditLogs (
+        AuditLogId   BIGINT IDENTITY(1,1) NOT NULL CONSTRAINT PK_AuditLogs PRIMARY KEY,
+        ActorUserId  INT                  NULL,
+        ActorEmail   NVARCHAR(255)        NULL,
+        ActorRole    NVARCHAR(100)        NULL,
+        Action       NVARCHAR(80)         NOT NULL,
+        EntityType   NVARCHAR(80)         NOT NULL,
+        EntityId     NVARCHAR(100)        NOT NULL,
+        Summary      NVARCHAR(500)        NOT NULL,
+        DetailsJson  NVARCHAR(MAX)        NULL,
+        CreatedAt    DATETIME2            NOT NULL,
+        CONSTRAINT FK_AuditLogs_Users_ActorUserId FOREIGN KEY (ActorUserId) REFERENCES dbo.Users (UserId) ON DELETE SET NULL
+    );
+END",
+            @"IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_AuditLogs_CreatedAt' AND object_id = OBJECT_ID(N'dbo.AuditLogs'))
+    CREATE INDEX IX_AuditLogs_CreatedAt ON dbo.AuditLogs (CreatedAt);",
+            @"IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_AuditLogs_Action_CreatedAt' AND object_id = OBJECT_ID(N'dbo.AuditLogs'))
+    CREATE INDEX IX_AuditLogs_Action_CreatedAt ON dbo.AuditLogs (Action, CreatedAt);",
+            @"IF OBJECT_ID(N'dbo.MonitoringEvents', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.MonitoringEvents (
+        MonitoringEventId BIGINT IDENTITY(1,1) NOT NULL CONSTRAINT PK_MonitoringEvents PRIMARY KEY,
+        Source            NVARCHAR(50)         NOT NULL,
+        EventType         NVARCHAR(80)         NOT NULL,
+        ErrorCode         NVARCHAR(80)         NOT NULL,
+        HttpStatus        INT                  NULL,
+        CorrelationId     NVARCHAR(100)        NULL,
+        Message           NVARCHAR(300)        NOT NULL,
+        CreatedAt         DATETIME2            NOT NULL
+    );
+END",
+            @"IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_MonitoringEvents_CreatedAt' AND object_id = OBJECT_ID(N'dbo.MonitoringEvents'))
+    CREATE INDEX IX_MonitoringEvents_CreatedAt ON dbo.MonitoringEvents (CreatedAt);",
+            @"IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_MonitoringEvents_Source_CreatedAt' AND object_id = OBJECT_ID(N'dbo.MonitoringEvents'))
+    CREATE INDEX IX_MonitoringEvents_Source_CreatedAt ON dbo.MonitoringEvents (Source, CreatedAt);",
+        };
+
         /// <summary>Scripts/SQL/20261202_CompetitionReview.sql, without its GO separators.</summary>
         private static readonly string[] CompetitionReview =
         {
@@ -132,16 +174,70 @@ END",
     ALTER TABLE dbo.DebateSessions ADD RoundDurationSeconds INT NULL;",
         };
 
+        /// <summary>Scripts/SQL/20261203_TournamentCertificates.sql, without its GO separators.</summary>
+        private static readonly string[] TournamentCertificates =
+        {
+            @"IF OBJECT_ID(N'dbo.TournamentCertificates', N'U') IS NULL
+BEGIN
+    CREATE TABLE [dbo].[TournamentCertificates] (
+        [Id]                  BIGINT IDENTITY(1,1) NOT NULL CONSTRAINT [PK_TournamentCertificates] PRIMARY KEY,
+        [CertificateCode]     NVARCHAR(40)         NOT NULL,
+        [UserId]              INT                  NOT NULL,
+        [TournamentId]        INT                  NOT NULL,
+        [OrganizerId]         INT                  NOT NULL,
+        [TeamId]              INT                  NULL,
+        [RecipientName]       NVARCHAR(200)        NOT NULL,
+        [TournamentName]      NVARCHAR(250)        NOT NULL,
+        [OrganizerName]       NVARCHAR(250)        NOT NULL,
+        [RepresentativeName]  NVARCHAR(200)        NOT NULL,
+        [RepresentativeTitle] NVARCHAR(150)        NOT NULL CONSTRAINT [DF_TournamentCertificates_RepTitle] DEFAULT (N'TRƯỞNG BAN TỔ CHỨC'),
+        [Achievement]         NVARCHAR(50)         NOT NULL,
+        [AchievementLabel]    NVARCHAR(150)        NOT NULL,
+        [Citation]            NVARCHAR(600)        NOT NULL,
+        [OrganizerLogoUrl]    NVARCHAR(500)        NULL,
+        [SignatureUrl]        NVARCHAR(500)        NULL,
+        [TournamentStartDate] DATETIME2            NOT NULL,
+        [TournamentEndDate]   DATETIME2            NOT NULL,
+        [IssuedAt]            DATETIME2            NOT NULL,
+        [IssuedBy]            INT                  NOT NULL,
+        [Status]              NVARCHAR(20)         NOT NULL CONSTRAINT [DF_TournamentCertificates_Status] DEFAULT (N'Valid'),
+        [RevokedAt]           DATETIME2            NULL,
+        [RevokedBy]           INT                  NULL,
+        [RevocationReason]    NVARCHAR(1000)       NULL,
+        [CreatedAt]           DATETIME2            NOT NULL,
+        CONSTRAINT [FK_TournamentCertificates_Users_UserId] FOREIGN KEY ([UserId]) REFERENCES [dbo].[Users]([UserId]),
+        CONSTRAINT [FK_TournamentCertificates_Competitions_TournamentId] FOREIGN KEY ([TournamentId]) REFERENCES [dbo].[Competitions]([CompetitionId]),
+        CONSTRAINT [FK_TournamentCertificates_Users_OrganizerId] FOREIGN KEY ([OrganizerId]) REFERENCES [dbo].[Users]([UserId]),
+        CONSTRAINT [FK_TournamentCertificates_Users_IssuedBy] FOREIGN KEY ([IssuedBy]) REFERENCES [dbo].[Users]([UserId]),
+        CONSTRAINT [FK_TournamentCertificates_Users_RevokedBy] FOREIGN KEY ([RevokedBy]) REFERENCES [dbo].[Users]([UserId])
+    );
+END",
+            @"IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'UQ_TournamentCertificates_CertificateCode' AND object_id = OBJECT_ID(N'dbo.TournamentCertificates'))
+    CREATE UNIQUE INDEX [UQ_TournamentCertificates_CertificateCode] ON [dbo].[TournamentCertificates] ([CertificateCode]);",
+            @"IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'UQ_TournamentCertificates_Active_User_Tournament_Achievement' AND object_id = OBJECT_ID(N'dbo.TournamentCertificates'))
+    CREATE UNIQUE INDEX [UQ_TournamentCertificates_Active_User_Tournament_Achievement] ON [dbo].[TournamentCertificates] ([UserId], [TournamentId], [Achievement]) WHERE [Status] = N'Valid';",
+            @"IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_TournamentCertificates_TournamentId' AND object_id = OBJECT_ID(N'dbo.TournamentCertificates'))
+    CREATE INDEX [IX_TournamentCertificates_TournamentId] ON [dbo].[TournamentCertificates] ([TournamentId]);",
+            @"IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_TournamentCertificates_UserId' AND object_id = OBJECT_ID(N'dbo.TournamentCertificates'))
+    CREATE INDEX [IX_TournamentCertificates_UserId] ON [dbo].[TournamentCertificates] ([UserId]);",
+            @"IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_TournamentCertificates_Status_IssuedAt' AND object_id = OBJECT_ID(N'dbo.TournamentCertificates'))
+    CREATE INDEX [IX_TournamentCertificates_Status_IssuedAt] ON [dbo].[TournamentCertificates] ([Status], [IssuedAt]);",
+        };
+
         public static async Task EnsureAsync(SystemDbContext db, CancellationToken ct = default)
         {
             if (!db.Database.IsSqlServer()) return;
             foreach (var sql in Notifications)
+                await db.Database.ExecuteSqlRawAsync(sql, ct);
+            foreach (var sql in AuditAndMonitoring)
                 await db.Database.ExecuteSqlRawAsync(sql, ct);
             foreach (var sql in CompetitionReview)
                 await db.Database.ExecuteSqlRawAsync(sql, ct);
             foreach (var sql in CompetitionTopics)
                 await db.Database.ExecuteSqlRawAsync(sql, ct);
             foreach (var sql in TermsAcceptances)
+                await db.Database.ExecuteSqlRawAsync(sql, ct);
+            foreach (var sql in TournamentCertificates)
                 await db.Database.ExecuteSqlRawAsync(sql, ct);
             foreach (var sql in MatchTiming)
                 await db.Database.ExecuteSqlRawAsync(sql, ct);
