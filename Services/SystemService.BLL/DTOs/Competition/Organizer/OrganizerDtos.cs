@@ -43,6 +43,8 @@ namespace SystemService.BLL.DTOs.Competition.Organizer
         public int JudgeCount { get; set; }
         /// <summary>Matches in "Evaluating" that this user may score.</summary>
         public int MatchesAwaitingReview { get; set; }
+        public string? ImageUrl { get; set; }
+        public DateTime? ImageUpdatedAt { get; set; }
     }
 
     public class OrganizerMatchesQuery

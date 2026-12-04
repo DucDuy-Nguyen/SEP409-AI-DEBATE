@@ -245,27 +245,38 @@ namespace SystemService.BLL.Services.Competition.Implementations
             var ordered = status == CompetitionApprovalStatuses.Pending
                 ? query.OrderBy(c => c.ExpectedReviewBy).ThenBy(c => c.CompetitionId)
                 : query.OrderByDescending(c => c.ReviewedAt ?? c.SubmittedForReviewAt).ThenByDescending(c => c.CompetitionId);
-            var items = await ordered
+            var rows = await ordered
                 .Skip((page - 1) * pageSize).Take(pageSize)
-                .Select(c => new AdminCompetitionReviewItem
+                .Select(c => new
                 {
-                    CompetitionId = c.CompetitionId,
-                    Title = c.Title,
-                    CompetitionType = c.CompetitionType,
-                    Status = c.Status,
-                    ApprovalStatus = c.ApprovalStatus,
-                    OrganizerId = c.CreatedBy,
-                    OrganizerName = c.Creator.FullName,
-                    OrganizerEmail = c.Creator.Email,
-                    SubmittedAt = c.SubmittedForReviewAt,
-                    ExpectedReviewBy = c.ExpectedReviewBy,
-                    IsOverdue = c.ApprovalStatus == CompetitionApprovalStatuses.Pending && c.ExpectedReviewBy != null && c.ExpectedReviewBy < now,
-                    RegistrationStart = c.RegistrationStart,
-                    StartDate = c.StartDate,
-                    DocumentCount = c.Documents.Count,
-                    ReviewedAt = c.ReviewedAt,
+                    Dto = new AdminCompetitionReviewItem
+                    {
+                        CompetitionId = c.CompetitionId,
+                        Title = c.Title,
+                        CompetitionType = c.CompetitionType,
+                        Status = c.Status,
+                        ApprovalStatus = c.ApprovalStatus,
+                        OrganizerId = c.CreatedBy,
+                        OrganizerName = c.Creator.FullName,
+                        OrganizerEmail = c.Creator.Email,
+                        SubmittedAt = c.SubmittedForReviewAt,
+                        ExpectedReviewBy = c.ExpectedReviewBy,
+                        IsOverdue = c.ApprovalStatus == CompetitionApprovalStatuses.Pending && c.ExpectedReviewBy != null && c.ExpectedReviewBy < now,
+                        RegistrationStart = c.RegistrationStart,
+                        StartDate = c.StartDate,
+                        DocumentCount = c.Documents.Count,
+                        ReviewedAt = c.ReviewedAt,
+                        ImageUpdatedAt = c.ImageUpdatedAt,
+                    },
+                    c.ImageStorageKey,
                 })
                 .ToListAsync(ct);
+
+            foreach (var r in rows)
+            {
+                r.Dto.ImageUrl = CompetitionService.BuildImageUrl(r.Dto.CompetitionId, r.ImageStorageKey, r.Dto.ImageUpdatedAt);
+            }
+            var items = rows.Select(r => r.Dto).ToList();
 
             var pending = _db.Competitions.AsNoTracking()
                 .Where(c => c.ApprovalStatus == CompetitionApprovalStatuses.Pending && !ClosedStatuses.Contains(c.Status));
@@ -310,6 +321,8 @@ namespace SystemService.BLL.Services.Competition.Implementations
                     ForfeitAfterMinutes = c.ForfeitAfterMinutes,
                     CreatedAt = c.CreatedAt,
                     UpdatedAt = c.UpdatedAt,
+                    ImageUrl = CompetitionService.BuildImageUrl(c),
+                    ImageUpdatedAt = c.ImageUpdatedAt,
                 },
                 Organizer = new AdminOrganizerInfo
                 {

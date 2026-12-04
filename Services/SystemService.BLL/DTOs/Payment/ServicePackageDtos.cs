@@ -147,6 +147,7 @@ namespace SystemService.BLL.DTOs.Payment
         public long EntitlementId { get; set; }
         public string? PackageCode { get; set; }
         public string? PackageName { get; set; }
+        public string? CompetitionScale { get; set; }
         public string UsageType { get; set; } = null!;
         public string ReferenceType { get; set; } = null!;
         public long ReferenceId { get; set; }

@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using System.Security.Claims;
 using System.Threading;
@@ -14,6 +15,7 @@ namespace SystemService.Controllers.Competition
     [Route("api/[controller]")]
     public class CompetitionsController : ControllerBase
     {
+        private const long MaxCoverMultipartBytes = 55L * 1024 * 1024;
         private readonly ICompetitionService _competitionService;
         private readonly ICompetitionDebateBridgeService _bridgeService;
 
@@ -190,6 +192,69 @@ namespace SystemService.Controllers.Competition
             }
 
             var result = await _competitionService.CancelCompetitionAsync(id, userId, cancellationToken);
+            if (!result.Success)
+            {
+                return CompetitionHttpErrors.Map(this, result);
+            }
+            return Ok(result);
+        }
+
+        [Authorize]
+        [HttpPut("{id:int}/image")]
+        [Consumes("multipart/form-data")]
+        [RequestSizeLimit(MaxCoverMultipartBytes)]
+        [RequestFormLimits(MultipartBodyLengthLimit = MaxCoverMultipartBytes)]
+        public async Task<IActionResult> UploadCoverImage(int id, IFormFile? file, CancellationToken cancellationToken)
+        {
+            var userIdClaim = User.FindFirstValue(ClaimTypes.NameIdentifier);
+            if (!int.TryParse(userIdClaim, out int userId))
+            {
+                return Unauthorized(ApiResponse<CompetitionImageResult>.FailureResponse("Unauthorized access."));
+            }
+
+            if (file == null)
+            {
+                return BadRequest(ApiResponse<CompetitionImageResult>.FailureResponse("Vui lòng chọn tệp ảnh bìa."));
+            }
+
+            await using var stream = file.OpenReadStream();
+            var result = await _competitionService.UploadCoverImageAsync(
+                id, userId, file.FileName, file.ContentType, file.Length, stream, cancellationToken);
+
+            if (!result.Success)
+            {
+                return CompetitionHttpErrors.Map(this, result);
+            }
+            return Ok(result);
+        }
+
+        [AllowAnonymous]
+        [HttpGet("{id:int}/image")]
+        public async Task<IActionResult> GetCoverImage(int id, CancellationToken cancellationToken)
+        {
+            var result = await _competitionService.OpenCoverImageAsync(id, cancellationToken);
+            if (!result.Success)
+            {
+                return NotFound(ApiResponse<object>.FailureResponse(result.Message));
+            }
+
+            Response.Headers.CacheControl = "public, max-age=31536000, immutable";
+            return File(result.Data.Stream, result.Data.ContentType);
+        }
+
+        [Authorize]
+        [HttpDelete("{id:int}/image")]
+        public async Task<IActionResult> DeleteCoverImage(int id, CancellationToken cancellationToken)
+        {
+            var userIdClaim = User.FindFirstValue(ClaimTypes.NameIdentifier);
+            if (!int.TryParse(userIdClaim, out int userId))
+            {
+                return Unauthorized(ApiResponse<CompetitionImageResult>.FailureResponse("Unauthorized access."));
+            }
+
+            var result = await _competitionService.DeleteCoverImageAsync(
+                id, userId, User.IsInRole("Admin"), cancellationToken);
+
             if (!result.Success)
             {
                 return CompetitionHttpErrors.Map(this, result);

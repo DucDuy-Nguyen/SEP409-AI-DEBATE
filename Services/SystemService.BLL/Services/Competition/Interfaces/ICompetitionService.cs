@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using SystemService.BLL.Common.Responses;
@@ -21,5 +22,8 @@ namespace SystemService.BLL.Services.Competition.Interfaces
         Task<ApiResponse<object>> StartCompetitionAsync(int competitionId, int currentUserId, CancellationToken cancellationToken = default);
         Task<ApiResponse<object>> CompleteCompetitionAsync(int competitionId, int currentUserId, CancellationToken cancellationToken = default);
         Task<ApiResponse<object>> CancelCompetitionAsync(int competitionId, int currentUserId, CancellationToken cancellationToken = default);
+        Task<ApiResponse<CompetitionImageResult>> UploadCoverImageAsync(int competitionId, int currentUserId, string fileName, string? contentType, long length, Stream content, CancellationToken cancellationToken = default);
+        Task<ApiResponse<(Stream Stream, string ContentType, string FileName)>> OpenCoverImageAsync(int competitionId, CancellationToken cancellationToken = default);
+        Task<ApiResponse<CompetitionImageResult>> DeleteCoverImageAsync(int competitionId, int currentUserId, bool isAdmin = false, CancellationToken cancellationToken = default);
     }
 }

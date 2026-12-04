@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Data;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -10,6 +11,7 @@ using SystemService.BLL.Common.Responses;
 using SystemService.BLL.Services.Competition;
 using SystemService.BLL.DTOs.Competition.Management;
 using SystemService.BLL.Services.Competition.Interfaces;
+using SystemService.BLL.Services.Debate.Interfaces;
 using SystemService.BLL.Services.Notifications;
 using SystemService.BLL.Services.Notifications.Interfaces;
 using SystemService.BLL.Services.Payment.Interfaces;
@@ -37,6 +39,9 @@ namespace SystemService.BLL.Services.Competition.Implementations
         private readonly SystemService.BLL.Services.Terms.ITermsService? _terms;
         private readonly ICompetitionRealtimeNotifier? _competitionNotifier;
         private readonly INotificationService? _notifications;
+        private readonly IMediaStorage? _mediaStorage;
+
+        public const long MaxCoverImageBytes = 50L * 1024 * 1024;
 
         public CompetitionService(
             ICompetitionRepository competitionRepository,
@@ -51,11 +56,13 @@ namespace SystemService.BLL.Services.Competition.Implementations
             IEntitlementService? entitlementService = null,
             ICompetitionRealtimeNotifier? competitionNotifier = null,
             INotificationService? notifications = null,
-            SystemService.BLL.Services.Terms.ITermsService? terms = null)
+            SystemService.BLL.Services.Terms.ITermsService? terms = null,
+            IMediaStorage? mediaStorage = null)
         {
             _terms = terms;
             _competitionNotifier = competitionNotifier;
             _notifications = notifications;
+            _mediaStorage = mediaStorage;
             _competitionRepository = competitionRepository;
             _debateFormatRepository = debateFormatRepository;
             _userRepository = userRepository;
@@ -270,6 +277,12 @@ namespace SystemService.BLL.Services.Competition.Implementations
                     }
 
                     var response = MapToResponse(competition, scale, 0, null);
+                    if (consumption != null)
+                    {
+                        response.ConsumedEntitlementType = consumption.ConsumedScale;
+                        response.ConsumedUses = consumption.AlreadyConsumed ? 0 : 1;
+                        response.RemainingUses = consumption.TotalRemainingUsesForType;
+                    }
                     return ApiResponse<CompetitionResponse>.SuccessResponse(response, "Competition created successfully.");
                 }
                 catch
@@ -661,7 +674,9 @@ namespace SystemService.BLL.Services.Competition.Implementations
                 IsBlocked = competition.IsBlocked,
                 // the reason is between the admins and the organizer side
                 BlockReason = viewerIsAdmin || (viewerId is int v && (competition.CreatedBy == v || competition.Judges.Any(j => j.UserId == v)))
-                    ? competition.BlockReason : null
+                    ? competition.BlockReason : null,
+                ImageUrl = BuildImageUrl(competition),
+                ImageUpdatedAt = competition.ImageUpdatedAt
             };
 
             return ApiResponse<CompetitionDetailResponse>.SuccessResponse(response);
@@ -708,7 +723,9 @@ namespace SystemService.BLL.Services.Competition.Implementations
                 ApprovalStatus = c.ApprovalStatus,
                 ExpectedReviewBy = c.ExpectedReviewBy,
                 IsHidden = c.IsHidden,
-                IsBlocked = c.IsBlocked
+                IsBlocked = c.IsBlocked,
+                ImageUrl = BuildImageUrl(c),
+                ImageUpdatedAt = c.ImageUpdatedAt
             }).ToList();
 
             return ApiResponse<List<CompetitionListItemResponse>>.SuccessResponse(result);
@@ -952,9 +969,189 @@ namespace SystemService.BLL.Services.Competition.Implementations
                 StartedAt = c.StartedAt,
                 CompletedAt = c.CompletedAt,
                 Scale = scale,
+                ImageUrl = BuildImageUrl(c),
+                ImageUpdatedAt = c.ImageUpdatedAt,
                 CreditsCharged = creditsCharged,
                 RemainingCredits = remainingCredits
             };
+        }
+
+        internal static string? BuildImageUrl(SystemService.DAL.Entities.Competition.Competition c)
+            => BuildImageUrl(c.CompetitionId, c.ImageStorageKey, c.ImageUpdatedAt);
+
+        internal static string? BuildImageUrl(int competitionId, string? imageStorageKey, DateTime? imageUpdatedAt)
+        {
+            if (string.IsNullOrWhiteSpace(imageStorageKey)) return null;
+            var version = imageUpdatedAt?.Ticks ?? 0;
+            return $"/api/competitions/{competitionId}/image?v={version}";
+        }
+
+        private static (string? Extension, string? ContentType) DetectImageFormat(byte[] header, int bytesRead, string? fileName)
+        {
+            // PNG: 89 50 4E 47 0D 0A 1A 0A
+            if (bytesRead >= 8 && header[0] == 0x89 && header[1] == 0x50 && header[2] == 0x4E && header[3] == 0x47
+                && header[4] == 0x0D && header[5] == 0x0A && header[6] == 0x1A && header[7] == 0x0A)
+                return ("png", "image/png");
+
+            // JPEG: FF D8 FF
+            if (bytesRead >= 3 && header[0] == 0xFF && header[1] == 0xD8 && header[2] == 0xFF)
+                return ("jpg", "image/jpeg");
+
+            // WebP: "RIFF" .... "WEBP"
+            if (bytesRead >= 12
+                && header[0] == 'R' && header[1] == 'I' && header[2] == 'F' && header[3] == 'F'
+                && header[8] == 'W' && header[9] == 'E' && header[10] == 'B' && header[11] == 'P')
+                return ("webp", "image/webp");
+
+            return (null, null);
+        }
+
+        public async Task<ApiResponse<CompetitionImageResult>> UploadCoverImageAsync(
+            int competitionId,
+            int currentUserId,
+            string fileName,
+            string? contentType,
+            long length,
+            Stream content,
+            CancellationToken cancellationToken = default)
+        {
+            if (_mediaStorage == null)
+                return ApiResponse<CompetitionImageResult>.FailureResponse("Dịch vụ lưu trữ ảnh chưa được cấu hình.", CompetitionErrorCodes.Conflict);
+
+            var competition = await _competitionRepository.GetByIdAsync(competitionId, cancellationToken);
+            if (competition == null)
+                return ApiResponse<CompetitionImageResult>.FailureResponse("Không tìm thấy cuộc thi.", CompetitionErrorCodes.NotFound);
+
+            if (competition.CreatedBy != currentUserId)
+                return ApiResponse<CompetitionImageResult>.FailureResponse("Bạn không có quyền chỉnh sửa ảnh bìa của cuộc thi này.", CompetitionErrorCodes.Forbidden);
+
+            if (competition.IsBlocked)
+                return ApiResponse<CompetitionImageResult>.FailureResponse("Cuộc thi đang bị khóa, không thể đổi ảnh bìa.", CompetitionErrorCodes.Conflict);
+
+            if (length <= 0)
+                return ApiResponse<CompetitionImageResult>.FailureResponse("Tệp ảnh trống.");
+
+            if (length > MaxCoverImageBytes)
+                return ApiResponse<CompetitionImageResult>.FailureResponse("Dung lượng ảnh vượt quá 50 MB. Vui lòng chọn ảnh nhỏ hơn.");
+
+            if (content == null)
+                return ApiResponse<CompetitionImageResult>.FailureResponse("Không đọc được nội dung tệp ảnh.");
+
+            var header = new byte[12];
+            int headerRead = 0;
+            while (headerRead < header.Length)
+            {
+                int n = await content.ReadAsync(header.AsMemory(headerRead, header.Length - headerRead), cancellationToken);
+                if (n == 0) break;
+                headerRead += n;
+            }
+
+            var (ext, canonicalMime) = DetectImageFormat(header, headerRead, fileName);
+            if (ext == null || canonicalMime == null)
+                return ApiResponse<CompetitionImageResult>.FailureResponse("Chỉ hỗ trợ ảnh hợp lệ định dạng PNG, JPG hoặc WebP.");
+
+            var newKey = $"competitions/{competitionId}/cover-{Guid.NewGuid():N}.{ext}";
+            var previousKey = competition.ImageStorageKey;
+
+            // Combine header bytes + remaining stream into a single seekable/readable upload
+            using var combined = new MemoryStream();
+            await combined.WriteAsync(header.AsMemory(0, headerRead), cancellationToken);
+            await content.CopyToAsync(combined, cancellationToken);
+            if (combined.Length > MaxCoverImageBytes)
+                return ApiResponse<CompetitionImageResult>.FailureResponse("Dung lượng ảnh vượt quá 50 MB. Vui lòng chọn ảnh nhỏ hơn.");
+            combined.Position = 0;
+
+            await _mediaStorage.SaveAsync(newKey, combined, cancellationToken);
+
+            var now = DateTime.UtcNow;
+            competition.ImageStorageKey = newKey;
+            competition.ImageContentType = canonicalMime;
+            competition.ImageUpdatedAt = now;
+            competition.UpdatedAt = now;
+
+            try
+            {
+                await _competitionRepository.UpdateAsync(competition, cancellationToken);
+            }
+            catch
+            {
+                await _mediaStorage.DeleteAsync(newKey, CancellationToken.None);
+                throw;
+            }
+
+            if (!string.IsNullOrWhiteSpace(previousKey) && !string.Equals(previousKey, newKey, StringComparison.Ordinal))
+            {
+                try { await _mediaStorage.DeleteAsync(previousKey, CancellationToken.None); } catch { /* best-effort cleanup */ }
+            }
+
+            return ApiResponse<CompetitionImageResult>.SuccessResponse(new CompetitionImageResult
+            {
+                CompetitionId = competition.CompetitionId,
+                ImageUrl = BuildImageUrl(competition),
+                ImageUpdatedAt = competition.ImageUpdatedAt
+            }, "Đã lưu ảnh bìa cuộc thi.");
+        }
+
+        public async Task<ApiResponse<(Stream Stream, string ContentType, string FileName)>> OpenCoverImageAsync(
+            int competitionId,
+            CancellationToken cancellationToken = default)
+        {
+            if (_mediaStorage == null)
+                return ApiResponse<(Stream, string, string)>.FailureResponse("Dịch vụ lưu trữ ảnh chưa được cấu hình.", CompetitionErrorCodes.NotFound);
+
+            var competition = await _competitionRepository.GetByIdAsync(competitionId, cancellationToken);
+            if (competition == null || string.IsNullOrWhiteSpace(competition.ImageStorageKey))
+                return ApiResponse<(Stream, string, string)>.FailureResponse("Không tìm thấy ảnh bìa.", CompetitionErrorCodes.NotFound);
+
+            var stream = await _mediaStorage.OpenReadAsync(competition.ImageStorageKey, cancellationToken);
+            if (stream == null)
+                return ApiResponse<(Stream, string, string)>.FailureResponse("Không tìm thấy tệp ảnh bìa.", CompetitionErrorCodes.NotFound);
+
+            var contentType = string.IsNullOrWhiteSpace(competition.ImageContentType) ? "image/png" : competition.ImageContentType;
+            var ext = contentType switch
+            {
+                "image/jpeg" => "jpg",
+                "image/webp" => "webp",
+                _ => "png"
+            };
+            return ApiResponse<(Stream, string, string)>.SuccessResponse((stream, contentType, $"competition-{competitionId}-cover.{ext}"));
+        }
+
+        public async Task<ApiResponse<CompetitionImageResult>> DeleteCoverImageAsync(
+            int competitionId,
+            int currentUserId,
+            bool isAdmin = false,
+            CancellationToken cancellationToken = default)
+        {
+            var competition = await _competitionRepository.GetByIdAsync(competitionId, cancellationToken);
+            if (competition == null)
+                return ApiResponse<CompetitionImageResult>.FailureResponse("Không tìm thấy cuộc thi.", CompetitionErrorCodes.NotFound);
+
+            if (!isAdmin && competition.CreatedBy != currentUserId)
+                return ApiResponse<CompetitionImageResult>.FailureResponse("Bạn không có quyền xóa ảnh bìa của cuộc thi này.", CompetitionErrorCodes.Forbidden);
+
+            if (!isAdmin && competition.IsBlocked)
+                return ApiResponse<CompetitionImageResult>.FailureResponse("Cuộc thi đang bị khóa, không thể xóa ảnh bìa.", CompetitionErrorCodes.Conflict);
+
+            var previousKey = competition.ImageStorageKey;
+            competition.ImageStorageKey = null;
+            competition.ImageContentType = null;
+            competition.ImageUpdatedAt = null;
+            competition.UpdatedAt = DateTime.UtcNow;
+
+            await _competitionRepository.UpdateAsync(competition, cancellationToken);
+
+            if (_mediaStorage != null && !string.IsNullOrWhiteSpace(previousKey))
+            {
+                try { await _mediaStorage.DeleteAsync(previousKey, CancellationToken.None); } catch { /* best-effort cleanup */ }
+            }
+
+            return ApiResponse<CompetitionImageResult>.SuccessResponse(new CompetitionImageResult
+            {
+                CompetitionId = competition.CompetitionId,
+                ImageUrl = null,
+                ImageUpdatedAt = null
+            }, "Đã xóa ảnh bìa cuộc thi.");
         }
     }
 }

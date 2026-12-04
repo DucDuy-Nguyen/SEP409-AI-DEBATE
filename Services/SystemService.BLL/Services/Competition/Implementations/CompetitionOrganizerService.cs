@@ -212,39 +212,49 @@ namespace SystemService.BLL.Services.Competition.Implementations
 
         public async Task<ApiResponse<List<ManagedCompetitionDto>>> GetManagedCompetitionsAsync(int actorId, CancellationToken ct = default)
         {
-            var list = await _db.Competitions.AsNoTracking()
+            var rows = await _db.Competitions.AsNoTracking()
                 .Where(c => c.CreatedBy == actorId || c.Judges.Any(j => j.UserId == actorId))
                 .OrderByDescending(c => c.CreatedAt)
-                .Select(c => new ManagedCompetitionDto
+                .Select(c => new
                 {
-                    CompetitionId = c.CompetitionId,
-                    Title = c.Title,
-                    CompetitionType = c.CompetitionType,
-                    Status = c.Status,
-                    ApprovalStatus = c.ApprovalStatus,
-                    ExpectedReviewBy = c.ExpectedReviewBy,
-                    MyRole = c.CreatedBy == actorId ? "Owner" : "Judge",
-                    MaxParticipants = c.MaxParticipants,
-                    RegistrationStart = c.RegistrationStart,
-                    RegistrationEnd = c.RegistrationEnd,
-                    StartDate = c.StartDate,
-                    EndDate = c.EndDate,
-                    StartedAt = c.StartedAt,
-                    CompletedAt = c.CompletedAt,
-                    CreatedAt = c.CreatedAt,
-                    PendingRegistrations = c.CompetitionType == "TEAM"
-                        ? c.Teams.Count(t => t.Status == "Pending")
-                        : c.Registrations.Count(r => r.Status == "Pending"),
-                    Participants = c.CompetitionType == "TEAM"
-                        ? c.Teams.Count(t => t.Status == "Active")
-                        : c.Registrations.Count(r => r.Status == "Approved"),
-                    JudgeCount = c.Judges.Count(),
-                    MatchesAwaitingReview = c.Matches.Count(m => m.Status == "Evaluating"
-                        && (c.CreatedBy == actorId || m.AssignedJudgeUserId == actorId)),
+                    Dto = new ManagedCompetitionDto
+                    {
+                        CompetitionId = c.CompetitionId,
+                        Title = c.Title,
+                        CompetitionType = c.CompetitionType,
+                        Status = c.Status,
+                        ApprovalStatus = c.ApprovalStatus,
+                        ExpectedReviewBy = c.ExpectedReviewBy,
+                        MyRole = c.CreatedBy == actorId ? "Owner" : "Judge",
+                        MaxParticipants = c.MaxParticipants,
+                        RegistrationStart = c.RegistrationStart,
+                        RegistrationEnd = c.RegistrationEnd,
+                        StartDate = c.StartDate,
+                        EndDate = c.EndDate,
+                        StartedAt = c.StartedAt,
+                        CompletedAt = c.CompletedAt,
+                        CreatedAt = c.CreatedAt,
+                        PendingRegistrations = c.CompetitionType == "TEAM"
+                            ? c.Teams.Count(t => t.Status == "Pending")
+                            : c.Registrations.Count(r => r.Status == "Pending"),
+                        Participants = c.CompetitionType == "TEAM"
+                            ? c.Teams.Count(t => t.Status == "Active")
+                            : c.Registrations.Count(r => r.Status == "Approved"),
+                        JudgeCount = c.Judges.Count(),
+                        MatchesAwaitingReview = c.Matches.Count(m => m.Status == "Evaluating"
+                            && (c.CreatedBy == actorId || m.AssignedJudgeUserId == actorId)),
+                        ImageUpdatedAt = c.ImageUpdatedAt,
+                    },
+                    c.ImageStorageKey,
                 })
                 .ToListAsync(ct);
 
-            return ApiResponse<List<ManagedCompetitionDto>>.SuccessResponse(list);
+            foreach (var r in rows)
+            {
+                r.Dto.ImageUrl = CompetitionService.BuildImageUrl(r.Dto.CompetitionId, r.ImageStorageKey, r.Dto.ImageUpdatedAt);
+            }
+
+            return ApiResponse<List<ManagedCompetitionDto>>.SuccessResponse(rows.Select(r => r.Dto).ToList());
         }
 
         public async Task<ApiResponse<List<OrganizerMatchDto>>> GetMatchesToJudgeAsync(int actorId, OrganizerMatchesQuery query, CancellationToken ct = default)

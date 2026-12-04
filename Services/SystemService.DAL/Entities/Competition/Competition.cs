@@ -65,6 +65,10 @@ namespace SystemService.DAL.Entities.Competition
         public int? BlockedBy { get; set; }
         public string? BlockReason { get; set; }
 
+        public string? ImageStorageKey { get; set; }
+        public string? ImageContentType { get; set; }
+        public DateTime? ImageUpdatedAt { get; set; }
+
         public User Creator { get; set; } = null!;
         public DebateFormat? Format { get; set; }
         public ICollection<CompetitionRegistration> Registrations { get; set; } = new List<CompetitionRegistration>();
