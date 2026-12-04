@@ -72,9 +72,13 @@ namespace SystemService.DAL.Repositories.Debate.Implementations
         public async Task<List<DebateSession>> GetUserSessionsAsync(int userId, CancellationToken cancellationToken = default)
         {
             return await _context.DebateSessions
+                .AsSplitQuery()
                 .Include(s => s.Topic)
                 .Include(s => s.Format)
                 .Include(s => s.Participants)
+                .Include(s => s.DebateRounds)
+                    .ThenInclude(r => r.Arguments)
+                .Include(s => s.AIJudgements)
                 .Where(s => s.CreatedBy == userId || s.Participants.Any(p => p.UserId == userId))
                 .OrderByDescending(s => s.CreatedAt)
                 .ToListAsync(cancellationToken);
