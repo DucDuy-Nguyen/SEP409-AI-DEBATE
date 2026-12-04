@@ -83,19 +83,15 @@ namespace SystemService.BLL.Services.Competition.Implementations
                 }
             }
 
-            // 2. Strict Topic Catalog Validation (No synthetic generation, no silent fallbacks)
-            bool ownTopics = await _context.Topics.AnyAsync(t => t.CompetitionId == matchCheck.CompetitionId, cancellationToken);
+            // 2. Topic Validation: allow active, unblocked topics from either this competition's own set or the shared system bank
             var topic = await _context.Topics
-                .FirstOrDefaultAsync(t => t.TopicId == topicId && t.IsActive
-                    && (ownTopics
-                        ? t.CompetitionId == matchCheck.CompetitionId && !t.IsBlockedByAdmin
-                        : t.CompetitionId == null), cancellationToken);
+                .FirstOrDefaultAsync(t => t.TopicId == topicId && t.IsActive && !t.IsBlockedByAdmin
+                    && (t.CompetitionId == matchCheck.CompetitionId || t.CompetitionId == null), cancellationToken);
 
             if (topic == null)
             {
-                return ApiResponse<DebateSessionResponse>.FailureResponse(ownTopics
-                    ? "Hãy chọn một đề trong bộ đề của giải (đề chưa bị khóa)."
-                    : "Chủ đề tranh biện không hợp lệ hoặc chưa được kích hoạt trong hệ thống.");
+                return ApiResponse<DebateSessionResponse>.FailureResponse(
+                    "Chủ đề tranh biện không hợp lệ, đã bị khóa hoặc không thuộc giải đấu / ngân hàng đề hệ thống.");
             }
 
             // 3. Atomic Preparation Transaction
