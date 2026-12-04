@@ -103,6 +103,7 @@ namespace SystemService.BLL.Services.Competition.Implementations
                 {
                     CompetitionId = competition.CompetitionId,
                     Title = competition.Title,
+                    ImageUrl = CompetitionImages.UrlOf(competition.CompetitionId, competition.ImageKey, competition.ImageUpdatedAt),
                     CompetitionType = competition.CompetitionType,
                     CompetitionStatus = competition.Status,
                     RegistrationEnd = competition.RegistrationEnd,

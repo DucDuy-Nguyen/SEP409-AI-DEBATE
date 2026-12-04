@@ -181,6 +181,35 @@ END",
     ALTER TABLE dbo.DebateSessions ADD TurnPrepSeconds INT NULL;",
         };
 
+        /// <summary>Scripts/SQL/20261204_CompetitionImage.sql.</summary>
+        private static readonly string[] CompetitionImage =
+        {
+            @"IF COL_LENGTH('dbo.Competitions', 'ImageKey') IS NULL
+    ALTER TABLE dbo.Competitions ADD ImageKey NVARCHAR(300) NULL;",
+            @"IF COL_LENGTH('dbo.Competitions', 'ImageContentType') IS NULL
+    ALTER TABLE dbo.Competitions ADD ImageContentType NVARCHAR(50) NULL;",
+            @"IF COL_LENGTH('dbo.Competitions', 'ImageUpdatedAt') IS NULL
+    ALTER TABLE dbo.Competitions ADD ImageUpdatedAt DATETIME2 NULL;",
+        };
+
+        /// <summary>Scripts/SQL/20261204_CompetitionCriteriaWeights.sql.</summary>
+        private static readonly string[] CompetitionCriteriaWeights =
+        {
+            @"IF OBJECT_ID(N'dbo.CompetitionCriteriaWeights', N'U') IS NULL
+BEGIN
+    CREATE TABLE [dbo].[CompetitionCriteriaWeights] (
+        [CompetitionId] INT          NOT NULL,
+        [CriteriaId]    INT          NOT NULL,
+        [WeightPercent] DECIMAL(5,2) NOT NULL,
+        [UpdatedAt]     DATETIME2    NOT NULL,
+        CONSTRAINT [PK_CompetitionCriteriaWeights] PRIMARY KEY ([CompetitionId], [CriteriaId]),
+        CONSTRAINT [FK_CompetitionCriteriaWeights_Competitions_CompetitionId] FOREIGN KEY ([CompetitionId]) REFERENCES [dbo].[Competitions]([CompetitionId]) ON DELETE CASCADE,
+        CONSTRAINT [FK_CompetitionCriteriaWeights_DebateScoreWeight_CriteriaId] FOREIGN KEY ([CriteriaId]) REFERENCES [dbo].[DebateScoreWeight]([CriteriaId]),
+        CONSTRAINT [CK_CompetitionCriteriaWeights_WeightPercent] CHECK ([WeightPercent] >= 0 AND [WeightPercent] <= 100)
+    );
+END",
+        };
+
         /// <summary>Scripts/SQL/20261203_TournamentCertificates.sql, without its GO separators.</summary>
         private static readonly string[] TournamentCertificates =
         {
@@ -267,6 +296,10 @@ END",
             foreach (var sql in TournamentCertificates)
                 await db.Database.ExecuteSqlRawAsync(sql, ct);
             foreach (var sql in MatchTiming)
+                await db.Database.ExecuteSqlRawAsync(sql, ct);
+            foreach (var sql in CompetitionImage)
+                await db.Database.ExecuteSqlRawAsync(sql, ct);
+            foreach (var sql in CompetitionCriteriaWeights)
                 await db.Database.ExecuteSqlRawAsync(sql, ct);
             foreach (var sql in AiHintUsages)
                 await db.Database.ExecuteSqlRawAsync(sql, ct);

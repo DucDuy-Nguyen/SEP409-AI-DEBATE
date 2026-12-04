@@ -219,6 +219,7 @@ namespace SystemService.BLL.Services.Competition.Implementations
                 {
                     CompetitionId = c.CompetitionId,
                     Title = c.Title,
+                    ImageUrl = CompetitionImages.UrlOf(c.CompetitionId, c.ImageKey, c.ImageUpdatedAt),
                     CompetitionType = c.CompetitionType,
                     Status = c.Status,
                     ApprovalStatus = c.ApprovalStatus,

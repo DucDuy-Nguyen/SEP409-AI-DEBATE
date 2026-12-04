@@ -633,6 +633,7 @@ namespace SystemService.BLL.Services.Competition.Implementations
             {
                 CompetitionId = competition.CompetitionId,
                 Title = competition.Title,
+                ImageUrl = CompetitionImages.UrlOf(competition.CompetitionId, competition.ImageKey, competition.ImageUpdatedAt),
                 Description = competition.Description,
                 CreatedBy = competition.CreatedBy,
                 CreatedByName = competition.Creator?.FullName ?? string.Empty,
@@ -697,6 +698,7 @@ namespace SystemService.BLL.Services.Competition.Implementations
             {
                 CompetitionId = c.CompetitionId,
                 Title = c.Title,
+                ImageUrl = CompetitionImages.UrlOf(c.CompetitionId, c.ImageKey, c.ImageUpdatedAt),
                 CompetitionType = c.CompetitionType,
                 RegistrationStart = c.RegistrationStart,
                 RegistrationEnd = c.RegistrationEnd,
@@ -929,6 +931,7 @@ namespace SystemService.BLL.Services.Competition.Implementations
             {
                 CompetitionId = c.CompetitionId,
                 Title = c.Title,
+                ImageUrl = CompetitionImages.UrlOf(c.CompetitionId, c.ImageKey, c.ImageUpdatedAt),
                 Description = c.Description,
                 CreatedBy = c.CreatedBy,
                 CompetitionType = c.CompetitionType,
