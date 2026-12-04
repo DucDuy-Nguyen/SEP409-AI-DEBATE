@@ -86,7 +86,7 @@ namespace SystemService.Tests.Debate
 
             var result = ApiResponseAssert.Succeeds(await _harness.NewService(client).EvaluateSessionAsync(UserA, sessionId));
 
-            Assert.Equal(6, client.MaxConcurrentRounds);
+            Assert.Equal(3, client.MaxConcurrentRounds);
             Assert.Equal(2, client.MaxConcurrentSessions);
             Assert.Equal(new[] { "opening", "rebuttal", "closing" }, result.ProEvaluation!.RoundEvaluations.Select(r => r.Stage));
             Assert.Equal(new[] { "opening", "rebuttal", "closing" }, result.ConEvaluation!.RoundEvaluations.Select(r => r.Stage));

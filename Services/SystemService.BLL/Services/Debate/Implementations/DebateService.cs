@@ -2958,6 +2958,36 @@ namespace SystemService.BLL.Services.Debate.Implementations
 
                 var proRoundTasks = new List<(DebateRound Round, Task<EvaluateRoundResponse?> Task)>();
                 var conRoundTasks = new List<(DebateRound Round, Task<EvaluateRoundResponse?> Task)>();
+                using var roundEvalThrottle = new SemaphoreSlim(3, 3);
+
+                async Task<EvaluateRoundResponse?> EvaluateRoundWithRetryAsync(EvaluateRoundRequest req)
+                {
+                    await roundEvalThrottle.WaitAsync(cancellationToken);
+                    try
+                    {
+                        for (int attempt = 1; attempt <= 2; attempt++)
+                        {
+                            try
+                            {
+                                var res = await _aiEvaluatorClient!.EvaluateRoundAsync(req, cancellationToken);
+                                if (res != null) return res;
+                                if (attempt == 1)
+                                {
+                                    await Task.Delay(800, cancellationToken);
+                                }
+                            }
+                            catch (Exception) when (attempt == 1 && !cancellationToken.IsCancellationRequested)
+                            {
+                                await Task.Delay(800, cancellationToken);
+                            }
+                        }
+                        return null;
+                    }
+                    finally
+                    {
+                        roundEvalThrottle.Release();
+                    }
+                }
 
                 foreach (var round in sortedRounds)
                 {
@@ -2984,7 +3014,7 @@ namespace SystemService.BLL.Services.Debate.Implementations
                         var proRoundReq = new EvaluateRoundRequest(
                             Motion: motion, Side: "pro", Stage: stageStr, Turns: proTurns, Topic: evidenceTopic,
                             CheckEvidence: isRagEnabled && !IsAiSide(roundArgs, isPro: true));
-                        proRoundTasks.Add((round, _aiEvaluatorClient!.EvaluateRoundAsync(proRoundReq, cancellationToken)));
+                        proRoundTasks.Add((round, EvaluateRoundWithRetryAsync(proRoundReq)));
                     }
 
                     // Formulate turns for CON evaluation
@@ -2999,7 +3029,7 @@ namespace SystemService.BLL.Services.Debate.Implementations
                         var conRoundReq = new EvaluateRoundRequest(
                             Motion: motion, Side: "con", Stage: stageStr, Turns: conTurns, Topic: evidenceTopic,
                             CheckEvidence: isRagEnabled && !IsAiSide(roundArgs, isPro: false));
-                        conRoundTasks.Add((round, _aiEvaluatorClient!.EvaluateRoundAsync(conRoundReq, cancellationToken)));
+                        conRoundTasks.Add((round, EvaluateRoundWithRetryAsync(conRoundReq)));
                     }
                 }
 
