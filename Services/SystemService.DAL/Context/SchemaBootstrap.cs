@@ -280,6 +280,41 @@ END",
     CREATE UNIQUE INDEX IX_AiHintUsages_DebateSessionId_UserId ON dbo.AiHintUsages (DebateSessionId, UserId);",
         };
 
+        /// <summary>Scripts/SQL/20261204_SingleRolePerUser.sql.</summary>
+        private static readonly string[] SingleRolePerUser =
+        {
+            @"IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'UQ_UserRoles_UserId' AND object_id = OBJECT_ID(N'dbo.UserRoles'))
+BEGIN
+    ;WITH RankedRoles AS (
+        SELECT
+            ur.UserId,
+            ur.RoleId,
+            ROW_NUMBER() OVER (
+                PARTITION BY ur.UserId
+                ORDER BY
+                    CASE LOWER(ISNULL(r.RoleName, ''))
+                        WHEN 'admin' THEN 1
+                        WHEN 'administrator' THEN 1
+                        WHEN 'organizer' THEN 2
+                        WHEN 'debater' THEN 3
+                        ELSE 4
+                    END ASC,
+                    ur.AssignedAt ASC,
+                    ur.RoleId ASC
+            ) AS rn
+        FROM dbo.UserRoles ur
+        LEFT JOIN dbo.Roles r ON r.RoleId = ur.RoleId
+    )
+    DELETE ur
+    FROM dbo.UserRoles ur
+    INNER JOIN RankedRoles rr
+        ON rr.UserId = ur.UserId AND rr.RoleId = ur.RoleId
+    WHERE rr.rn > 1;
+
+    CREATE UNIQUE INDEX [UQ_UserRoles_UserId] ON [dbo].[UserRoles] ([UserId]);
+END",
+        };
+
         public static async Task EnsureAsync(SystemDbContext db, CancellationToken ct = default)
         {
             if (!db.Database.IsSqlServer()) return;
@@ -302,6 +337,8 @@ END",
             foreach (var sql in CompetitionCriteriaWeights)
                 await db.Database.ExecuteSqlRawAsync(sql, ct);
             foreach (var sql in AiHintUsages)
+                await db.Database.ExecuteSqlRawAsync(sql, ct);
+            foreach (var sql in SingleRolePerUser)
                 await db.Database.ExecuteSqlRawAsync(sql, ct);
         }
     }

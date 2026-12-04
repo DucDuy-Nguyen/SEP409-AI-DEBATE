@@ -337,7 +337,7 @@ namespace SystemService.Tests.Identity
         }
 
         [Fact]
-        public async Task UpgradeToOrganizerAsync_AddsLecturerRole_PreservesMemberRole_AndGrantsNoEntitlement()
+        public async Task UpgradeToOrganizerAsync_ReplacesDebaterRoleWithOrganizerRole_AndGrantsNoEntitlement()
         {
             using var context = _harness.CreateContext();
             EnsureRoles(context);
@@ -364,8 +364,10 @@ namespace SystemService.Tests.Identity
             Assert.NotNull(upgradeRes.Data);
             Assert.NotNull(upgradeRes.Data!.AccessToken);
             Assert.NotNull(upgradeRes.Data.User);
-            Assert.Contains("Debater", upgradeRes.Data.User!.Roles);
+            Assert.Single(upgradeRes.Data.User!.Roles);
             Assert.Contains("Organizer", upgradeRes.Data.User.Roles);
+            Assert.DoesNotContain("Debater", upgradeRes.Data.User.Roles);
+            Assert.Equal(1, context.UserRoles.Count(ur => ur.UserId == user.UserId));
 
             var refreshed = context.Users.Single(u => u.UserId == user.UserId);
             Assert.Equal("0901234567", refreshed.PhoneNumber);

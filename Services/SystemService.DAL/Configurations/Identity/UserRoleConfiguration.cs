@@ -11,6 +11,11 @@ namespace SystemService.DAL.Configurations.Identity
             builder.ToTable("UserRoles");
             builder.HasKey(ur => new { ur.UserId, ur.RoleId });
 
+            // Enforce single role per user at the database level (1 User -> at most 1 Role)
+            builder.HasIndex(ur => ur.UserId)
+                   .IsUnique()
+                   .HasDatabaseName("UQ_UserRoles_UserId");
+
             builder.HasOne(ur => ur.User)
                    .WithMany(u => u.UserRoles)
                    .HasForeignKey(ur => ur.UserId)

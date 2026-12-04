@@ -143,12 +143,18 @@ namespace SystemService.BLL.Services.Identity.Implementations
                 return ApiResponse<object>.FailureResponse("User not found.");
             }
 
+            var distinctRoleIds = (request?.RoleIds ?? new List<int>()).Distinct().ToList();
+            if (distinctRoleIds.Count != 1)
+            {
+                return ApiResponse<object>.FailureResponse("Mỗi người dùng chỉ được gán duy nhất 1 vai trò.");
+            }
+
             var allRoles = await _roleRepository.GetAllRolesAsync(cancellationToken);
             var validRoleIds = allRoles.Select(r => r.RoleId).ToHashSet();
             var adminRole = allRoles.FirstOrDefault(r => r.RoleName.Equals("Admin", StringComparison.OrdinalIgnoreCase));
 
             // Validate that provided role IDs exist
-            if (request.RoleIds.Any(id => !validRoleIds.Contains(id)))
+            if (distinctRoleIds.Any(id => !validRoleIds.Contains(id)))
             {
                 return ApiResponse<object>.FailureResponse("One or more invalid Role IDs provided.");
             }
@@ -157,7 +163,7 @@ namespace SystemService.BLL.Services.Identity.Implementations
             if (adminRole != null)
             {
                 bool userCurrentlyHasAdmin = user.UserRoles.Any(ur => ur.RoleId == adminRole.RoleId);
-                bool willHaveAdmin = request.RoleIds.Contains(adminRole.RoleId);
+                bool willHaveAdmin = distinctRoleIds.Contains(adminRole.RoleId);
 
                 if (userCurrentlyHasAdmin && !willHaveAdmin)
                 {
@@ -180,7 +186,7 @@ namespace SystemService.BLL.Services.Identity.Implementations
                 .OrderBy(r => r)
                 .ToList();
             var afterRoles = allRoles
-                .Where(r => request.RoleIds.Contains(r.RoleId))
+                .Where(r => distinctRoleIds.Contains(r.RoleId))
                 .Select(r => r.RoleName)
                 .OrderBy(r => r)
                 .ToList();
@@ -188,7 +194,7 @@ namespace SystemService.BLL.Services.Identity.Implementations
             if (_db != null && _db.Database.IsRelational())
             {
                 await using var tx = await _db.Database.BeginTransactionAsync(cancellationToken);
-                await _userRepository.UpdateUserRolesAsync(targetUserId, request.RoleIds, cancellationToken);
+                await _userRepository.UpdateUserRolesAsync(targetUserId, distinctRoleIds, cancellationToken);
 
                 if (_auditMonitoring != null)
                 {
@@ -222,7 +228,7 @@ namespace SystemService.BLL.Services.Identity.Implementations
             }
             else
             {
-                await _userRepository.UpdateUserRolesAsync(targetUserId, request.RoleIds, cancellationToken);
+                await _userRepository.UpdateUserRolesAsync(targetUserId, distinctRoleIds, cancellationToken);
 
                 if (_auditMonitoring != null)
                 {
