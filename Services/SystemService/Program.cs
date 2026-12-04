@@ -106,6 +106,7 @@ builder.Services.AddScoped<IEmailService, EmailService>();
 builder.Services.AddScoped<IOtpService, OtpService>();
 builder.Services.AddScoped<IAuthService, AuthService>();
 builder.Services.AddScoped<IUserService, UserService>();
+builder.Services.AddScoped<IOrganizerVerificationService, OrganizerVerificationService>();
 builder.Services.AddScoped<IFeaturedLearnerService, FeaturedLearnerService>();
 builder.Services.AddScoped<IAuditMonitoringService, AuditMonitoringService>();
 builder.Services.AddScoped<IAdminService, AdminService>();

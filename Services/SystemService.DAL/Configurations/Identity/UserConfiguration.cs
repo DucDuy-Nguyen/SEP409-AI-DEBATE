@@ -23,6 +23,8 @@ namespace SystemService.DAL.Configurations.Identity
             builder.Property(e => e.PhoneNumber).HasMaxLength(30);
             builder.Property(e => e.OrganizationName).HasMaxLength(200);
             builder.Property(e => e.OrganizationType).HasMaxLength(50);
+            builder.Property(e => e.OrganizerVerificationStatus).HasMaxLength(20).HasDefaultValue("None").IsRequired();
+            builder.Property(e => e.CanJudgeMatches).HasDefaultValue(false);
             builder.Property(e => e.IsEmailVerified).HasDefaultValue(false);
             builder.Property(e => e.IsActive).HasDefaultValue(true);
         }

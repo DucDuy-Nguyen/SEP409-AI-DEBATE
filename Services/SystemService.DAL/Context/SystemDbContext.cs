@@ -63,6 +63,8 @@ namespace SystemService.DAL.Context
         public DbSet<Entities.Admin.AuditLog> AuditLogs { get; set; } = null!;
         public DbSet<Entities.Admin.MonitoringEvent> MonitoringEvents { get; set; } = null!;
         public DbSet<Entities.Identity.TermsAcceptance> TermsAcceptances { get; set; } = null!;
+        public DbSet<Entities.Identity.OrganizerVerificationRequest> OrganizerVerificationRequests { get; set; } = null!;
+        public DbSet<Entities.Identity.OrganizerVerificationDocument> OrganizerVerificationDocuments { get; set; } = null!;
 
         public override int SaveChanges(bool acceptAllChangesOnSuccess)
         {

@@ -9,6 +9,7 @@ using SystemService.BLL.Common.Payment;
 using SystemService.BLL.Common.Responses;
 using SystemService.BLL.Services.Competition;
 using SystemService.BLL.DTOs.Competition.Management;
+using SystemService.BLL.DTOs.Identity;
 using SystemService.BLL.Services.Competition.Interfaces;
 using SystemService.BLL.Services.Notifications;
 using SystemService.BLL.Services.Notifications.Interfaces;
@@ -79,6 +80,13 @@ namespace SystemService.BLL.Services.Competition.Implementations
             if (!creator.IsActive)
             {
                 return ApiResponse<CompetitionResponse>.FailureResponse("User account is inactive.", CompetitionErrorCodes.Forbidden);
+            }
+
+            if (OrganizerVerificationStatuses.IsBlockedFromOrganizerActions(creator.OrganizerVerificationStatus))
+            {
+                return ApiResponse<CompetitionResponse>.FailureWithCode(
+                    "Tài khoản Organizer cần hoàn tất xác minh hồ sơ và được Quản trị viên phê duyệt trước khi tạo giải đấu.",
+                    "ORGANIZER_VERIFICATION_REQUIRED");
             }
 
             if (_terms != null && !await _terms.HasAcceptedOrganizerTermsAsync(createdByUserId, cancellationToken))

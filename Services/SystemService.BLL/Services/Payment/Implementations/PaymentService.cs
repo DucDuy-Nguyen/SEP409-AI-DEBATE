@@ -10,6 +10,7 @@ using Microsoft.Extensions.Logging;
 using PayOS.Models.Webhooks;
 using SystemService.BLL.Common.Payment;
 using SystemService.BLL.Common.Responses;
+using SystemService.BLL.DTOs.Identity;
 using SystemService.BLL.DTOs.Payment;
 using SystemService.BLL.Services.Identity.Interfaces;
 using SystemService.BLL.Services.Payment.Interfaces;
@@ -104,6 +105,12 @@ namespace SystemService.BLL.Services.Payment.Implementations
                     return ApiResponse<PaymentLinkResponse>.FailureWithCode(
                         "Chỉ tài khoản Người tổ chức (Organizer) mới có thể mua gói tổ chức cuộc thi.",
                         "FORBIDDEN_PACKAGE_WORKSPACE");
+                }
+                if (OrganizerVerificationStatuses.IsBlockedFromOrganizerActions(user.OrganizerVerificationStatus))
+                {
+                    return ApiResponse<PaymentLinkResponse>.FailureWithCode(
+                        "Tài khoản Organizer cần hoàn tất xác minh hồ sơ và được Quản trị viên phê duyệt trước khi mua gói tổ chức giải.",
+                        "ORGANIZER_VERIFICATION_REQUIRED");
                 }
             }
             else

@@ -15,6 +15,9 @@ namespace SystemService.BLL.DTOs.Identity.Users
         public string? PhoneNumber { get; set; }
         public string? OrganizationName { get; set; }
         public string? OrganizationType { get; set; }
+        public string OrganizerVerificationStatus { get; set; } = "None";
+        public DateTime? OrganizerVerifiedAt { get; set; }
+        public bool CanJudgeMatches { get; set; }
         public bool IsEmailVerified { get; set; }
         public bool IsActive { get; set; }
         public DateTime CreatedAt { get; set; }

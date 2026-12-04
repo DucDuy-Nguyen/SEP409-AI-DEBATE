@@ -10,6 +10,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using SystemService.BLL.Common.Responses;
 using SystemService.BLL.DTOs.Competition.Tournament;
+using SystemService.BLL.DTOs.Identity;
 using SystemService.BLL.Services.Competition.Interfaces;
 using SystemService.BLL.Services.Notifications;
 using SystemService.BLL.Services.Notifications.Interfaces;
@@ -1135,6 +1136,21 @@ public sealed class CompetitionTournamentService : ICompetitionTournamentService
         if (decisionType != "ACCEPT" && decisionType != "OVERRIDE" && decisionType != "MANUAL_FINALIZE")
         {
             return ApiResponse<object>.FailureResponse("Invalid DecisionType. Must be ACCEPT, OVERRIDE, or MANUAL_FINALIZE.");
+        }
+
+        if (decisionType == "OVERRIDE" || decisionType == "MANUAL_FINALIZE")
+        {
+            var actorUser = await _db.Users.AsNoTracking()
+                .Where(u => u.UserId == actorId)
+                .Select(u => new { u.OrganizerVerificationStatus, u.CanJudgeMatches })
+                .FirstOrDefaultAsync(ct);
+
+            if (actorUser != null && OrganizerVerificationStatuses.IsBlockedFromJudgingOverride(actorUser.OrganizerVerificationStatus, actorUser.CanJudgeMatches))
+            {
+                return ApiResponse<object>.FailureWithCode(
+                    "Tài khoản cần được Admin xác minh thẩm quyền chuyên môn Giám khảo (Bậc 2) mới có thể chấm điểm thủ công hoặc ghi đè điểm AI.",
+                    "ORGANIZER_JUDGING_AUTHORITY_REQUIRED");
+            }
         }
 
         // Prevent duplicate official judge scores

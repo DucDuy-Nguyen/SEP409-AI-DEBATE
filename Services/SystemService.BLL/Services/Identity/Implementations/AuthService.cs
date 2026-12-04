@@ -152,6 +152,8 @@ namespace SystemService.BLL.Services.Identity.Implementations
                     PhoneNumber = user.PhoneNumber,
                     OrganizationName = user.OrganizationName,
                     OrganizationType = user.OrganizationType,
+                    OrganizerVerificationStatus = user.OrganizerVerificationStatus,
+                    CanJudgeMatches = user.CanJudgeMatches,
                     Roles = roles
                 }
             };
@@ -199,6 +201,8 @@ namespace SystemService.BLL.Services.Identity.Implementations
                 PhoneNumber = normalizedPhone,
                 OrganizationName = isOrganizer ? normalizedOrgName : null,
                 OrganizationType = isOrganizer ? normalizedOrgType : null,
+                OrganizerVerificationStatus = isOrganizer ? "Unverified" : "None",
+                CanJudgeMatches = false,
                 IsActive = true,
                 IsEmailVerified = false,
                 CreatedAt = DateTime.UtcNow
@@ -373,6 +377,8 @@ namespace SystemService.BLL.Services.Identity.Implementations
                     PhoneNumber = normalizedPhone,
                     OrganizationName = isOrganizer ? normalizedOrgName : null,
                     OrganizationType = isOrganizer ? normalizedOrgType : null,
+                    OrganizerVerificationStatus = isOrganizer ? "Unverified" : "None",
+                    CanJudgeMatches = false,
                     IsEmailVerified = true,
                     IsActive = true,
                     CreatedAt = DateTime.UtcNow
@@ -480,6 +486,11 @@ namespace SystemService.BLL.Services.Identity.Implementations
             user.PhoneNumber = normalizedPhone;
             user.OrganizationType = normalizedOrgType;
             user.OrganizationName = normalizedOrgName;
+            if (!string.Equals(user.OrganizerVerificationStatus, "Verified", StringComparison.OrdinalIgnoreCase))
+            {
+                user.OrganizerVerificationStatus = "Unverified";
+                user.CanJudgeMatches = false;
+            }
             user.UpdatedAt = DateTime.UtcNow;
 
             await _userRepository.UpdateAsync(user, cancellationToken);
