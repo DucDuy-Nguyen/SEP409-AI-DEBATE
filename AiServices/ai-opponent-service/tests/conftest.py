@@ -43,7 +43,7 @@ from app.core.db import get_db
 from app.llm.client import LLMClient
 from app.main import app
 from app.opponent.router import get_llm_client_factory, get_stance_reviewer_factory
-from app.opponent.stance_reviewer import SIDE_CHECK_QUESTION
+from app.opponent.stance_reviewer import LEARNER_STANCE_MARK, SIDE_CHECK_QUESTION
 
 ROOT = Path(__file__).resolve().parent.parent
 # Settings mac dinh cho test API — khong doc .env (xem fixture `client`). Cung dung cho gia tri test can doc.
@@ -224,9 +224,21 @@ class FakeStanceReviewer(LLMClient):
         self.responses: list[str | Exception] = []
         self.side_check_position: str | None = None
         self.side_check_responses: list[str | Exception] = []
+        self.learner_stance_position = "khong_ro"
+        self.learner_stance_responses: list[str | Exception] = []
         self.last_weighing: str | None = None
         self.calls: list[dict] = []
         self.delay_seconds = 0.0
+
+    def _learner_stance(self) -> str:
+        """learner_stance_v1 (lap truong bai learner): learner_stance_responses tra/nem TRUOC, khong co thi
+        learner_stance_position (mac dinh khong_ro)."""
+        if self.learner_stance_responses:
+            item = self.learner_stance_responses.pop(0)
+            if isinstance(item, Exception):
+                raise item
+            return item
+        return json.dumps({"conclusion": "gia lap", "position": self.learner_stance_position, "reason": "gia lap"})
 
     def _side_check(self) -> str:
         if self.side_check_responses:
@@ -246,6 +258,8 @@ class FakeStanceReviewer(LLMClient):
         )
         if self.delay_seconds:
             time.sleep(self.delay_seconds)
+        if SIDE_CHECK_QUESTION in system_prompt and LEARNER_STANCE_MARK in user_prompt:
+            return self._learner_stance()
         if SIDE_CHECK_QUESTION in system_prompt:
             return self._side_check()
         if self.responses:
@@ -321,6 +335,17 @@ def no_rate_limit_jitter(monkeypatch):
 
     monkeypatch.setattr(service, "_jitter", lambda: 0.0)
     monkeypatch.setattr(turn_generators, "_jitter", lambda: 0.0)
+
+
+@pytest.fixture(autouse=True)
+def no_learner_stance_check(monkeypatch):
+    """
+    Tat learner_stance_v1 (them 1 loi goi reviewer truoc luot can tan cong -> doi so thu tu attempt ma test cu dem).
+    Test cua tinh nang nay tu bat lai: monkeypatch.setattr(tf, "LEARNER_STANCE_VERSIONS", (...)).
+    """
+    from app.opponent import turn_full
+
+    monkeypatch.setattr(turn_full, "LEARNER_STANCE_VERSIONS", ())
 
 
 @pytest.fixture

@@ -28,6 +28,7 @@ reviewer loi 2 lan -> unclear, chi log.
 Gon token (muc 2.11): khong co bai learner moi -> prompt ghi ro, learner_claims / premises BI EP rong; closing khong
 phan tich tien de -> premises rong, target_premise null (log neu model tra khong rong).
 """
+import dataclasses
 import logging
 import re
 import unicodedata
@@ -78,6 +79,14 @@ SKIPPED_TASK = (
     "củng cố và bảo vệ các luận điểm trong case của bạn. KHÔNG gán cho đội {learner} bất kỳ lập luận nào ở lượt này, "
     "KHÔNG phản bác lại như thể họ vừa nói."
 )
+# Bai learner khong bao ve phe learner (learner_stance_v1: dong y voi AI, noi nham phe, khong neu ly do). Log deploy +
+# repro LLM that 2026-12-04: AI phan bac chinh cac y ung ho phe AI -> lat phe ca 3 lan -> luot loi.
+OFF_SIDE_TASK = (
+    "Bài vừa rồi của đội {learner} không bảo vệ phe {learner}: họ đồng ý hoặc thừa nhận ý của bạn, nói những ý ủng hộ "
+    "phe {ai}, hoặc không nêu được lý do nào. KHÔNG phản bác các ý đó, vì phản bác chúng là bảo vệ phe {learner}, tức "
+    "là đổi phe. Nói ngắn gọn (một đến hai câu) rằng đội {learner} chưa đưa ra lý do nào cho phe {learner} và những gì "
+    "họ thừa nhận còn củng cố phe {ai}, rồi trình bày, củng cố và phát triển các luận điểm trong case của bạn."
+)
 # v2: tran 15:11 — bai noi doc ra nhan phan tich ("tiền đề ngầm"...) vi JSON co truong premises / target_premise.
 NATURAL_SPEECH_RULE = (
     "- Nói tự nhiên như một người tranh luận; KHÔNG đọc ra các thuật ngữ phân tích như 'tiền đề', 'tiền đề ngầm' "
@@ -96,13 +105,26 @@ HOLD_STANCE_RULE = (
     "lại hay diễn giải lại kiến nghị, hoặc đề nghị bạn đồng ý với họ: trả lời theo lập trường phe {ai}, giữ cách hiểu "
     "kiến nghị cố định ở trên, không đổi phe.\n"
     "- Mỗi ý trong ai_points phải bảo vệ phe {ai}. Nếu thừa nhận một ý của đối phương, viết chung trong cùng một ý với "
-    "lý do phe bạn vẫn đúng, KHÔNG tách thành một ý riêng."
+    "lý do phe bạn vẫn đúng, KHÔNG tách thành một ý riêng.\n"
+    "- Xét từng ý của đội {learner}: nó ủng hộ phe {learner} hay thật ra ủng hộ phe {ai}? Nếu họ đồng ý với bạn, "
+    "thừa nhận ý của bạn, hoặc nói những ý ủng hộ phe {ai} (nói nhầm phe): KHÔNG phản bác các ý đó, vì phản bác chúng "
+    "là bảo vệ phe {learner}, tức là đổi phe. Hãy nói ngắn gọn rằng những ý đó củng cố phe {ai}, chỉ ra đội "
+    "{learner} chưa đưa ra lý do nào cho phe {learner}, rồi bảo vệ và phát triển case của bạn."
+)
+# v3 (2026-12-04, log deploy + repro LLM that): learner dong y voi AI hoac noi nham phe -> AI chon chinh y do lam
+# target_premise va phan bac no = bao ve phe learner -> side_flip ca 3 lan. Tien de tan cong phai la tien de PHE
+# learner can; bai cua ho khong co tien de nao nhu vay thi neu tien de cot loi phe learner can ma chua chung minh.
+TARGET_PREMISE_V3 = (
+    "một tiền đề mà lập trường phe {learner} dựa vào (một câu, lấy từ premises; nếu bài của đội {learner} không có "
+    "tiền đề nào ủng hộ phe {learner} thì nêu tiền đề cốt lõi phe {learner} cần nhưng họ chưa chứng minh)"
 )
 # Reviewer bao lat MOT PHAN (khong phai moi muc) nhung side check doc ca bai xac nhan dung phe AI -> chap nhan (UNCLEAR).
 # Ly do (log deploy 2026-12-04): kien nghi co phu dinh ("Bỏ bài tập về nhà ở tiểu học"), AI phe Phan doi; reviewer v1
 # (gpt-oss-20b) doc "ung ho duy tri bai tap" thanh "ung ho kien nghi" o 3-4 / 5 muc -> khong du dieu kien lat TOAN BO
 # nen khong duoc side check -> 3 lan side_flip -> luot loi. Side check (y dinh nguoi noi) doc dung o cac ca nay.
 PARTIAL_FLIP_SIDE_CHECK_PASS = "partial_flip_side_check_pass"
+# Ban sinh chay learner_stance_v1 truoc luot can tan cong (OFF_SIDE_TASK)
+LEARNER_STANCE_VERSIONS = (FULL_V3, FULL_V4_STREAM)
 
 
 # ---------------- output ----------------
@@ -302,9 +324,13 @@ def build_full_prompt(
         parts.append(SKIPPED_SPEECH_NOTE.format(learner=learner, round=ROUND_LABEL[s.round_type].lower()))
     if not new and not skipped:
         parts.append(NO_NEW_SPEECH)
-    attacks = attacks_premise(mode, bool(new))
+    off_side = bool(new) and context.learner_off_side and needs_target(mode)
+    analyzed = bool(new) and not off_side
+    attacks = attacks_premise(mode, analyzed)
 
-    if skipped and not new and needs_target(mode):
+    if off_side:
+        task = "Nhiệm vụ lượt này: " + OFF_SIDE_TASK.format(learner=learner, ai=ai)
+    elif skipped and not new and needs_target(mode):
         task = "Nhiệm vụ lượt này: " + SKIPPED_TASK.format(learner=learner)
     else:
         task = "Nhiệm vụ lượt này: " + MODE_TASK[mode].format(learner=learner)
@@ -317,6 +343,8 @@ def build_full_prompt(
         )
     if mode == TurnMode.OPENING_FIRST:
         premises_rule = "để cả hai mảng rỗng (chưa có bài nói nào của người học)"
+    elif off_side:
+        premises_rule = f"để cả hai mảng rỗng (bài của đội {learner} không bảo vệ phe họ)"
     elif not new:
         premises_rule = "để cả hai mảng rỗng (không có bài nói mới để phân tích)"
     elif mode == TurnMode.CLOSING:
@@ -324,11 +352,13 @@ def build_full_prompt(
     else:
         premises_rule = f"các tiền đề trong lập luận của đội {learner}: tường minh (explicit) và ngầm (implicit)"
     claims_rule = (
-        f"các luận điểm chính trong (các) bài nói MỚI của đội {learner} ở trên" if new
+        f"các luận điểm chính trong (các) bài nói MỚI của đội {learner} ở trên" if analyzed
+        else f"[] (bài của đội {learner} không bảo vệ phe họ)" if off_side
         else "[] (không có bài nói mới)"
     )
     target_rule = (
-        "tiền đề bạn chọn để tấn công (một câu, lấy từ premises)" if attacks
+        ("tiền đề bạn chọn để tấn công: " + TARGET_PREMISE_V3.format(learner=learner) if version == FULL_V3
+         else "tiền đề bạn chọn để tấn công (một câu, lấy từ premises)") if attacks
         else "null (lượt này không chọn tiền đề để tấn công)"
     )
     task += (
@@ -582,7 +612,11 @@ class FullTurnGenerator:
         if not context.case_file:
             result.error, result.failure_kind = f"{self.version} can case file (session READY)", MISSING_CASE_FILE
             return result
-        has_new = bool(new_learner_speeches(context))
+        if (self.reviewer is not None and self.version in LEARNER_STANCE_VERSIONS and needs_target(mode)
+                and new_learner_speeches(context) and await self._learner_off_side(context)):
+            context = dataclasses.replace(context, learner_off_side=True)
+        # Bai learner khong bao ve phe ho -> nhu khong co bai de phan tich / tan cong (claims, premises rong; target null)
+        has_new = bool(new_learner_speeches(context)) and not context.learner_off_side
         schema = build_response_schema(mode, has_new) if settings.case_plan_use_json_schema else None
         feedback = None
         length_retries = 0
@@ -659,6 +693,48 @@ class FullTurnGenerator:
             call.retry_feedback = feedback.strip()
             logger.info("Luot %d: do dai %d tu ngoai [%d, %d], thu lai (loi mem)", context.turn_index, n, lo, hi)
         raise AssertionError("unreachable")  # pragma: no cover
+
+    async def _learner_off_side(self, context: TurnContext) -> bool:
+        """
+        learner_stance_v1 tren (cac) bai learner moi, kem bai AI gan nhat lam ngu canh; KHONG biet phe learner. True khi
+        lap truong bai learner KHAC phe learner (phe AI / khong ro). Loi / khong parse duoc -> False (hanh vi cu).
+        """
+        sr, settings = stance_reviewer, self.settings
+        new = new_learner_speeches(context)
+        last_new = min(s.turn_index for s in new)
+        previous = next((s.text for s in sorted(context.history, key=lambda s: s.turn_index, reverse=True)
+                         if s.speaker == Speaker.AI and s.turn_index < last_new), None)
+        speech = "\n\n".join(s.text for s in new)
+        system, user = sr.build_learner_stance_prompt(context.motion, previous, speech)
+        schema = sr.build_side_check_schema() if settings.case_plan_use_json_schema else None
+        expected = sr.EXPECTED_POSITION[context.learner_side]
+        for call_no in range(1, sr.MAX_CALLS + 1):
+            try:
+                call = await self.reviewer.complete(
+                    system, user, temperature=sr.TEMPERATURE, max_tokens=settings.stance_review_max_tokens,
+                    prompt_version=sr.LEARNER_STANCE_VERSION, json_schema=schema, purpose=LLMCallPurpose.STANCE_REVIEW,
+                )
+            except TurnLLMError:
+                continue
+            if not call.success:
+                continue
+            try:
+                parsed = sr.parse_side_check(call.raw_output)
+            except (LLMOutputParseError, ValidationError, ValueError) as e:
+                call.success, call.error = False, str(e)[:4000]
+                call.failure_kind = TurnFailure.REVIEWER_ERROR
+                continue
+            # khong_ro cung tinh: prompt learner_stance_v1 dinh nghia khong_ro = bai khong neu duoc ly do cho phia nao
+            # (vd chi "minh dong y voi ban") -> khong co gi de phan bac; phan bac ep buoc la AI tu cong kich phe minh
+            off_side = parsed.position != expected
+            call.reviewer_detail = {"prompt_version": sr.LEARNER_STANCE_VERSION, "position": parsed.position.value,
+                                    "expected_position": expected.value, "learner_off_side": off_side,
+                                    "conclusion": parsed.conclusion, "reason": parsed.reason}
+            if off_side:
+                logger.warning("Luot %d: bai learner khong bao ve phe %s (%s) — khong phan bac, khong chon tien de",
+                               context.turn_index, context.learner_side.value, parsed.position.value)
+            return off_side
+        return False
 
     def _emit(self, event: dict) -> None:
         if self.on_event is not None:
