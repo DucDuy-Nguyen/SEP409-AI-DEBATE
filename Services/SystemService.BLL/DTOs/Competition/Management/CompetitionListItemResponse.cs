@@ -21,5 +21,6 @@ namespace SystemService.BLL.DTOs.Competition.Management
         public DateTime? ExpectedReviewBy { get; set; }
         public bool IsHidden { get; set; }
         public bool IsBlocked { get; set; }
+        public DateTime? ImageUpdatedAt { get; set; }
     }
 }

@@ -43,7 +43,7 @@ namespace SystemService.Controllers.Competition
             return File(r.Data!.Stream, r.Data.ContentType);
         }
 
-        /// <summary>multipart: "file" (PNG, JPG or WebP, at most 5 MB). The competition's organizer only; replaces the image.</summary>
+        /// <summary>multipart: "file" (PNG, JPG or WebP, at most 50 MB). The competition's organizer only; replaces the image.</summary>
         [HttpPut]
         [Authorize]
         [Consumes("multipart/form-data")]

@@ -16,6 +16,11 @@ namespace SystemService.BLL.DTOs.Debate
         public int ParticipantCount { get; set; }
         public bool IsTeamDebate { get; set; }
         public DateTime CreatedAt { get; set; }
+        public DateTime? StartedAt { get; set; }
         public DateTime? EndedAt { get; set; }
+        public string? Difficulty { get; set; }
+        public bool IsPreparing { get; set; }
+        public bool HasEvaluation { get; set; }
+        public int ArgumentCount { get; set; }
     }
 }

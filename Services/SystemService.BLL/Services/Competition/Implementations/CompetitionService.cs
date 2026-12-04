@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Data;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -11,6 +12,7 @@ using SystemService.BLL.Services.Competition;
 using SystemService.BLL.DTOs.Competition.Management;
 using SystemService.BLL.DTOs.Identity;
 using SystemService.BLL.Services.Competition.Interfaces;
+using SystemService.BLL.Services.Debate.Interfaces;
 using SystemService.BLL.Services.Notifications;
 using SystemService.BLL.Services.Notifications.Interfaces;
 using SystemService.BLL.Services.Payment.Interfaces;
@@ -278,6 +280,12 @@ namespace SystemService.BLL.Services.Competition.Implementations
                     }
 
                     var response = MapToResponse(competition, scale, 0, null);
+                    if (consumption != null)
+                    {
+                        response.ConsumedEntitlementType = consumption.ConsumedScale;
+                        response.ConsumedUses = consumption.AlreadyConsumed ? 0 : 1;
+                        response.RemainingUses = consumption.TotalRemainingUsesForType;
+                    }
                     return ApiResponse<CompetitionResponse>.SuccessResponse(response, "Competition created successfully.");
                 }
                 catch
@@ -670,7 +678,8 @@ namespace SystemService.BLL.Services.Competition.Implementations
                 IsBlocked = competition.IsBlocked,
                 // the reason is between the admins and the organizer side
                 BlockReason = viewerIsAdmin || (viewerId is int v && (competition.CreatedBy == v || competition.Judges.Any(j => j.UserId == v)))
-                    ? competition.BlockReason : null
+                    ? competition.BlockReason : null,
+                ImageUpdatedAt = competition.ImageUpdatedAt
             };
 
             return ApiResponse<CompetitionDetailResponse>.SuccessResponse(response);
@@ -718,7 +727,8 @@ namespace SystemService.BLL.Services.Competition.Implementations
                 ApprovalStatus = c.ApprovalStatus,
                 ExpectedReviewBy = c.ExpectedReviewBy,
                 IsHidden = c.IsHidden,
-                IsBlocked = c.IsBlocked
+                IsBlocked = c.IsBlocked,
+                ImageUpdatedAt = c.ImageUpdatedAt
             }).ToList();
 
             return ApiResponse<List<CompetitionListItemResponse>>.SuccessResponse(result);
@@ -963,6 +973,7 @@ namespace SystemService.BLL.Services.Competition.Implementations
                 StartedAt = c.StartedAt,
                 CompletedAt = c.CompletedAt,
                 Scale = scale,
+                ImageUpdatedAt = c.ImageUpdatedAt,
                 CreditsCharged = creditsCharged,
                 RemainingCredits = remainingCredits
             };

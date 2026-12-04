@@ -123,6 +123,7 @@ namespace SystemService.BLL.Services.Competition.Implementations
                     ReachedRound = matches.Count == 0 ? 0 : matches.Max(m => m.Dto.RoundNumber),
                     TotalRounds = roundCounts.TryGetValue(competition.CompetitionId, out var rounds) ? rounds : 0,
                     CurrentMatch = matches.Select(m => m.Dto).FirstOrDefault(m => UpcomingMatchStatuses.Contains(m.Status)),
+                    ImageUpdatedAt = competition.ImageUpdatedAt,
                 };
                 bool champion = matches.Any(m => m.IsFinal && m.Dto.Outcome is "Won" or "Bye" && PlayedMatchStatuses.Contains(m.Dto.Status));
                 dto.Result = ResultOf(entry.Status, competition.Status, dto.Losses, champion);

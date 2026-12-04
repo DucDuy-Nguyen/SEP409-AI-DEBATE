@@ -6,7 +6,7 @@ namespace SystemService.BLL.Services.Competition
     /// <summary>The cover image of a competition: accepted formats and the URL the front end shows it from.</summary>
     public static class CompetitionImages
     {
-        public const long MaxBytes = 5L * 1024 * 1024;
+        public const long MaxBytes = 50L * 1024 * 1024;
 
         /// <summary>Content type -> stored extension.</summary>
         public static readonly IReadOnlyDictionary<string, string> AllowedTypes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)

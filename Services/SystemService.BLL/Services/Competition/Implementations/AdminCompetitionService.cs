@@ -57,34 +57,44 @@ namespace SystemService.BLL.Services.Competition.Implementations
             }
 
             var total = await query.CountAsync(ct);
-            var items = await query
+            var rows = await query
                 .OrderByDescending(c => c.CreatedAt).ThenByDescending(c => c.CompetitionId)
                 .Skip((page - 1) * pageSize).Take(pageSize)
-                .Select(c => new AdminCompetitionItem
+                .Select(c => new
                 {
-                    CompetitionId = c.CompetitionId,
-                    Title = c.Title,
-                    ImageUrl = CompetitionImages.UrlOf(c.CompetitionId, c.ImageKey, c.ImageUpdatedAt),
-                    CompetitionType = c.CompetitionType,
-                    Status = c.Status,
-                    ApprovalStatus = c.ApprovalStatus,
-                    ExpectedReviewBy = c.ExpectedReviewBy,
-                    IsPublic = c.IsPublic,
-                    IsHidden = c.IsHidden,
-                    IsBlocked = c.IsBlocked,
-                    OrganizerId = c.CreatedBy,
-                    OrganizerName = c.Creator.FullName,
-                    OrganizerEmail = c.Creator.Email,
-                    RegistrationStart = c.RegistrationStart,
-                    RegistrationEnd = c.RegistrationEnd,
-                    StartDate = c.StartDate,
-                    CreatedAt = c.CreatedAt,
-                    Participants = c.CompetitionType == "TEAM"
-                        ? c.Teams.Count(t => t.Status == "Active")
-                        : c.Registrations.Count(r => r.Status == "Approved"),
-                    MaxParticipants = c.MaxParticipants,
+                    Dto = new AdminCompetitionItem
+                    {
+                        CompetitionId = c.CompetitionId,
+                        Title = c.Title,
+                        CompetitionType = c.CompetitionType,
+                        Status = c.Status,
+                        ApprovalStatus = c.ApprovalStatus,
+                        ExpectedReviewBy = c.ExpectedReviewBy,
+                        IsPublic = c.IsPublic,
+                        IsHidden = c.IsHidden,
+                        IsBlocked = c.IsBlocked,
+                        OrganizerId = c.CreatedBy,
+                        OrganizerName = c.Creator.FullName,
+                        OrganizerEmail = c.Creator.Email,
+                        RegistrationStart = c.RegistrationStart,
+                        RegistrationEnd = c.RegistrationEnd,
+                        StartDate = c.StartDate,
+                        CreatedAt = c.CreatedAt,
+                        Participants = c.CompetitionType == "TEAM"
+                            ? c.Teams.Count(t => t.Status == "Active")
+                            : c.Registrations.Count(r => r.Status == "Approved"),
+                        MaxParticipants = c.MaxParticipants,
+                        ImageUpdatedAt = c.ImageUpdatedAt,
+                    },
+                    c.ImageKey,
                 })
                 .ToListAsync(ct);
+
+            foreach (var r in rows)
+            {
+                r.Dto.ImageUrl = CompetitionImages.UrlOf(r.Dto.CompetitionId, r.ImageKey, r.Dto.ImageUpdatedAt);
+            }
+            var items = rows.Select(r => r.Dto).ToList();
 
             var all = _db.Competitions.AsNoTracking();
             return ApiResponse<AdminCompetitionListResponse>.SuccessResponse(new AdminCompetitionListResponse

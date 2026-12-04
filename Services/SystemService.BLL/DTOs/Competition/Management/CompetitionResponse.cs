@@ -45,6 +45,10 @@ namespace SystemService.BLL.DTOs.Competition.Management
         /// <summary>Actual end (null until the final is confirmed). EndDate is the planned end.</summary>
         public DateTime? CompletedAt { get; set; }
         public string? Scale { get; set; }
+        public string? ConsumedEntitlementType { get; set; }
+        public int? ConsumedUses { get; set; }
+        public int? RemainingUses { get; set; }
+        public DateTime? ImageUpdatedAt { get; set; }
         public long CreditsCharged { get; set; }
         public long? RemainingCredits { get; set; }
     }

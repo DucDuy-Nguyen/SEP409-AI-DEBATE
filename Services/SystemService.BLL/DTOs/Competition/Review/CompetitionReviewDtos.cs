@@ -84,6 +84,7 @@ namespace SystemService.BLL.DTOs.Competition.Review
         public DateTime StartDate { get; set; }
         public int DocumentCount { get; set; }
         public DateTime? ReviewedAt { get; set; }
+        public DateTime? ImageUpdatedAt { get; set; }
     }
 
     public class AdminCompetitionReviewListResponse
@@ -121,6 +122,7 @@ namespace SystemService.BLL.DTOs.Competition.Review
         public int ForfeitAfterMinutes { get; set; }
         public DateTime CreatedAt { get; set; }
         public DateTime? UpdatedAt { get; set; }
+        public DateTime? ImageUpdatedAt { get; set; }
     }
 
     public class AdminOrganizerInfo

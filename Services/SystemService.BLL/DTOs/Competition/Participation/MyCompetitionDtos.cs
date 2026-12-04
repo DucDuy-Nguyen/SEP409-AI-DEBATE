@@ -48,6 +48,7 @@ namespace SystemService.BLL.DTOs.Competition.Participation
         /// <summary>The match to play or being played now, if any.</summary>
         public MyCompetitionMatchDto? CurrentMatch { get; set; }
         public List<MyCompetitionMatchDto> Matches { get; set; } = new();
+        public DateTime? ImageUpdatedAt { get; set; }
     }
 
     public class MyCompetitionMatchDto

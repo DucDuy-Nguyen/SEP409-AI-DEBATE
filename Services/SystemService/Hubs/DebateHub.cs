@@ -157,8 +157,9 @@ namespace SystemService.Hubs
             });
             await NotifyCompetitionPresenceAsync(sessionId);
 
-            // If this user has no other active tab in this room, ensure LeaveSessionAsync runs immediately
-            // so host leaving (in Private or Public rooms) always cancels the session and notifies remaining players.
+            // Only non-AI, non-competition P2P rooms should auto-leave when the socket leaves the group.
+            // AI Debate sessions and Competition matches must NEVER be cancelled/forfeited by a SignalR
+            // disconnect, component unmount, or page refresh; they only end via explicit POST /api/debate/{id}/leave.
             if (userId.HasValue)
             {
                 bool stillConnected = _connectionRooms.Values.Any(
@@ -168,8 +169,14 @@ namespace SystemService.Hubs
                     try
                     {
                         using var scope = _scopeFactory.CreateScope();
-                        var debateService = scope.ServiceProvider.GetRequiredService<IDebateService>();
-                        await debateService.LeaveSessionAsync(userId.Value, sessionId);
+                        var repo = scope.ServiceProvider.GetRequiredService<IDebateRepository>();
+                        var existing = await repo.GetSessionWithDetailsAsync(sessionId);
+                        var isCompetition = await repo.IsSessionInCompetitionAsync(sessionId);
+                        if (ShouldAutoLeaveOnDisconnect(existing, isCompetition))
+                        {
+                            var debateService = scope.ServiceProvider.GetRequiredService<IDebateService>();
+                            await debateService.LeaveSessionAsync(userId.Value, sessionId);
+                        }
                     }
                     catch (Exception ex)
                     {
@@ -459,12 +466,18 @@ namespace SystemService.Hubs
                                 using (var checkScope = _scopeFactory.CreateScope())
                                 {
                                     var repo = checkScope.ServiceProvider.GetRequiredService<IDebateRepository>();
-                                    var existing = await repo.GetSessionByIdAsync(sessionId, cts.Token);
+                                    var existing = await repo.GetSessionWithDetailsAsync(sessionId, cts.Token);
+                                    var isCompetition = await repo.IsSessionInCompetitionAsync(sessionId, cts.Token);
+                                    if (!ShouldAutoLeaveOnDisconnect(existing, isCompetition))
+                                    {
+                                        // AI Debate and Competition sessions must survive page refresh and temporary disconnects.
+                                        return;
+                                    }
                                     if (existing != null &&
                                         existing.Status == DAL.Entities.Debate.Enums.SessionStatus.Waiting &&
                                         existing.CreatedBy == disconnectedUserId)
                                     {
-                                        // Host closing tab in Waiting lobby: short 3s grace for F5, otherwise cancel immediately
+                                        // Host closing tab in P2P Waiting lobby: short 3s grace for F5, otherwise cancel
                                         delay = TimeSpan.FromSeconds(3);
                                     }
                                 }
@@ -478,11 +491,18 @@ namespace SystemService.Hubs
                                 }
 
                                 using var scope = _scopeFactory.CreateScope();
+                                var recheckRepo = scope.ServiceProvider.GetRequiredService<IDebateRepository>();
+                                var currentSession = await recheckRepo.GetSessionWithDetailsAsync(sessionId, CancellationToken.None);
+                                var currentIsCompetition = await recheckRepo.IsSessionInCompetitionAsync(sessionId, CancellationToken.None);
+                                if (!ShouldAutoLeaveOnDisconnect(currentSession, currentIsCompetition))
+                                {
+                                    return;
+                                }
                                 var debateService = scope.ServiceProvider.GetRequiredService<IDebateService>();
                                 var result = await debateService.LeaveSessionAsync(disconnectedUserId, sessionId, CancellationToken.None);
                                 _logger.LogInformation(
-                                    "Auto-cancelled debate session {SessionId} after User {UserId} remained disconnected for {Seconds}s (Success={Success}).",
-                                    sessionId, disconnectedUserId, DisconnectGracePeriod.TotalSeconds, result.Success);
+                                    "Auto-left P2P debate session {SessionId} after User {UserId} remained disconnected for {Seconds}s (Success={Success}).",
+                                    sessionId, disconnectedUserId, delay.TotalSeconds, result.Success);
                             }
                             catch (TaskCanceledException)
                             {
@@ -512,6 +532,30 @@ namespace SystemService.Hubs
         }
 
         public static string GetGroupName(int sessionId) => $"debate_{sessionId}";
+
+        /// <summary>
+        /// Only non-AI, non-competition P2P sessions should auto-leave on SignalR disconnect.
+        /// AI Debate sessions (solo practice with AI Debate Pass) and Competition matches must
+        /// never be cancelled or forfeited by a page refresh or temporary socket drop.
+        /// </summary>
+        public static bool ShouldAutoLeaveOnDisconnect(
+            DAL.Entities.Debate.DebateSession? session,
+            bool isCompetitionSession)
+        {
+            if (session == null) return false;
+            if (isCompetitionSession) return false;
+            if (session.Status is DAL.Entities.Debate.Enums.SessionStatus.Completed
+                or DAL.Entities.Debate.Enums.SessionStatus.Cancelled)
+            {
+                return false;
+            }
+            if (session.Participants != null &&
+                session.Participants.Any(p => p.ParticipantType == DAL.Entities.Debate.Enums.ParticipantType.AI))
+            {
+                return false;
+            }
+            return true;
+        }
 
         private static string DebaterKey(int sessionId) => $"debater:{sessionId}";
         private static string DebaterCheckedKey(int sessionId) => $"debater-checked:{sessionId}";

@@ -1529,6 +1529,7 @@ namespace SystemService.BLL.Services.Debate.Implementations
             var hiddenTopics = await _debateRepository.GetHiddenTopicSessionIdsAsync(
                 sessions.Where(x => x.Status == SessionStatus.Waiting).Select(x => x.DebateSessionId).ToList(), userId, cancellationToken);
 
+            var now = DateTime.UtcNow;
             var history = sessions.Select(s =>
             {
                 var myParticipant = s.Participants.FirstOrDefault(p => p.UserId == userId);
@@ -1547,7 +1548,12 @@ namespace SystemService.BLL.Services.Debate.Implementations
                     ParticipantCount = s.Participants.Count,
                     IsTeamDebate = maxParticipants > 2,
                     CreatedAt = s.CreatedAt,
-                    EndedAt = s.EndTime
+                    StartedAt = s.StartTime,
+                    EndedAt = s.EndTime,
+                    Difficulty = topicHidden ? null : s.Topic?.Difficulty,
+                    IsPreparing = s.Status == SessionStatus.InProgress && DebatePreparation.IsPreparing(s, now),
+                    HasEvaluation = s.AIJudgements != null && s.AIJudgements.Any(),
+                    ArgumentCount = s.DebateRounds?.Sum(r => r.Arguments?.Count ?? 0) ?? 0
                 };
             }).ToList();
 

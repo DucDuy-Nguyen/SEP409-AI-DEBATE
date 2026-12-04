@@ -162,6 +162,7 @@ namespace SystemService.BLL.Services.Payment.Implementations
                 EntitlementId = u.EntitlementId,
                 PackageCode = u.Entitlement?.ServicePackage?.PackageCode ?? (u.UsageType == PackageConstants.UsageTypeAiDebatePass ? "CUSTOM_DEBATE_PASSES" : null),
                 PackageName = u.Entitlement?.ServicePackage?.PackageName ?? (u.UsageType == PackageConstants.UsageTypeAiDebatePass ? "Mua lượt AI Debate tự do" : null),
+                CompetitionScale = u.Entitlement?.CompetitionScale,
                 UsageType = u.UsageType,
                 ReferenceType = u.ReferenceType,
                 ReferenceId = u.ReferenceId,

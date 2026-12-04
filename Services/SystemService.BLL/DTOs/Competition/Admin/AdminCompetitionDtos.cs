@@ -28,6 +28,7 @@ namespace SystemService.BLL.DTOs.Competition.Admin
         /// <summary>Approved registrations (INDIVIDUAL) or active teams (TEAM).</summary>
         public int Participants { get; set; }
         public int? MaxParticipants { get; set; }
+        public DateTime? ImageUpdatedAt { get; set; }
     }
 
     public class AdminCompetitionListResponse

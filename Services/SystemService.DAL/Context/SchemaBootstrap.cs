@@ -187,9 +187,13 @@ END",
             @"IF COL_LENGTH('dbo.Competitions', 'ImageKey') IS NULL
     ALTER TABLE dbo.Competitions ADD ImageKey NVARCHAR(300) NULL;",
             @"IF COL_LENGTH('dbo.Competitions', 'ImageContentType') IS NULL
-    ALTER TABLE dbo.Competitions ADD ImageContentType NVARCHAR(50) NULL;",
+    ALTER TABLE dbo.Competitions ADD ImageContentType NVARCHAR(100) NULL;",
             @"IF COL_LENGTH('dbo.Competitions', 'ImageUpdatedAt') IS NULL
     ALTER TABLE dbo.Competitions ADD ImageUpdatedAt DATETIME2 NULL;",
+            @"IF COL_LENGTH('dbo.Competitions', 'ImageStorageKey') IS NOT NULL
+    UPDATE dbo.Competitions
+    SET ImageKey = ImageStorageKey
+    WHERE ImageKey IS NULL AND ImageStorageKey IS NOT NULL;",
         };
 
         /// <summary>Scripts/SQL/20261204_CompetitionCriteriaWeights.sql.</summary>
