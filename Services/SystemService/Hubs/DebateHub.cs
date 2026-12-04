@@ -30,7 +30,7 @@ namespace SystemService.Hubs
 
         private static readonly ConcurrentDictionary<string, (int SessionId, int? UserId, string FullName)> _connectionRooms = new();
         private static readonly ConcurrentDictionary<(int SessionId, int UserId), CancellationTokenSource> _pendingDisconnects = new();
-        private static readonly ConcurrentDictionary<(int SessionId, int RoundNumber), ConcurrentDictionary<int, byte>> _preparationReadyUsers = new();
+        private static readonly ConcurrentDictionary<(int SessionId, int RoundNumber, int ArgCount), ConcurrentDictionary<int, byte>> _preparationReadyUsers = new();
 
         private readonly ILogger<DebateHub> _logger;
         private readonly IServiceScopeFactory _scopeFactory;
@@ -372,19 +372,68 @@ namespace SystemService.Hubs
                 return new { ok = false, code = DebateErrorCodes.InvalidRequest };
             }
 
-            var humanUserIds = session.Participants
+            var humanParticipants = session.Participants
                 .Where(p => p.ParticipantType == SystemService.DAL.Entities.Debate.Enums.ParticipantType.USER && p.UserId.HasValue)
-                .Select(p => p.UserId!.Value)
-                .Distinct()
                 .ToList();
 
-            var key = (sessionId, currentRound.RoundNumber);
+            var allArguments = session.DebateRounds
+                .SelectMany(r => r.Arguments ?? Enumerable.Empty<SystemService.DAL.Entities.Debate.Argument>())
+                .ToList();
+            int totalArgs = allArguments.Count;
+
+            List<int> requiredUserIds;
+            if (totalArgs == 0)
+            {
+                // Initial preparation before Round 1: both sides must click Ready
+                requiredUserIds = humanParticipants
+                    .Select(p => p.UserId!.Value)
+                    .Distinct()
+                    .ToList();
+            }
+            else
+            {
+                // Subsequent turn/round preparation: only the next speaking side needs to click Ready
+                SystemService.DAL.Entities.Debate.Enums.DebateSide? nextSide = null;
+                bool isOneVsOne = session.Format?.MaxParticipants == 2 || humanParticipants.Count == 2;
+                if (isOneVsOne)
+                {
+                    nextSide = DebateTurnOrder.GetNextTurn(totalArgs)?.Side;
+                }
+                if (!nextSide.HasValue)
+                {
+                    var lastArg = allArguments
+                        .OrderByDescending(a => a.ArgumentId)
+                        .FirstOrDefault();
+                    var lastParticipant = lastArg != null
+                        ? session.Participants.FirstOrDefault(p => p.ParticipantId == lastArg.ParticipantId)
+                        : null;
+                    nextSide = lastParticipant?.Side == SystemService.DAL.Entities.Debate.Enums.DebateSide.PRO
+                        ? SystemService.DAL.Entities.Debate.Enums.DebateSide.CON
+                        : SystemService.DAL.Entities.Debate.Enums.DebateSide.PRO;
+                }
+
+                requiredUserIds = humanParticipants
+                    .Where(p => p.Side == nextSide.Value)
+                    .Select(p => p.UserId!.Value)
+                    .Distinct()
+                    .ToList();
+
+                if (!requiredUserIds.Contains(userId.Value))
+                {
+                    return new { ok = false, code = "NOT_NEXT_SPEAKER", readyCount = 0, totalCount = requiredUserIds.Count, allReady = false };
+                }
+            }
+
+            var key = (sessionId, currentRound.RoundNumber, totalArgs);
             var readySet = _preparationReadyUsers.GetOrAdd(key, _ => new ConcurrentDictionary<int, byte>());
             readySet[userId.Value] = 1;
 
-            var readyUserIds = readySet.Keys.Where(id => humanUserIds.Contains(id)).OrderBy(id => id).ToList();
-            int totalCount = humanUserIds.Count;
-            bool allReady = totalCount > 0 && readyUserIds.Count >= totalCount;
+            var readyUserIds = readySet.Keys.Where(id => requiredUserIds.Contains(id)).OrderBy(id => id).ToList();
+            int totalCount = requiredUserIds.Count;
+            // After initial prep, a single click from the next speaker (or either teammate on the next side) starts immediately
+            bool allReady = totalArgs == 0
+                ? (totalCount > 0 && readyUserIds.Count >= totalCount)
+                : (readyUserIds.Count >= 1);
 
             await Clients.Group(GetGroupName(sessionId)).SendAsync("PreparationReadyUpdated", new
             {
