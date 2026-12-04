@@ -14,6 +14,8 @@ namespace SystemService.BLL.DTOs.Competition.Participation
     {
         public int CompetitionId { get; set; }
         public string Title { get; set; } = string.Empty;
+        /// <summary>Cover image (CompetitionImages.UrlOf); null when the organizer has not uploaded one.</summary>
+        public string? ImageUrl { get; set; }
         public string CompetitionType { get; set; } = string.Empty;
         public string CompetitionStatus { get; set; } = string.Empty;
         public DateTime RegistrationEnd { get; set; }

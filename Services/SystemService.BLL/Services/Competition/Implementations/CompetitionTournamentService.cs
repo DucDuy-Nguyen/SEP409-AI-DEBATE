@@ -878,7 +878,8 @@ public sealed class CompetitionTournamentService : ICompetitionTournamentService
         var ai = match.DebateSessionId.HasValue
             ? await _db.AIJudgements.AsNoTracking().Where(j => j.DebateSessionId == match.DebateSessionId)
                 .OrderByDescending(j => j.CreatedAt).FirstOrDefaultAsync(ct) : null;
-        var criteria = await _db.DebateCriteria.AsNoTracking().Where(c => c.IsActive).OrderBy(c => c.CriteriaId).ToListAsync(ct);
+        // This competition's weights (the organizer's percents), so the review shows what ACCEPT would decide with
+        var criteria = await CompetitionScoringWeights.CriteriaForAsync(_db, competitionId, activeOnly: true, ct);
 
         var aiScores = await _db.JudgeScores.AsNoTracking()
             .Include(s => s.DebateRound)
@@ -925,8 +926,34 @@ public sealed class CompetitionTournamentService : ICompetitionTournamentService
             DecisionReason: match.DecisionReason,
             FinalizedByUserId: match.FinalizedByUserId
         );
+        var accept = AcceptTotalsOf(aiScores, criteria, ai, match.Participants);
+        if (accept is var (acceptPro, acceptCon))
+            response = response with
+            {
+                AcceptScorePro = acceptPro,
+                AcceptScoreCon = acceptCon,
+                AcceptTooClose = Math.Abs(acceptPro - acceptCon) <= CompetitionStaff.CloseScoreMargin,
+            };
 
         return ApiResponse<MatchReviewResponse>.SuccessResponse(response);
+    }
+
+    /// <summary>
+    /// The totals an ACCEPT would decide with, same formula as FinalizeMatchAsync: the AI rubric scores
+    /// (Σ score × weight, rounded to 2 places), else the AI overall scores. Null without an AI result or both sides.
+    /// </summary>
+    private static (decimal Pro, decimal Con)? AcceptTotalsOf(IReadOnlyCollection<JudgeScore> aiScores,
+        IReadOnlyList<DebateCriteria> criteria, AIJudgement? judgement, ICollection<MatchParticipant> participants)
+    {
+        var pro = participants.FirstOrDefault(p => p.Side == "PRO");
+        var con = participants.FirstOrDefault(p => p.Side == "CON");
+        if (pro == null || con == null) return null;
+        if (aiScores.Count == 0)
+            return judgement == null ? null : (judgement.OverallScorePro ?? 0m, judgement.OverallScoreCon ?? 0m);
+        decimal Total(long participantId) => Math.Round(aiScores
+            .Where(s => s.MatchParticipantId == participantId)
+            .Sum(s => s.Score * (criteria.FirstOrDefault(c => c.CriteriaId == s.CriteriaId)?.Weight ?? 0m)), 2);
+        return (Total(pro.MatchParticipantId), Total(con.MatchParticipantId));
     }
 
     /// <summary>The official result once the match is decided: scores by side, criterion and round, and the AI analysis.</summary>
@@ -951,7 +978,8 @@ public sealed class CompetitionTournamentService : ICompetitionTournamentService
         if (match.Status != "Completed")
             return ApiResponse<MatchResultResponse>.FailureResponse("The result of this match has not been published yet.", CompetitionErrorCodes.Conflict);
 
-        var criteria = await _db.DebateCriteria.AsNoTracking().OrderBy(c => c.CriteriaId).ToListAsync(ct);
+        var criteria = await CompetitionScoringWeights.CriteriaForAsync(_db, competitionId, activeOnly: false, ct);
+        var weightOf = criteria.ToDictionary(c => c.CriteriaId, c => c.Weight);
         var scoreRows = await _db.JudgeScores.AsNoTracking()
             .Include(s => s.Criteria)
             .Where(s => s.CompetitionMatchId == matchId)
@@ -1000,7 +1028,7 @@ public sealed class CompetitionTournamentService : ICompetitionTournamentService
                 var aiRound = ai?.Rounds?.FirstOrDefault(x => string.Equals(x.Stage, stage, StringComparison.OrdinalIgnoreCase));
                 var rows = mine.Where(s => s.DebateRoundId == r.RoundId).OrderBy(s => s.CriteriaId).ToList();
                 return new RoundResultResponse(r.RoundId, r.RoundNumber, stage,
-                    Math.Round(rows.Sum(s => s.Score * (s.Criteria?.Weight ?? 1m)), 2),
+                    Math.Round(rows.Sum(s => s.Score * weightOf.GetValueOrDefault(s.CriteriaId, 1m)), 2),
                     rows.Select(s => new RoundCriterionScoreResponse(s.CriteriaId, s.Criteria?.CriterionCode,
                         s.Criteria?.CriteriaName ?? "", s.Score, s.Criteria?.MaxScore ?? 5m, s.Feedback)).ToList(),
                     aiRound?.RoundScore, aiRound?.ConsistencyNote,
@@ -1113,7 +1141,8 @@ public sealed class CompetitionTournamentService : ICompetitionTournamentService
         if (await _db.JudgeScores.AnyAsync(s => s.CompetitionMatchId == matchId && s.ScoreSource == "JUDGE", ct))
             return ApiResponse<object>.FailureResponse("This match already has official scores.", CompetitionErrorCodes.Conflict);
 
-        var criteria = await _db.DebateCriteria.Where(c => c.IsActive).ToListAsync(ct);
+        // Detached, with this competition's weights: totals use the organizer's percents (CompetitionScoringWeights)
+        var criteria = await CompetitionScoringWeights.CriteriaForAsync(_db, competitionId, activeOnly: true, ct);
         if (criteria.Count == 0)
             return ApiResponse<object>.FailureResponse("No active criteria configured for evaluation.");
 
@@ -1211,10 +1240,15 @@ public sealed class CompetitionTournamentService : ICompetitionTournamentService
         var proScore = totals[proParticipant.MatchParticipantId];
         var conScore = totals[conParticipant.MatchParticipantId];
 
-        // TIE check: Tie does not determine winner and does not advance bracket
-        if (proScore == conScore)
+        // Too close to call (a tie within the margin): nothing is saved, the judge must score the match again
+        if (Math.Abs(proScore - conScore) <= CompetitionStaff.CloseScoreMargin)
         {
-            return ApiResponse<object>.FailureResponse("Match resulted in a tie. Official winner cannot be determined without a score difference. BTC must adjust scores via OVERRIDE to resolve the tie.", CompetitionErrorCodes.BadRequest);
+            var rescoreWith = decisionType == "MANUAL_FINALIZE" ? "MANUAL_FINALIZE" : "OVERRIDE";
+            return ApiResponse<object>.FailureResponse(
+                $"Scores are too close to decide the match (a tie): PRO {proScore} vs CON {conScore}, difference at most "
+                + $"{CompetitionStaff.CloseScoreMargin}. The judge must re-score the match via {rescoreWith} with a difference "
+                + $"greater than {CompetitionStaff.CloseScoreMargin}.",
+                CompetitionErrorCodes.ScoresTooClose);
         }
 
         var winner = proScore > conScore ? proParticipant : conParticipant;

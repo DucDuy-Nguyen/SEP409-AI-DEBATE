@@ -9,6 +9,8 @@ namespace SystemService.BLL.DTOs.Competition.Admin
     {
         public int CompetitionId { get; set; }
         public string Title { get; set; } = null!;
+        /// <summary>Cover image (CompetitionImages.UrlOf); null when the organizer has not uploaded one.</summary>
+        public string? ImageUrl { get; set; }
         public string CompetitionType { get; set; } = null!;
         public string Status { get; set; } = null!;
         public string ApprovalStatus { get; set; } = null!;
