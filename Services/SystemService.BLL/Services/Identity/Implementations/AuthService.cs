@@ -469,18 +469,12 @@ namespace SystemService.BLL.Services.Identity.Implementations
                 throw new InvalidOperationException("Role 'Organizer' is missing in the database configuration.");
             }
 
-            bool alreadyHasOrganizer = user.UserRoles.Any(ur =>
-                ur.Role != null && string.Equals(ur.Role.RoleName, "Organizer", StringComparison.OrdinalIgnoreCase));
-
-            if (!alreadyHasOrganizer)
+            bool isAdmin = user.UserRoles.Any(ur =>
+                ur.Role != null && string.Equals(ur.Role.RoleName, "Admin", StringComparison.OrdinalIgnoreCase));
+            if (isAdmin)
             {
-                user.UserRoles.Add(new UserRole
-                {
-                    UserId = user.UserId,
-                    RoleId = organizerRole.RoleId,
-                    Role = organizerRole,
-                    AssignedAt = DateTime.UtcNow
-                });
+                return ApiResponse<LoginResponse>.FailureResponse(
+                    "Tài khoản Quản trị viên không thể chuyển đổi sang vai trò Người tổ chức.");
             }
 
             user.PhoneNumber = normalizedPhone;
@@ -489,12 +483,10 @@ namespace SystemService.BLL.Services.Identity.Implementations
             user.UpdatedAt = DateTime.UtcNow;
 
             await _userRepository.UpdateAsync(user, cancellationToken);
+            // Enforce single role per user: replace existing role(s) with Organizer only
+            await _userRepository.UpdateUserRolesAsync(user.UserId, new[] { organizerRole.RoleId }, cancellationToken);
 
-            var roles = user.UserRoles
-                .Where(ur => ur.Role != null)
-                .Select(ur => ur.Role.RoleName)
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .ToList();
+            var roles = new List<string> { organizerRole.RoleName };
 
             var (token, expiresAt) = _tokenService.GenerateToken(user, roles);
             var (refreshToken, refreshTokenExpiresAt) = _tokenService.GenerateRefreshToken();

@@ -34,6 +34,10 @@ namespace SystemService.DAL.Entities.Competition
         public int MatchTurnSeconds { get; set; } = 180;
         /// <summary>Default preparation before each speaker turn of a match, between and within rounds (a match may override it).</summary>
         public int MatchTurnPrepSeconds { get; set; } = 60;
+        /// <summary>Cover image in the media storage (null = none); type and upload time (the URL version).</summary>
+        public string? ImageKey { get; set; }
+        public string? ImageContentType { get; set; }
+        public DateTime? ImageUpdatedAt { get; set; }
         public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
         public DateTime? UpdatedAt { get; set; }
 
@@ -64,10 +68,6 @@ namespace SystemService.DAL.Entities.Competition
         public DateTime? BlockedAt { get; set; }
         public int? BlockedBy { get; set; }
         public string? BlockReason { get; set; }
-
-        public string? ImageStorageKey { get; set; }
-        public string? ImageContentType { get; set; }
-        public DateTime? ImageUpdatedAt { get; set; }
 
         public User Creator { get; set; } = null!;
         public DebateFormat? Format { get; set; }

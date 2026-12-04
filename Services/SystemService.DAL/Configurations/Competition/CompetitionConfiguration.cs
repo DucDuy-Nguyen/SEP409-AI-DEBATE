@@ -25,7 +25,7 @@ namespace SystemService.DAL.Configurations.Competition
             builder.HasIndex(e => new { e.ApprovalStatus, e.ExpectedReviewBy });
             builder.Property(e => e.HiddenReason).HasMaxLength(500);
             builder.Property(e => e.BlockReason).HasMaxLength(1000);
-            builder.Property(e => e.ImageStorageKey).HasMaxLength(300);
+            builder.Property(e => e.ImageKey).HasMaxLength(300);
             builder.Property(e => e.ImageContentType).HasMaxLength(100);
 
             builder.HasOne(e => e.Creator)

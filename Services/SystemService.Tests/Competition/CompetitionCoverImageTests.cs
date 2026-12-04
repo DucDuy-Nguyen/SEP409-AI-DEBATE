@@ -87,7 +87,7 @@ namespace SystemService.Tests.Organizer
             return ctx;
         }
 
-        private static CompetitionService CreateService(SystemDbContext ctx, IMediaStorage storage) =>
+        private static CompetitionService CreateService(SystemDbContext ctx) =>
             new(
                 new CompetitionRepository(ctx),
                 new DebateFormatRepository(ctx),
@@ -96,13 +96,10 @@ namespace SystemService.Tests.Organizer
                 new CompetitionTeamRepository(ctx),
                 null,
                 null,
-                ctx,
-                null,
-                null,
-                null,
-                null,
-                null,
-                storage);
+                ctx);
+
+        private static CompetitionImageService CreateImageService(SystemDbContext ctx, IMediaStorage storage) =>
+            new(ctx, storage);
 
         private static MemoryStream BuildFakePng(int totalBytes)
         {
@@ -117,40 +114,44 @@ namespace SystemService.Tests.Organizer
         {
             using var ctx = CreateContext();
             var storage = new InMemoryMediaStorage();
-            var svc = CreateService(ctx, storage);
+            var svc = CreateService(ctx);
+            var imgSvc = CreateImageService(ctx, storage);
 
             int sizeBytes = (int)(5.45 * 1024 * 1024);
             using var png = BuildFakePng(sizeBytes);
 
-            var uploadRes = await svc.UploadCoverImageAsync(
-                71, OwnerId, "FPTU_Debate_Championship_2026.png", "image/png", sizeBytes, png);
+            var uploadRes = await imgSvc.UploadAsync(OwnerId, 71, "image/png", sizeBytes, png);
 
             Assert.True(uploadRes.Success);
             Assert.NotNull(uploadRes.Data!.ImageUrl);
+            Assert.NotNull(uploadRes.Data.ImageUpdatedAt);
             Assert.StartsWith("/api/competitions/71/image?v=", uploadRes.Data.ImageUrl);
             Assert.Single(storage.Files);
 
             var detail = await svc.GetByIdAsync(71, default, OwnerId, false);
             Assert.True(detail.Success);
             Assert.Equal(uploadRes.Data.ImageUrl, detail.Data!.ImageUrl);
+            Assert.Equal(uploadRes.Data.ImageUpdatedAt, detail.Data.ImageUpdatedAt);
 
-            var openRes = await svc.OpenCoverImageAsync(71);
+            var openRes = await imgSvc.OpenAsync(71);
             Assert.True(openRes.Success);
-            Assert.Equal("image/png", openRes.Data.ContentType);
+            Assert.Equal("image/png", openRes.Data!.ContentType);
             Assert.Equal(sizeBytes, openRes.Data.Stream.Length);
 
-            // Organizer managed list & Admin list must return the exact same ImageUrl as Detail
+            // Organizer managed list & Admin list must return the exact same ImageUrl & ImageUpdatedAt as Detail
             var orgSvc = new CompetitionOrganizerService(ctx);
             var managed = await orgSvc.GetManagedCompetitionsAsync(OwnerId);
             Assert.True(managed.Success);
             var managedItem = Assert.Single(managed.Data!);
             Assert.Equal(uploadRes.Data.ImageUrl, managedItem.ImageUrl);
+            Assert.Equal(uploadRes.Data.ImageUpdatedAt, managedItem.ImageUpdatedAt);
 
             var adminSvc = new AdminCompetitionService(ctx, null!);
             var adminList = await adminSvc.ListAsync(new SystemService.BLL.Services.Competition.Interfaces.AdminCompetitionQuery());
             Assert.True(adminList.Success);
             var adminItem = Assert.Single(adminList.Data!.Items);
             Assert.Equal(uploadRes.Data.ImageUrl, adminItem.ImageUrl);
+            Assert.Equal(uploadRes.Data.ImageUpdatedAt, adminItem.ImageUpdatedAt);
         }
 
         [Fact]
@@ -158,20 +159,21 @@ namespace SystemService.Tests.Organizer
         {
             using var ctx = CreateContext();
             var storage = new InMemoryMediaStorage();
-            var svc = CreateService(ctx, storage);
+            var svc = CreateService(ctx);
+            var imgSvc = CreateImageService(ctx, storage);
 
             using var valid = BuildFakePng(1024);
-            var first = await svc.UploadCoverImageAsync(71, OwnerId, "ok.png", "image/png", 1024, valid);
+            var first = await imgSvc.UploadAsync(OwnerId, 71, "image/png", 1024, valid);
             Assert.True(first.Success);
             var firstUrl = first.Data!.ImageUrl;
 
             long over50Mb = 50L * 1024 * 1024 + 1;
             using var tinyStream = BuildFakePng(16);
-            var tooBig = await svc.UploadCoverImageAsync(71, OwnerId, "big.png", "image/png", over50Mb, tinyStream);
+            var tooBig = await imgSvc.UploadAsync(OwnerId, 71, "image/png", over50Mb, tinyStream);
             Assert.False(tooBig.Success);
 
             using var corrupted = new MemoryStream(System.Text.Encoding.UTF8.GetBytes("not-a-real-image-file"));
-            var badBytes = await svc.UploadCoverImageAsync(71, OwnerId, "fake.png", "image/png", corrupted.Length, corrupted);
+            var badBytes = await imgSvc.UploadAsync(OwnerId, 71, "image/png", corrupted.Length, corrupted);
             Assert.False(badBytes.Success);
 
             var detail = await svc.GetByIdAsync(71, default, OwnerId, false);
@@ -184,10 +186,10 @@ namespace SystemService.Tests.Organizer
         {
             using var ctx = CreateContext();
             var storage = new InMemoryMediaStorage();
-            var svc = CreateService(ctx, storage);
+            var imgSvc = CreateImageService(ctx, storage);
 
             using var png = BuildFakePng(512);
-            var res = await svc.UploadCoverImageAsync(71, OtherUserId, "hack.png", "image/png", 512, png);
+            var res = await imgSvc.UploadAsync(OtherUserId, 71, "image/png", 512, png);
 
             Assert.False(res.Success);
             Assert.Equal(CompetitionErrorCodes.Forbidden, res.Errors);
@@ -199,13 +201,14 @@ namespace SystemService.Tests.Organizer
         {
             using var ctx = CreateContext();
             var storage = new InMemoryMediaStorage();
-            var svc = CreateService(ctx, storage);
+            var svc = CreateService(ctx);
+            var imgSvc = CreateImageService(ctx, storage);
 
             using var png = BuildFakePng(512);
-            var up = await svc.UploadCoverImageAsync(71, OwnerId, "ok.png", "image/png", 512, png);
+            var up = await imgSvc.UploadAsync(OwnerId, 71, "image/png", 512, png);
             Assert.True(up.Success);
 
-            var del = await svc.DeleteCoverImageAsync(71, OwnerId);
+            var del = await imgSvc.DeleteAsync(OwnerId, false, 71);
             Assert.True(del.Success);
             Assert.Null(del.Data!.ImageUrl);
             Assert.Empty(storage.Files);

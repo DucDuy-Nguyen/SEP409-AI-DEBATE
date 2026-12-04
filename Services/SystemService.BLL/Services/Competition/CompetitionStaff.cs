@@ -54,6 +54,12 @@ namespace SystemService.BLL.Services.Competition
         /// <summary>Players may check in from this long before the scheduled time.</summary>
         public static readonly TimeSpan CheckInOpensBefore = TimeSpan.FromMinutes(30);
 
+        /// <summary>
+        /// Totals this close (or equal) do not decide a match: the judge must score it again (OVERRIDE, or
+        /// MANUAL_FINALIZE when the AI evaluation failed) until the gap is larger. Terms: participant.md, "Cách chấm điểm".
+        /// </summary>
+        public const decimal CloseScoreMargin = 0.5m;
+
         /// <summary>Match statuses whose result is final. After that a match can no longer change judge.</summary>
         public static readonly string[] ClosedMatchStatuses = { "Bye", "Completed", "Cancelled" };
 

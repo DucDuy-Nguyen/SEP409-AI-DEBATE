@@ -86,13 +86,13 @@ namespace SystemService.BLL.Services.Competition.Implementations
                         MaxParticipants = c.MaxParticipants,
                         ImageUpdatedAt = c.ImageUpdatedAt,
                     },
-                    c.ImageStorageKey,
+                    c.ImageKey,
                 })
                 .ToListAsync(ct);
 
             foreach (var r in rows)
             {
-                r.Dto.ImageUrl = CompetitionService.BuildImageUrl(r.Dto.CompetitionId, r.ImageStorageKey, r.Dto.ImageUpdatedAt);
+                r.Dto.ImageUrl = CompetitionImages.UrlOf(r.Dto.CompetitionId, r.ImageKey, r.Dto.ImageUpdatedAt);
             }
             var items = rows.Select(r => r.Dto).ToList();
 

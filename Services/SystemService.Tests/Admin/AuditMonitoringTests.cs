@@ -103,6 +103,32 @@ public class AuditMonitoringTests
     }
 
     [Fact]
+    public async Task AssignUserRolesAsync_MultipleRoles_RejectedAndDoesNotRecordAuditLog()
+    {
+        await using var db = CreateInMemoryDb();
+        db.Roles.AddRange(
+            new Role { RoleId = 3, RoleName = "Debater" },
+            new Role { RoleId = 4, RoleName = "Organizer" });
+        db.Users.Add(new User { UserId = 2, Email = "debater@test.local", FullName = "Debater", PasswordHash = "x" });
+        db.UserRoles.Add(new UserRole { UserId = 2, RoleId = 3 });
+        await db.SaveChangesAsync();
+
+        var audit = new AuditMonitoringService(db);
+        var adminService = new AdminService(
+            new UserRepository(db),
+            new RoleRepository(db),
+            new DebateRepository(db),
+            new TopicRepository(db),
+            db,
+            audit);
+
+        var resp = await adminService.AssignUserRolesAsync(1, 2, new AssignRolesRequest { RoleIds = new List<int> { 3, 4 } });
+        Assert.False(resp.Success);
+        Assert.Empty(await db.AuditLogs.ToListAsync());
+        Assert.Equal(1, await db.UserRoles.CountAsync(ur => ur.UserId == 2));
+    }
+
+    [Fact]
     public async Task FinalizeMatchResultAsync_Override_RecordsAuditLogWithAiAndOfficialResult()
     {
         await using var db = CreateInMemoryDb();

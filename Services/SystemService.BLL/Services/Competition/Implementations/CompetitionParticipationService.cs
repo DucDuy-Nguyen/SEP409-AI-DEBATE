@@ -103,6 +103,7 @@ namespace SystemService.BLL.Services.Competition.Implementations
                 {
                     CompetitionId = competition.CompetitionId,
                     Title = competition.Title,
+                    ImageUrl = CompetitionImages.UrlOf(competition.CompetitionId, competition.ImageKey, competition.ImageUpdatedAt),
                     CompetitionType = competition.CompetitionType,
                     CompetitionStatus = competition.Status,
                     RegistrationEnd = competition.RegistrationEnd,
@@ -122,7 +123,6 @@ namespace SystemService.BLL.Services.Competition.Implementations
                     ReachedRound = matches.Count == 0 ? 0 : matches.Max(m => m.Dto.RoundNumber),
                     TotalRounds = roundCounts.TryGetValue(competition.CompetitionId, out var rounds) ? rounds : 0,
                     CurrentMatch = matches.Select(m => m.Dto).FirstOrDefault(m => UpcomingMatchStatuses.Contains(m.Status)),
-                    ImageUrl = CompetitionService.BuildImageUrl(competition),
                     ImageUpdatedAt = competition.ImageUpdatedAt,
                 };
                 bool champion = matches.Any(m => m.IsFinal && m.Dto.Outcome is "Won" or "Bye" && PlayedMatchStatuses.Contains(m.Dto.Status));

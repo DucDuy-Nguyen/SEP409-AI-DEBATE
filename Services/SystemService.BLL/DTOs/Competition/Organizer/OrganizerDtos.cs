@@ -22,6 +22,8 @@ namespace SystemService.BLL.DTOs.Competition.Organizer
     {
         public int CompetitionId { get; set; }
         public string Title { get; set; } = string.Empty;
+        /// <summary>Cover image (CompetitionImages.UrlOf); null when the organizer has not uploaded one.</summary>
+        public string? ImageUrl { get; set; }
         public string CompetitionType { get; set; } = string.Empty;
         public string Status { get; set; } = string.Empty;
         /// <summary>Admin review: NotSubmitted, Pending, Approved or Rejected.</summary>
@@ -43,7 +45,6 @@ namespace SystemService.BLL.DTOs.Competition.Organizer
         public int JudgeCount { get; set; }
         /// <summary>Matches in "Evaluating" that this user may score.</summary>
         public int MatchesAwaitingReview { get; set; }
-        public string? ImageUrl { get; set; }
         public DateTime? ImageUpdatedAt { get; set; }
     }
 

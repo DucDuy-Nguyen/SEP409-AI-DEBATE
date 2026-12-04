@@ -6,6 +6,8 @@ namespace SystemService.BLL.DTOs.Competition.Management
     {
         public int CompetitionId { get; set; }
         public string Title { get; set; } = null!;
+        /// <summary>Cover image (CompetitionImages.UrlOf); null when the organizer has not uploaded one.</summary>
+        public string? ImageUrl { get; set; }
         public string? Description { get; set; }
         public int CreatedBy { get; set; }
         public string CompetitionType { get; set; } = null!;
@@ -46,7 +48,6 @@ namespace SystemService.BLL.DTOs.Competition.Management
         public string? ConsumedEntitlementType { get; set; }
         public int? ConsumedUses { get; set; }
         public int? RemainingUses { get; set; }
-        public string? ImageUrl { get; set; }
         public DateTime? ImageUpdatedAt { get; set; }
         public long CreditsCharged { get; set; }
         public long? RemainingCredits { get; set; }

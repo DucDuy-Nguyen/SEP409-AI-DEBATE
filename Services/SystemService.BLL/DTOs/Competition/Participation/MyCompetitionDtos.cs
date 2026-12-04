@@ -14,6 +14,8 @@ namespace SystemService.BLL.DTOs.Competition.Participation
     {
         public int CompetitionId { get; set; }
         public string Title { get; set; } = string.Empty;
+        /// <summary>Cover image (CompetitionImages.UrlOf); null when the organizer has not uploaded one.</summary>
+        public string? ImageUrl { get; set; }
         public string CompetitionType { get; set; } = string.Empty;
         public string CompetitionStatus { get; set; } = string.Empty;
         public DateTime RegistrationEnd { get; set; }
@@ -46,7 +48,6 @@ namespace SystemService.BLL.DTOs.Competition.Participation
         /// <summary>The match to play or being played now, if any.</summary>
         public MyCompetitionMatchDto? CurrentMatch { get; set; }
         public List<MyCompetitionMatchDto> Matches { get; set; } = new();
-        public string? ImageUrl { get; set; }
         public DateTime? ImageUpdatedAt { get; set; }
     }
 

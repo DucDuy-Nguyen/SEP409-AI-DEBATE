@@ -154,7 +154,13 @@ public sealed record MatchReviewResponse(
     IReadOnlyList<RoundRubricReviewDto>? RoundRubrics = null,
     string? DecisionType = null,
     string? DecisionReason = null,
-    int? FinalizedByUserId = null
+    int? FinalizedByUserId = null,
+    // Totals ACCEPT would decide with (AI rubric Σ score × weight, else the AI overall scores); null = no AI result yet.
+    // AcceptTooClose: within CloseScoreMargin, ACCEPT is refused (SCORES_TOO_CLOSE) and the judge must re-score.
+    decimal? AcceptScorePro = null,
+    decimal? AcceptScoreCon = null,
+    bool AcceptTooClose = false,
+    decimal CloseScoreMargin = SystemService.BLL.Services.Competition.CompetitionStaff.CloseScoreMargin
 );
 
 public sealed class FinalizeMatchRequest
