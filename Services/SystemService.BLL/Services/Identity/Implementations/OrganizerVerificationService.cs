@@ -142,17 +142,15 @@ namespace SystemService.BLL.Services.Identity.Implementations
                         "Vui lòng mô tả ngắn kinh nghiệm tranh biện / chấm giải của bạn (tối thiểu 15 ký tự).");
             }
 
-            if (request.Documents == null || request.Documents.Count == 0)
-                return ApiResponse<OrganizerVerificationRequestDto>.FailureResponse("Vui lòng tải lên đầy đủ giấy tờ xác minh bắt buộc.");
-
-            if (request.Documents.Count > MaxFilesPerRequest)
+            var incomingDocs = request.Documents ?? new List<VerificationDocumentUploadItem>();
+            if (incomingDocs.Count > MaxFilesPerRequest)
                 return ApiResponse<OrganizerVerificationRequestDto>.FailureResponse($"Tối đa {MaxFilesPerRequest} tệp đính kèm cho mỗi lần nộp hồ sơ.");
 
-            // Validate required Tier-1 docs
+            // Validate uploaded files (Tier 1 capability proofs are optional and support multiple files)
             var uploadedTypes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var validatedFiles = new List<(string DocType, string FileName, string Mime, string Ext, byte[] Bytes)>();
 
-            foreach (var doc in request.Documents)
+            foreach (var doc in incomingDocs)
             {
                 var docType = (doc.DocType ?? string.Empty).Trim().ToUpperInvariant();
                 if (!OrganizerVerificationDocTypes.All.Contains(docType))

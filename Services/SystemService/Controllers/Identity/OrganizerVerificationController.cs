@@ -62,7 +62,9 @@ namespace SystemService.Controllers.Identity
             if (CurrentUserId is not int userId)
                 return Unauthorized(ApiResponse<object>.FailureResponse("Unauthorized access."));
 
-            if (form.Files == null || form.DocTypes == null || form.Files.Count != form.DocTypes.Count)
+            var files = form.Files ?? new List<IFormFile>();
+            var docTypes = form.DocTypes ?? new List<string>();
+            if (files.Count != docTypes.Count)
             {
                 return BadRequest(ApiResponse<object>.FailureResponse("Số lượng tệp tải lên và loại giấy tờ (docTypes) không khớp."));
             }
@@ -71,14 +73,14 @@ namespace SystemService.Controllers.Identity
             try
             {
                 var docs = new List<VerificationDocumentUploadItem>();
-                for (int i = 0; i < form.Files.Count; i++)
+                for (int i = 0; i < files.Count; i++)
                 {
-                    var file = form.Files[i];
+                    var file = files[i];
                     var stream = file.OpenReadStream();
                     streams.Add(stream);
                     docs.Add(new VerificationDocumentUploadItem
                     {
-                        DocType = form.DocTypes[i],
+                        DocType = docTypes[i],
                         FileName = file.FileName,
                         ContentType = file.ContentType,
                         Length = file.Length,

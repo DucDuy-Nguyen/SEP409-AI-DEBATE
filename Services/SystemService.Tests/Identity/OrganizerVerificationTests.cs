@@ -63,9 +63,9 @@ namespace SystemService.Tests.Identity
         }
 
         [Fact]
-        public async Task Submit_Club_MissingRequiredDocs_Fails()
+        public async Task Submit_Tier1_WithoutCCCD_AllowsOptionalOrMultipleCapabilityProofs()
         {
-            await using var db = CreateDb(nameof(Submit_Club_MissingRequiredDocs_Fails));
+            await using var db = CreateDb(nameof(Submit_Tier1_WithoutCCCD_AllowsOptionalOrMultipleCapabilityProofs));
             db.Users.Add(new User
             {
                 UserId = 10,
@@ -84,11 +84,15 @@ namespace SystemService.Tests.Identity
                 RepresentativeName = "Nguyen Van A",
                 ContactPhone = "0901234567",
                 LegalDeclarationAccepted = true,
-                Documents = new List<VerificationDocumentUploadItem> { MakeDoc(OrganizerVerificationDocTypes.RepresentativeId) }
+                Documents = new List<VerificationDocumentUploadItem>
+                {
+                    MakeDoc(OrganizerVerificationDocTypes.OrgCapabilityProof, "thu-gioi-thieu.pdf", pdf: true),
+                    MakeDoc(OrganizerVerificationDocTypes.OrgCapabilityProof, "su-kien-cu.png"),
+                }
             });
 
-            Assert.False(res.Success);
-            Assert.Contains("Thiếu giấy tờ bắt buộc", res.Message);
+            Assert.True(res.Success);
+            Assert.Equal(2, res.Data!.Documents.Count);
         }
 
         [Fact]
@@ -110,7 +114,7 @@ namespace SystemService.Tests.Identity
 
             var svc = new OrganizerVerificationService(db, new InMemoryMediaStorage());
 
-            // 1. Submit Tier 1 + Tier 2 as Individual
+            // 1. Submit Tier 1 + Tier 2 as Individual (no CCCD required)
             var submit1 = await svc.SubmitAsync(20, new SubmitOrganizerVerificationRequest
             {
                 OrganizationType = "Individual",
@@ -122,7 +126,7 @@ namespace SystemService.Tests.Identity
                 CodeOfConductAccepted = true,
                 Documents = new List<VerificationDocumentUploadItem>
                 {
-                    MakeDoc(OrganizerVerificationDocTypes.RepresentativeId, "cccd.png"),
+                    MakeDoc(OrganizerVerificationDocTypes.OrgCapabilityProof, "minh-chung-giai.png"),
                     MakeDoc(OrganizerVerificationDocTypes.AdjudicatorCert, "cert.pdf", pdf: true),
                 }
             });
@@ -136,7 +140,7 @@ namespace SystemService.Tests.Identity
             // 2. Admin requests revision
             var rev = await svc.AdminRequestRevisionAsync(1, submit1.Data.RequestId, new RejectOrReviseVerificationRequest
             {
-                Note = "Ảnh CCCD bị mờ góc phải, vui lòng chụp lại rõ nét."
+                Note = "Vui lòng bổ sung chứng chỉ giám khảo rõ nét hơn."
             });
             Assert.True(rev.Success);
             Assert.Equal("NeedRevision", rev.Data!.Status);
@@ -154,8 +158,8 @@ namespace SystemService.Tests.Identity
                 CodeOfConductAccepted = true,
                 Documents = new List<VerificationDocumentUploadItem>
                 {
-                    MakeDoc(OrganizerVerificationDocTypes.RepresentativeId, "cccd_clear.png"),
-                    MakeDoc(OrganizerVerificationDocTypes.AdjudicatorCert, "cert.pdf", pdf: true),
+                    MakeDoc(OrganizerVerificationDocTypes.OrgCapabilityProof, "minh-chung-giai.png"),
+                    MakeDoc(OrganizerVerificationDocTypes.AdjudicatorCert, "cert_clear.pdf", pdf: true),
                 }
             });
             Assert.True(submit2.Success);
@@ -189,9 +193,9 @@ namespace SystemService.Tests.Identity
         }
 
         [Fact]
-        public async Task Approve_Tier1Only_BlocksJudgingOverride()
+        public async Task Approve_Tier1Only_NoFiles_SucceedsAndBlocksJudgingOverride()
         {
-            await using var db = CreateDb(nameof(Approve_Tier1Only_BlocksJudgingOverride));
+            await using var db = CreateDb(nameof(Approve_Tier1Only_NoFiles_SucceedsAndBlocksJudgingOverride));
             db.Users.AddRange(
                 new User { UserId = 1, FullName = "Admin", Email = "admin@test.local", IsEmailVerified = true },
                 new User
@@ -213,12 +217,7 @@ namespace SystemService.Tests.Identity
                 ContactPhone = "0988777666",
                 LegalDeclarationAccepted = true,
                 RequestJudgingAuthority = false,
-                Documents = new List<VerificationDocumentUploadItem>
-                {
-                    MakeDoc(OrganizerVerificationDocTypes.RepresentativeId),
-                    MakeDoc(OrganizerVerificationDocTypes.AuthLetter),
-                    MakeDoc(OrganizerVerificationDocTypes.BusinessLicense),
-                }
+                Documents = new List<VerificationDocumentUploadItem>()
             });
             Assert.True(submit.Success);
 
@@ -236,4 +235,3 @@ namespace SystemService.Tests.Identity
         }
     }
 }
-

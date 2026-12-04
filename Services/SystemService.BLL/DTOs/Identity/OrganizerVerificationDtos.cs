@@ -32,8 +32,9 @@ namespace SystemService.BLL.DTOs.Identity
 
     public static class OrganizerVerificationDocTypes
     {
-        // Tier 1: Organizational Identity
-        public const string RepresentativeId = "REPRESENTATIVE_ID";
+        // Tier 1: Organizational Capability Proof (non-sensitive, optional, multi-file)
+        public const string OrgCapabilityProof = "ORG_CAPABILITY_PROOF";
+        // Legacy / optional specific types kept for backward compatibility
         public const string ClubCert = "CLUB_CERT";
         public const string AuthLetter = "AUTH_LETTER";
         public const string BusinessLicense = "BUSINESS_LICENSE";
@@ -48,7 +49,7 @@ namespace SystemService.BLL.DTOs.Identity
 
         public static readonly HashSet<string> All = new(StringComparer.OrdinalIgnoreCase)
         {
-            RepresentativeId, ClubCert, AuthLetter, BusinessLicense, OrgDecision, PastEventProof,
+            OrgCapabilityProof, ClubCert, AuthLetter, BusinessLicense, OrgDecision, PastEventProof,
             AdjudicatorCert, JudgingTrackRecord, AcademicCredential, JudgePanelDecision
         };
 
@@ -57,24 +58,20 @@ namespace SystemService.BLL.DTOs.Identity
             AdjudicatorCert, JudgingTrackRecord, AcademicCredential, JudgePanelDecision
         };
 
-        public static IReadOnlyList<string> RequiredForOrgType(string orgType) =>
-            (orgType ?? string.Empty).Trim().ToLowerInvariant() switch
-            {
-                "individual" => new[] { RepresentativeId },
-                "club" => new[] { RepresentativeId, ClubCert, AuthLetter },
-                "enterprise" => new[] { RepresentativeId, AuthLetter, BusinessLicense },
-                "school" => new[] { RepresentativeId, AuthLetter, OrgDecision },
-                _ => new[] { RepresentativeId }
-            };
+        /// <summary>
+        /// Tier 1 does NOT collect sensitive personal ID (CCCD/Passport).
+        /// Organizational capability proofs (ORG_CAPABILITY_PROOF) are optional and multi-file.
+        /// </summary>
+        public static IReadOnlyList<string> RequiredForOrgType(string orgType) => Array.Empty<string>();
 
         public static string LabelOf(string docType) => docType.ToUpperInvariant() switch
         {
-            RepresentativeId => "Giấy tờ xác minh danh tính người đại diện (CCCD / Passport)",
+            OrgCapabilityProof => "Minh chứng năng lực tổ chức",
             ClubCert => "Giấy xác nhận hoạt động CLB tranh biện",
             AuthLetter => "Giấy giới thiệu hoặc ủy quyền",
             BusinessLicense => "Giấy phép đăng ký doanh nghiệp",
             OrgDecision => "Quyết định thành lập hoặc tài liệu xác minh tổ chức",
-            PastEventProof => "Minh chứng từng tổ chức giải đấu (tùy chọn)",
+            PastEventProof => "Minh chứng từng tổ chức giải đấu",
             AdjudicatorCert => "Chứng chỉ / Giấy chứng nhận Giám khảo (Adjudicator)",
             JudgingTrackRecord => "Minh chứng kinh nghiệm chấm giải / thành tích tranh biện",
             AcademicCredential => "Thẻ Giảng viên / Giáo viên hoặc xác nhận chuyên môn",
