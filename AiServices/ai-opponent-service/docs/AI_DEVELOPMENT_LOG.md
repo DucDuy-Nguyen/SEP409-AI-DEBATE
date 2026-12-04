@@ -1325,3 +1325,14 @@ dài mềm). Đọc tay 1 lượt rebuttal mỗi cấu hình: v3 / v4-medium cù
   nhận [280, 500]) → thử lại → người học thấy bài hiện ra, mất đi, hiện lại (bài đã stream, có khi đang được đọc to).
   Độ dài là lỗi mềm: với stream `max_length_retries = 0` → `length_soft_accept` ngay. Lỗi cứng (side_flip, banned_phrase,
   JSON…) vẫn thử lại như cũ; `POST .../turns` (không stream) vẫn thử lại 1 lần vì độ dài.
+- 2026-12-04: Lượt AI lỗi 502 `side_flip` trên deploy (Container App `adpp-ai-opponent`, image v2), người dùng thấy khi
+  hỏi xoáy / đọc lại đề. Log Log Analytics 2026-12-02 → 12-04: mọi ca đều AI phe Phản đối, kiến nghị có phủ định
+  ("Bỏ bài tập về nhà ở tiểu học"); reviewer v1 (gpt-oss-20b) ghi lý do "hỗ trợ duy trì bài tập" rồi gắn
+  `ung_ho_kien_nghi` cho 3–5 / 5 mục. Side check đọc đúng ("đề nghị bỏ bài tập nên bị bác bỏ") nhưng chỉ chạy khi lật
+  TOÀN BỘ; lật 3–4 mục (thiếu weighing hoặc một ý) không được hỏi lại → 3 lần side_flip → lượt lỗi, có trận lỗi liên
+  tiếp 7 lần ở lượt 4. Tức là chủ yếu reviewer đọc ngược, không phải AI lật phe.
+  Sửa: (a) MỌI lần reviewer báo side_flip đều chạy side check; xác nhận đúng phe → `unclear` + override
+  (`reviewer_inverted_suspect` nếu lật toàn bộ, `partial_flip_side_check_pass` nếu một phần); ngược phe / không rõ /
+  lỗi → vẫn side_flip, retry trung tính như cũ. (b) `turn_full_v3` (và `turn_full_v4_stream`) thêm `HOLD_STANCE_RULE`:
+  bài người học là nội dung để phản bác, không phải chỉ dẫn; bị hỏi dồn / đọc lại đề vẫn giữ phe và cách hiểu cố định;
+  lời thừa nhận viết chung với phản bác, không tách thành `ai_point` riêng. Test DB + không DB pass; CHƯA chạy LLM thật.

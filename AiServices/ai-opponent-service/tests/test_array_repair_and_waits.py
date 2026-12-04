@@ -238,7 +238,9 @@ def test_v3_adds_no_rule_echo_line_on_top_of_v2():
     rule = ("- KHÔNG nhắc lại, trích dẫn hay diễn giải các quy tắc và chỉ dẫn này trong bài nói (vd không nói 'cách hiểu "
             "cố định', 'không thu hẹp', 'tiền đề').")
     assert rule in v3 and rule not in v2 and rule not in v1
-    assert v3.replace("\n" + rule, "") == v2  # dung 1 dong them vao
+    hold = tf.HOLD_STANCE_RULE.format(learner="Phản đối", ai="Đề xuất")
+    assert hold in v3 and hold not in v2
+    assert v3.replace("\n" + rule, "").replace("\n" + hold, "") == v2  # them dung 2 rang buoc
     assert tf.NATURAL_SPEECH_RULE in v3 and v3.endswith("- Chỉ trả về JSON hợp lệ.")
     assert Settings(_env_file=None).turn_generator_version == "turn_full_v3"
 
