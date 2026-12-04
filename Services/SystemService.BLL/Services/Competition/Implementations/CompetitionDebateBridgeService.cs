@@ -284,13 +284,24 @@ namespace SystemService.BLL.Services.Competition.Implementations
 
                 if (_notifier != null)
                 {
+                    var players = await CompetitionStaff.MatchUserIdsAsync(_context, match.CompetitionMatchId, cancellationToken);
+                    var staff = await _context.CompetitionJudges
+                        .Where(j => j.CompetitionId == match.CompetitionId)
+                        .Select(j => j.UserId)
+                        .ToListAsync(cancellationToken);
+                    var owner = await _context.Competitions
+                        .Where(c => c.CompetitionId == match.CompetitionId)
+                        .Select(c => c.CreatedBy)
+                        .ToListAsync(cancellationToken);
+                    var recipients = players.Concat(staff).Concat(owner).Distinct().ToList();
+
                     await _notifier.NotifyMatchEventAsync("CompetitionMatchReady", new
                     {
                         competitionId = match.CompetitionId,
                         matchId = match.CompetitionMatchId,
                         debateSessionId = session.DebateSessionId,
                         scheduledAt = match.ScheduledAt?.ToString("o"),
-                    }, await CompetitionStaff.MatchUserIdsAsync(_context, match.CompetitionMatchId, cancellationToken), cancellationToken);
+                    }, recipients, cancellationToken);
                 }
                 if (_notifications != null)
                 {
