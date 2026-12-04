@@ -16,6 +16,42 @@ namespace SystemService.BLL.DTOs.Payment
         public bool IsActive { get; set; }
     }
 
+    public class ServicePackageAdminResponse : ServicePackageResponse
+    {
+        public DateTime CreatedAt { get; set; }
+        public DateTime? UpdatedAt { get; set; }
+    }
+
+    public class CreateServicePackageRequest
+    {
+        public string PackageCode { get; set; } = null!;
+        public string PackageName { get; set; } = null!;
+        public string PackageType { get; set; } = null!; // DEBATER | ORGANIZER
+        public decimal PriceVnd { get; set; }
+        public int GrantedUses { get; set; }
+        public string? CompetitionScale { get; set; } // SMALL | MEDIUM | LARGE | null
+        public bool IsActive { get; set; } = true;
+    }
+
+    public class PatchServicePackageRequest
+    {
+        public string? PackageCode { get; set; }
+        public string? PackageName { get; set; }
+        public string? PackageType { get; set; }
+        public decimal? PriceVnd { get; set; }
+        public int? GrantedUses { get; set; }
+        public string? CompetitionScale { get; set; }
+        public bool? IsActive { get; set; }
+    }
+
+    public class DeleteServicePackageResponse
+    {
+        public int PackageId { get; set; }
+        public string PackageCode { get; set; } = null!;
+        public bool Deleted { get; set; }
+        public bool DeactivatedOnly { get; set; }
+    }
+
     public class PackagePurchaseRequest
     {
         public string PackageCode { get; set; } = null!;
