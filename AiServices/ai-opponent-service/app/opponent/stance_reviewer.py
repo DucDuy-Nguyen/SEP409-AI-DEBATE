@@ -426,6 +426,29 @@ Trả về JSON gồm "conclusion", "position", "reason" (đúng thứ tự này
     return SIDE_CHECK_SYSTEM_PROMPT, user_prompt
 
 
+# Lap truong THAT cua bai learner (truoc khi sinh luot can tan cong): co bai truoc cua doi kia de hieu "dong y voi ban".
+# Van KHONG biet phe nao la learner. Cung system prompt / schema / parse voi side check.
+LEARNER_STANCE_VERSION = "learner_stance_v1"
+LEARNER_STANCE_MARK = "Bài nói cần xác định lập trường"
+
+
+def build_learner_stance_prompt(motion: str, previous_speech: str | None, speech: str) -> tuple[str, str]:
+    context = (
+        f'Bài nói trước đó của đội đối thủ (chỉ để hiểu ngữ cảnh, KHÔNG xác định lập trường bài này):\n"{previous_speech}"\n\n'
+        if previous_speech else ""
+    )
+    user_prompt = f"""Kiến nghị: '{motion}'
+
+{context}{LEARNER_STANCE_MARK} (đáp lại đội đối thủ):
+"{speech}"
+
+Xác định điều bài nói này THỰC SỰ bảo vệ. Nếu người nói chỉ đồng ý hoặc thừa nhận ý của đội đối thủ thì lập trường \
+của họ là lập trường của đội đối thủ. Nếu bài nói không nêu được lý do nào cho phía nào, chọn "khong_ro".
+
+Trả về JSON gồm "conclusion", "position", "reason" (đúng thứ tự này)."""
+    return SIDE_CHECK_SYSTEM_PROMPT, user_prompt
+
+
 def build_side_check_schema() -> dict:
     fields = {
         "conclusion": {"type": "string"},

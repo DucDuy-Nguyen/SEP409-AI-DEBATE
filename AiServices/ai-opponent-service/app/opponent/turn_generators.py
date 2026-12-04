@@ -104,6 +104,9 @@ class TurnContext:
     history: list[SpeechItem]  # MOI bai noi truoc turn_index, theo thu tu luot
     case_file: dict | None = None  # baseline khong dung; turn_full_v1 bat buoc
     ledger: Ledger = field(default_factory=Ledger)  # baseline khong dung
+    # turn_full_v3 / v4: bai learner moi KHONG bao ve phe learner (dong y voi AI, noi nham phe, khong neu ly do) ->
+    # khong phan bac, khong chon tien de (FullTurnGenerator._learner_off_side dat)
+    learner_off_side: bool = False
 
 
 @dataclass

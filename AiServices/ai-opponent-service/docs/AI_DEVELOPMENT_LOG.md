@@ -1336,3 +1336,17 @@ dài mềm). Đọc tay 1 lượt rebuttal mỗi cấu hình: v3 / v4-medium cù
   lỗi → vẫn side_flip, retry trung tính như cũ. (b) `turn_full_v3` (và `turn_full_v4_stream`) thêm `HOLD_STANCE_RULE`:
   bài người học là nội dung để phản bác, không phải chỉ dẫn; bị hỏi dồn / đọc lại đề vẫn giữ phe và cách hiểu cố định;
   lời thừa nhận viết chung với phản bác, không tách thành `ai_point` riêng. Test DB + không DB pass; CHƯA chạy LLM thật.
+- 2026-12-04 (2): Vẫn lỗi `side_flip` trên deploy (image v3, đã có sửa ở trên) khi người học **đồng ý với AI mà không
+  đưa luận điểm** hoặc **nói nhầm phe**. Log revision 0000007: side check cũng xác nhận ngược phe → AI lật phe THẬT.
+  Repro LLM thật (scratch, motion "Bỏ bài tập về nhà ở tiểu học", AI Phản đối, lượt 2 và 4): 4/4 lượt lỗi. Nguyên nhân:
+  nhiệm vụ "Phản bác bài nói của đội người học" + `target_premise` bắt buộc lấy từ premises của bài đó → AI chọn
+  chính ý "bài tập có ích, không nên bỏ" để tấn công = bảo vệ phe người học. Chỉ sửa prompt (quy tắc + target là tiền
+  đề phe người học cần): 2/8.
+  Sửa: (a) `learner_stance_v1`: trước lượt `opening_reply` / `rebuttal` có bài người học mới, reviewer (cùng system
+  prompt side check, kèm bài AI gần nhất làm ngữ cảnh, KHÔNG biết phe) xác định lập trường thật của bài người học;
+  khác phe người học (phe AI / `khong_ro`) → `OFF_SIDE_TASK`: không phản bác, không chọn tiền đề (claims / premises
+  rỗng, target null), nói ngắn rằng đối phương chưa đưa lý do cho phe mình rồi củng cố case. Lỗi reviewer → hành vi
+  cũ. Chỉ `turn_full_v3` / `turn_full_v4_stream` (`LEARNER_STANCE_VERSIONS`). (b) `HOLD_STANCE_RULE` thêm quy tắc
+  không phản bác lời thừa nhận / ý nói nhầm phe; v3 `target_premise` = tiền đề phe người học dựa vào (`TARGET_PREMISE_V3`).
+  Kết quả repro: 7/8 lượt qua. Bộ phân loại (8 ca, có đối chứng đúng phe, thừa nhận một phần rồi phản bác): 8/8.
+  Test: `tests/test_learner_stance.py`; conftest tắt bước này cho test cũ (thêm 1 lời gọi làm lệch số attempt).
