@@ -25,17 +25,30 @@ namespace SystemService.BLL.Services.Debate.Implementations
         private readonly IDebateRepository _debateRepository;
         private readonly IUserRepository _userRepository;
         private readonly INotificationService? _notifications;
+        private readonly IDebateRealtimeNotifier? _realtimeNotifier;
+        private readonly TimeSpan _waitingRoomExpiry;
 
         public DebateChallengeService(
             IDebateChallengeRepository challengeRepository,
             IDebateRepository debateRepository,
             IUserRepository userRepository,
-            INotificationService? notifications = null)
+            INotificationService? notifications = null,
+            IDebateRealtimeNotifier? realtimeNotifier = null,
+            Microsoft.Extensions.Configuration.IConfiguration? configuration = null)
         {
             _challengeRepository = challengeRepository;
             _debateRepository = debateRepository;
             _userRepository = userRepository;
             _notifications = notifications;
+            _realtimeNotifier = realtimeNotifier;
+            var expiryMins = 30;
+            if (configuration != null &&
+                int.TryParse(configuration["Debate:P2pWaitingExpiryMinutes"], out var parsed) &&
+                parsed >= 1 && parsed <= 1440)
+            {
+                expiryMins = parsed;
+            }
+            _waitingRoomExpiry = TimeSpan.FromMinutes(expiryMins);
         }
 
         public async Task<ApiResponse<ChallengeResponse>> CreateChallengeAsync(
@@ -108,27 +121,31 @@ namespace SystemService.BLL.Services.Debate.Implementations
             await _challengeRepository.AddChallengeAsync(challenge, cancellationToken);
 
             var fullChallenge = await _challengeRepository.GetChallengeWithDetailsAsync(challenge.ChallengeId, cancellationToken);
+            var dto = BuildChallengeResponse(fullChallenge!);
             if (_notifications != null)
                 await _notifications.NotifyAsync(challenge.ChallengedUserId,
-                    Notices.ChallengeReceived(challenge.ChallengeId, challenger.FullName, topic.Title), cancellationToken);
-            return ApiResponse<ChallengeResponse>.SuccessResponse(MapToChallengeResponse(fullChallenge!), "Challenge sent successfully.");
+                    Notices.ChallengeReceived(challenge.ChallengeId, challenger.FullName, topic.Title, challenger.UserId, challenger.AvatarUrl, "1v1"), cancellationToken);
+            if (_realtimeNotifier != null)
+                await _realtimeNotifier.NotifyChallengeUpdatedAsync(
+                    new[] { challenge.ChallengerUserId, challenge.ChallengedUserId }, dto, "Created", cancellationToken);
+            return ApiResponse<ChallengeResponse>.SuccessResponse(dto, "Đã gửi lời mời thách đấu thành công.");
         }
 
         public async Task<ApiResponse<List<ChallengeResponse>>> GetReceivedChallengesAsync(int userId, CancellationToken cancellationToken = default)
         {
             var challenges = await _challengeRepository.GetReceivedChallengesAsync(userId, cancellationToken);
-            CheckAndUpdateLazyExpirations(challenges);
+            await SyncAndExpireChallengesAsync(challenges, cancellationToken);
 
-            var responses = challenges.Select(MapToChallengeResponse).ToList();
+            var responses = challenges.Select(BuildChallengeResponse).ToList();
             return ApiResponse<List<ChallengeResponse>>.SuccessResponse(responses, "Received challenges retrieved.");
         }
 
         public async Task<ApiResponse<List<ChallengeResponse>>> GetSentChallengesAsync(int userId, CancellationToken cancellationToken = default)
         {
             var challenges = await _challengeRepository.GetSentChallengesAsync(userId, cancellationToken);
-            CheckAndUpdateLazyExpirations(challenges);
+            await SyncAndExpireChallengesAsync(challenges, cancellationToken);
 
-            var responses = challenges.Select(MapToChallengeResponse).ToList();
+            var responses = challenges.Select(BuildChallengeResponse).ToList();
             return ApiResponse<List<ChallengeResponse>>.SuccessResponse(responses, "Sent challenges retrieved.");
         }
 
@@ -137,17 +154,17 @@ namespace SystemService.BLL.Services.Debate.Implementations
             var challenge = await _challengeRepository.GetChallengeWithDetailsAsync(challengeId, cancellationToken);
             if (challenge == null)
             {
-                return ApiResponse<ChallengeResponse>.FailureResponse("Challenge not found.");
+                return ApiResponse<ChallengeResponse>.FailureResponse("Không tìm thấy lời mời thách đấu.");
             }
 
             if (challenge.ChallengerUserId != userId && challenge.ChallengedUserId != userId)
             {
-                return ApiResponse<ChallengeResponse>.FailureResponse("You are not authorized to view this challenge.");
+                return ApiResponse<ChallengeResponse>.FailureResponse("Bạn không có quyền xem lời mời thách đấu này.");
             }
 
-            CheckAndUpdateLazyExpiration(challenge);
+            await SyncAndExpireChallengeAsync(challenge, cancellationToken);
 
-            return ApiResponse<ChallengeResponse>.SuccessResponse(MapToChallengeResponse(challenge), "Challenge retrieved.");
+            return ApiResponse<ChallengeResponse>.SuccessResponse(BuildChallengeResponse(challenge), "Challenge retrieved.");
         }
 
         public async Task<ApiResponse<ChallengeResponse>> AcceptChallengeAsync(
@@ -167,11 +184,11 @@ namespace SystemService.BLL.Services.Debate.Implementations
                     return ApiResponse<ChallengeResponse>.FailureResponse("Only the challenged user can accept this challenge.");
                 }
 
-                CheckAndUpdateLazyExpiration(challenge);
+                await SyncAndExpireChallengeAsync(challenge, cancellationToken);
 
                 if (challenge.Status != ChallengeStatus.Pending)
                 {
-                    return ApiResponse<ChallengeResponse>.FailureResponse($"Cannot accept challenge because it is currently '{challenge.Status}'.");
+                    return ApiResponse<ChallengeResponse>.FailureResponse($"Không thể chấp nhận lời mời vì trạng thái hiện tại là '{challenge.Status}'.");
                 }
 
                 var challengedSide = (challenge.PreferredSide == DebateSide.PRO || challenge.PreferredSide == DebateSide.Affirmative)
@@ -224,10 +241,14 @@ namespace SystemService.BLL.Services.Debate.Implementations
 
                 if (_notifications != null)
                     await _notifications.NotifyAsync(challenge.ChallengerUserId,
-                        Notices.ChallengeAccepted(challenge.ChallengeId, session.DebateSessionId, challenge.ChallengedUser?.FullName), cancellationToken);
+                        Notices.ChallengeAccepted(challenge.ChallengeId, session.DebateSessionId, challenge.ChallengedUser?.FullName, challenge.ChallengedUserId, challenge.ChallengedUser?.AvatarUrl, session.RoomCode, "1v1"), cancellationToken);
 
                 var updatedChallenge = await _challengeRepository.GetChallengeWithDetailsAsync(challengeId, cancellationToken);
-                return ApiResponse<ChallengeResponse>.SuccessResponse(MapToChallengeResponse(updatedChallenge!), "Challenge accepted and 1v1 debate session created!");
+                var dto = BuildChallengeResponse(updatedChallenge!);
+                if (_realtimeNotifier != null)
+                    await _realtimeNotifier.NotifyChallengeUpdatedAsync(
+                        new[] { challenge.ChallengerUserId, challenge.ChallengedUserId }, dto, "Accepted", cancellationToken);
+                return ApiResponse<ChallengeResponse>.SuccessResponse(dto, "Đã chấp nhận thách đấu và tạo phòng tranh biện 1v1!");
             }
             catch (Exception ex)
             {
@@ -250,22 +271,26 @@ namespace SystemService.BLL.Services.Debate.Implementations
                 return ApiResponse<ChallengeResponse>.FailureResponse("Only the challenged user can reject this challenge.");
             }
 
-            CheckAndUpdateLazyExpiration(challenge);
+            await SyncAndExpireChallengeAsync(challenge, cancellationToken);
 
             if (challenge.Status != ChallengeStatus.Pending)
             {
-                return ApiResponse<ChallengeResponse>.FailureResponse($"Cannot reject challenge because it is currently '{challenge.Status}'.");
+                return ApiResponse<ChallengeResponse>.FailureResponse($"Không thể từ chối lời mời vì trạng thái hiện tại là '{challenge.Status}'.");
             }
 
             challenge.Status = ChallengeStatus.Rejected;
             challenge.RespondedAt = DateTime.UtcNow;
 
             await _challengeRepository.UpdateChallengeAsync(challenge, cancellationToken);
+            var dto = BuildChallengeResponse(challenge);
             if (_notifications != null)
                 await _notifications.NotifyAsync(challenge.ChallengerUserId,
-                    Notices.ChallengeDeclined(challenge.ChallengeId, challenge.ChallengedUser?.FullName), cancellationToken);
+                    Notices.ChallengeDeclined(challenge.ChallengeId, challenge.ChallengedUser?.FullName, challenge.ChallengedUserId, challenge.ChallengedUser?.AvatarUrl, "1v1"), cancellationToken);
+            if (_realtimeNotifier != null)
+                await _realtimeNotifier.NotifyChallengeUpdatedAsync(
+                    new[] { challenge.ChallengerUserId, challenge.ChallengedUserId }, dto, "Rejected", cancellationToken);
 
-            return ApiResponse<ChallengeResponse>.SuccessResponse(MapToChallengeResponse(challenge), "Challenge rejected.");
+            return ApiResponse<ChallengeResponse>.SuccessResponse(dto, "Đã từ chối lời mời thách đấu.");
         }
 
         public async Task<ApiResponse<ChallengeResponse>> CancelChallengeAsync(
@@ -274,48 +299,106 @@ namespace SystemService.BLL.Services.Debate.Implementations
             var challenge = await _challengeRepository.GetChallengeWithDetailsAsync(challengeId, cancellationToken);
             if (challenge == null)
             {
-                return ApiResponse<ChallengeResponse>.FailureResponse("Challenge not found.");
+                return ApiResponse<ChallengeResponse>.FailureResponse("Không tìm thấy lời mời thách đấu.");
             }
 
             if (challenge.ChallengerUserId != userId)
             {
-                return ApiResponse<ChallengeResponse>.FailureResponse("Only the challenger can cancel this challenge.");
+                return ApiResponse<ChallengeResponse>.FailureResponse("Chỉ người gửi mới có thể hủy lời mời này.");
             }
 
-            CheckAndUpdateLazyExpiration(challenge);
+            await SyncAndExpireChallengeAsync(challenge, cancellationToken);
 
             if (challenge.Status != ChallengeStatus.Pending)
             {
-                return ApiResponse<ChallengeResponse>.FailureResponse($"Cannot cancel challenge because it is currently '{challenge.Status}'.");
+                return ApiResponse<ChallengeResponse>.FailureResponse($"Không thể hủy lời mời vì trạng thái hiện tại là '{challenge.Status}'.");
             }
 
             challenge.Status = ChallengeStatus.Cancelled;
             challenge.RespondedAt = DateTime.UtcNow;
 
             await _challengeRepository.UpdateChallengeAsync(challenge, cancellationToken);
+            var dto = BuildChallengeResponse(challenge);
             if (_notifications != null)
                 await _notifications.NotifyAsync(challenge.ChallengedUserId,
                     Notices.ChallengeCancelled(challenge.ChallengeId, challenge.ChallengerUser?.FullName), cancellationToken);
+            if (_realtimeNotifier != null)
+                await _realtimeNotifier.NotifyChallengeUpdatedAsync(
+                    new[] { challenge.ChallengerUserId, challenge.ChallengedUserId }, dto, "Cancelled", cancellationToken);
 
-            return ApiResponse<ChallengeResponse>.SuccessResponse(MapToChallengeResponse(challenge), "Challenge cancelled.");
+            return ApiResponse<ChallengeResponse>.SuccessResponse(dto, "Đã hủy lời mời thách đấu.");
         }
 
         #region Helpers
 
-        private void CheckAndUpdateLazyExpiration(DebateChallenge challenge)
+        private async Task SyncAndExpireChallengeAsync(DebateChallenge challenge, CancellationToken cancellationToken)
         {
-            if (challenge.Status == ChallengeStatus.Pending && challenge.ExpiresAt.HasValue && challenge.ExpiresAt.Value <= DateTime.UtcNow)
+            var now = DateTime.UtcNow;
+
+            // 1. Pending challenge past ExpiresAt -> Expired
+            if (challenge.Status == ChallengeStatus.Pending && challenge.ExpiresAt.HasValue && challenge.ExpiresAt.Value <= now)
             {
                 challenge.Status = ChallengeStatus.Expired;
-                _challengeRepository.UpdateChallengeAsync(challenge).Wait();
+                await _challengeRepository.UpdateChallengeAsync(challenge, cancellationToken);
+                if (_realtimeNotifier != null)
+                {
+                    await _realtimeNotifier.NotifyChallengeUpdatedAsync(
+                        new[] { challenge.ChallengerUserId, challenge.ChallengedUserId },
+                        BuildChallengeResponse(challenge),
+                        "Expired",
+                        cancellationToken);
+                }
+                return;
+            }
+
+            // 2. Legacy / out-of-sync Accepted challenge whose DebateSession is already Cancelled -> sync to Cancelled
+            if (challenge.Status == ChallengeStatus.Accepted &&
+                challenge.DebateSession != null &&
+                challenge.DebateSession.Status == SessionStatus.Cancelled)
+            {
+                challenge.Status = ChallengeStatus.Cancelled;
+                await _challengeRepository.UpdateChallengeAsync(challenge, cancellationToken);
+                return;
+            }
+
+            // 3. Accepted P2P challenge whose session is still Waiting beyond configured expiry window -> expire both
+            if (challenge.Status == ChallengeStatus.Accepted &&
+                challenge.DebateSession != null &&
+                challenge.DebateSession.Status == SessionStatus.Waiting)
+            {
+                var refTime = challenge.RespondedAt ?? challenge.DebateSession.CreatedAt;
+                if (now - refTime > _waitingRoomExpiry)
+                {
+                    challenge.DebateSession.Status = SessionStatus.Cancelled;
+                    challenge.DebateSession.EndTime = now;
+                    challenge.DebateSession.UpdatedAt = now;
+                    await _debateRepository.UpdateSessionAsync(challenge.DebateSession, cancellationToken);
+
+                    challenge.Status = ChallengeStatus.Expired;
+                    await _challengeRepository.UpdateChallengeAsync(challenge, cancellationToken);
+
+                    if (_realtimeNotifier != null)
+                    {
+                        await _realtimeNotifier.NotifySessionStatusChangedAsync(
+                            challenge.DebateSession.DebateSessionId,
+                            SessionStatus.Cancelled.ToString(),
+                            "Phòng chờ đã hết thời gian hợp lệ.",
+                            cancellationToken);
+                        await _realtimeNotifier.NotifyChallengeUpdatedAsync(
+                            new[] { challenge.ChallengerUserId, challenge.ChallengedUserId },
+                            BuildChallengeResponse(challenge),
+                            "Expired",
+                            cancellationToken);
+                    }
+                }
             }
         }
 
-        private void CheckAndUpdateLazyExpirations(List<DebateChallenge> challenges)
+        private async Task SyncAndExpireChallengesAsync(List<DebateChallenge> challenges, CancellationToken cancellationToken)
         {
             foreach (var c in challenges)
             {
-                CheckAndUpdateLazyExpiration(c);
+                await SyncAndExpireChallengeAsync(c, cancellationToken);
             }
         }
 
@@ -336,8 +419,62 @@ namespace SystemService.BLL.Services.Debate.Implementations
             }
         }
 
-        private ChallengeResponse MapToChallengeResponse(DebateChallenge c)
+        public static ChallengeResponse BuildChallengeResponse(DebateChallenge c)
         {
+            var sessionStatus = c.DebateSession?.Status;
+            var effectiveChallengeStatus = c.Status;
+            string effectiveStatus;
+            bool canEnterRoom = false;
+            bool canRematch = false;
+
+            if (c.Status == ChallengeStatus.Accepted)
+            {
+                if (sessionStatus == SessionStatus.Cancelled || !c.DebateSessionId.HasValue)
+                {
+                    effectiveChallengeStatus = ChallengeStatus.Cancelled;
+                    effectiveStatus = "Cancelled";
+                    canRematch = true;
+                }
+                else if (sessionStatus == SessionStatus.Completed)
+                {
+                    effectiveStatus = "Completed";
+                }
+                else if (sessionStatus == SessionStatus.Waiting)
+                {
+                    effectiveStatus = "Waiting";
+                    canEnterRoom = true;
+                }
+                else if (sessionStatus == SessionStatus.InProgress)
+                {
+                    effectiveStatus = "InProgress";
+                    canEnterRoom = true;
+                }
+                else
+                {
+                    effectiveStatus = "Accepted";
+                    canEnterRoom = c.DebateSessionId.HasValue;
+                }
+            }
+            else if (c.Status == ChallengeStatus.Expired)
+            {
+                effectiveStatus = "Expired";
+                canRematch = true;
+            }
+            else if (c.Status == ChallengeStatus.Cancelled)
+            {
+                effectiveStatus = "Cancelled";
+                canRematch = true;
+            }
+            else if (c.Status == ChallengeStatus.Rejected)
+            {
+                effectiveStatus = "Rejected";
+                canRematch = true;
+            }
+            else
+            {
+                effectiveStatus = "Pending";
+            }
+
             return new ChallengeResponse
             {
                 ChallengeId = c.ChallengeId,
@@ -355,16 +492,23 @@ namespace SystemService.BLL.Services.Debate.Implementations
                     FullName = c.ChallengedUser?.FullName ?? "User " + c.ChallengedUserId,
                     Email = c.ChallengedUser?.Email ?? string.Empty
                 },
+                TopicId = c.TopicId,
                 Topic = c.Topic?.Title ?? string.Empty,
                 ChallengerPreferredSide = c.PreferredSide,
                 TurnTimeLimitSeconds = c.TurnTimeLimitSeconds,
-                Status = c.Status,
+                Status = effectiveChallengeStatus,
                 DebateSessionId = c.DebateSessionId,
+                SessionStatus = sessionStatus,
+                EffectiveStatus = effectiveStatus,
+                CanEnterRoom = canEnterRoom,
+                CanRematch = canRematch,
                 CreatedAt = c.CreatedAt,
                 RespondedAt = c.RespondedAt,
                 ExpiresAt = c.ExpiresAt
             };
         }
+
+        private ChallengeResponse MapToChallengeResponse(DebateChallenge c) => BuildChallengeResponse(c);
 
         #endregion
     }

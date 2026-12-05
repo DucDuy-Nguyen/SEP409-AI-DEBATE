@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.SignalR;
@@ -198,6 +200,35 @@ namespace SystemService.Services
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Failed to broadcast NotifySessionStatusChangedAsync for session {SessionId}", sessionId);
+            }
+        }
+
+        public async Task NotifyChallengeUpdatedAsync(
+            IEnumerable<int> targetUserIds,
+            object challengePayload,
+            string action,
+            CancellationToken cancellationToken = default)
+        {
+            var distinctUsers = targetUserIds?.Where(id => id > 0).Distinct().ToList();
+            if (distinctUsers == null || distinctUsers.Count == 0) return;
+
+            var payload = new
+            {
+                Action = action,
+                Challenge = challengePayload,
+                Timestamp = DateTime.UtcNow
+            };
+
+            foreach (var uid in distinctUsers)
+            {
+                try
+                {
+                    await _hubContext.Clients.Group($"user_{uid}").SendAsync("ChallengeUpdated", payload, cancellationToken);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "Failed to push ChallengeUpdated ({Action}) to user_{UserId}", action, uid);
+                }
             }
         }
     }
