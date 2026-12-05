@@ -56,7 +56,89 @@ from app.schemas import (
 logger = logging.getLogger(__name__)
 
 EMOTIONS = ["neutral", "happy", "surprise", "sad", "angry", "fear", "disgust"]
-FILLER_WORDS = ["ờ", "ừm", "kiểu", "à", "ừ", "um", "uh"]
+FILLER_WORDS = ["ờ", "ừm", "kiểu", "à", "ừ", "um", "uh", "ơ", "hm", "hmm"]
+FILLER_PHRASES = [
+    "kiểu như",
+    "nói chung là",
+    "ý là",
+    "thì là",
+    "à thì",
+    "ờ thì",
+    "ừ thì",
+    "cái gọi là",
+]
+
+
+def _estimate_eye_contact(region: dict, frame_w: int, frame_h: int) -> bool:
+    """
+    Uoc luong giao tiep mat (eye contact) dua tren hinh hoc khuon mat va toa do 2 mat
+    tu YuNet/DeepFace (khong chi kiem tra co mat hay khong):
+    - Khuon mat nam trong vung trung tam hop ly cua khung hinh
+    - Do lech ngang cua tam 2 mat so voi tam khuon mat (head yaw) trong nguong nhin thang
+    - Do nghieng dau (roll) va ti le chieu cao mat (pitch: tranh cui doc giay/dien thoai)
+    - Khoang cach 2 mat so voi be rong mat (tranh quay nghieng profile)
+    """
+    if not region or frame_w <= 0 or frame_h <= 0:
+        return False
+
+    x = float(region.get("x", 0) or 0)
+    y = float(region.get("y", 0) or 0)
+    w = float(region.get("w", 0) or 0)
+    h = float(region.get("h", 0) or 0)
+    if w <= 0 or h <= 0:
+        return False
+
+    face_cx = x + w * 0.5
+    face_cy = y + h * 0.5
+
+    # 1. Khuon mat khong bi lech sat mep khung hinh
+    if not (0.15 * frame_w <= face_cx <= 0.85 * frame_w):
+        return False
+    if not (0.10 * frame_h <= face_cy <= 0.88 * frame_h):
+        return False
+
+    left_eye = region.get("left_eye")
+    right_eye = region.get("right_eye")
+    if (
+        isinstance(left_eye, (list, tuple))
+        and isinstance(right_eye, (list, tuple))
+        and len(left_eye) >= 2
+        and len(right_eye) >= 2
+        and left_eye[0] is not None
+        and right_eye[0] is not None
+    ):
+        lx, ly = float(left_eye[0]), float(left_eye[1])
+        rx, ry = float(right_eye[0]), float(right_eye[1])
+        eye_dx = abs(lx - rx)
+        eye_dy = abs(ly - ry)
+
+        # Mat qua gan nhau theo chieu ngang => dang quay nghieng manh
+        if (eye_dx / w) < 0.24:
+            return False
+
+        # Dau nghieng qua lech
+        if eye_dx > 1.0 and (eye_dy / eye_dx) > 0.28:
+            return False
+
+        # Head yaw: tam 2 mat lech nhieu so voi tam bounding box => dang nhin sang trai/phai
+        eye_mid_x = (lx + rx) * 0.5
+        yaw_offset = abs(eye_mid_x - face_cx) / w
+        if yaw_offset > 0.13:
+            return False
+
+        # Head pitch: mat ha qua thap hoac nang qua cao trong khung mat => cui doc tai lieu / nhin len
+        eye_mid_y = (ly + ry) * 0.5
+        eye_y_ratio = (eye_mid_y - y) / h
+        if not (0.22 <= eye_y_ratio <= 0.48):
+            return False
+
+        return True
+
+    # Fallback khi detector khong tra toa do mat: kiem tra ti le khung mat & do can giua chat hon
+    aspect = h / w
+    if not (0.85 <= aspect <= 1.65):
+        return False
+    return (0.22 * frame_w <= face_cx <= 0.78 * frame_w) and (0.15 * frame_h <= face_cy <= 0.80 * frame_h)
 
 _model_lock = threading.Lock()
 _whisper_model: Optional[object] = None
@@ -262,6 +344,8 @@ def analyze_single_frame(
         min(100.0, emotion_scores.get("neutral", 0.0) + emotion_scores.get("happy", 0.0)), 1
     )
 
+    eye_contact_instant = _estimate_eye_contact(reg, frame_w, frame_h)
+
     return FrameAnalysisResult(
         face_detected=True,
         face_count=len(face_regions),
@@ -272,6 +356,7 @@ def analyze_single_frame(
         emotion_scores=emotion_scores,
         face_confidence=round(float(primary.get("face_confidence", 0.0) or 0.0), 3),
         region=face_regions[0],
+        eye_contact=eye_contact_instant,
         composure_instant=composure_instant,
         timestamp=timestamp,
     )
@@ -392,21 +477,41 @@ def count_faces_in_frame(
 
 def count_filler_words(transcript_text: str) -> tuple[int, dict[str, int]]:
     """
-    Dem cac tu dem ngap ngung trong tieng Viet ("ờ", "ừm", "kiểu", "à", "ừ", "um", "uh")
-    theo ranh gioi tu (word/token boundary) de khong dem nham "à" trong "là", "và", "nhà".
+    Dem cac tu dem va cum tu dem ngap ngung trong tieng Viet theo ranh gioi tu
+    de khong dem nham "à" trong "là", "và", "nhà".
     """
     if not transcript_text or not transcript_text.strip():
         return 0, {}
 
-    tokens = re.findall(r"[\wÀ-ỹ]+", transcript_text.lower(), flags=re.UNICODE)
+    lowered = transcript_text.lower()
+    tokens = re.findall(r"[\wÀ-ỹ]+", lowered, flags=re.UNICODE)
     counts: dict[str, int] = {}
+
     for fw in FILLER_WORDS:
         c = sum(1 for t in tokens if t == fw)
         if c > 0:
             counts[fw] = c
 
+    joined_tokens = " ".join(tokens)
+    for phrase in FILLER_PHRASES:
+        matches = re.findall(rf"(?<!\w){re.escape(phrase)}(?!\w)", joined_tokens, flags=re.UNICODE)
+        if matches:
+            counts[phrase] = len(matches)
+
     total_fillers = sum(counts.values())
     return total_fillers, counts
+
+
+def count_word_repetitions(transcript_text: str) -> int:
+    """Dem so lan lap tu lien tiep do ngap ngung/noi lap (vd: 'tôi tôi', 'và và', 'thì thì')."""
+    if not transcript_text or not transcript_text.strip():
+        return 0
+    tokens = re.findall(r"[\wÀ-ỹ]+", transcript_text.lower(), flags=re.UNICODE)
+    reps = 0
+    for idx in range(1, len(tokens)):
+        if tokens[idx] == tokens[idx - 1] and len(tokens[idx]) >= 1:
+            reps += 1
+    return reps
 
 
 def compute_voice_metrics_from_text(transcript_text: str, duration_seconds: float) -> VoiceMetrics:
@@ -427,10 +532,10 @@ def compute_voice_metrics_from_text(transcript_text: str, duration_seconds: floa
             word_count=0,
             wpm=0.0,
             pace_evaluation="Không có giọng nói",
-            pace_score=50.0,
+            pace_score=0.0,
             filler_count=0,
             filler_words_found={},
-            fluency_score=100.0,
+            fluency_score=0.0,
         )
 
     duration_minutes = max(effective_duration / 60.0, 0.05)
@@ -453,7 +558,19 @@ def compute_voice_metrics_from_text(transcript_text: str, duration_seconds: floa
         pace_score = 50.0
 
     filler_count, filler_breakdown = count_filler_words(clean_text)
-    fluency_score = float(max(0, 100 - (filler_count * 15)))
+    repetition_count = count_word_repetitions(clean_text)
+
+    # Phat do ngap ngung theo toc do noi (WPM < 95: ngat quang/cham; WPM > 185: noi gap/nuot chu)
+    pace_fluency_penalty = 0.0
+    if wpm < 95.0:
+        pace_fluency_penalty = min(45.0, (95.0 - wpm) * 0.65)
+    elif wpm > 185.0:
+        pace_fluency_penalty = min(20.0, (wpm - 185.0) * 0.35)
+
+    raw_fluency = 100.0 - (filler_count * 12.0) - (repetition_count * 8.0) - pace_fluency_penalty
+    if word_count < 12:
+        raw_fluency = min(raw_fluency, 75.0)
+    fluency_score = round(max(0.0, min(100.0, raw_fluency)), 1)
 
     return VoiceMetrics(
         transcript_text=clean_text,
@@ -594,6 +711,9 @@ def analyze_multimodal_turn(req: MultimodalTurnRequest) -> MultimodalTurnResult:
     timeline: list[EmotionSample] = list(req.emotion_timeline or [])
     total_frames = req.total_frames_captured or 0
     face_detected_frames = sum(1 for item in timeline if item.face_detected)
+    eye_contact_frames = sum(
+        1 for item in timeline if item.face_detected and (item.eye_contact is not False)
+    )
 
     # 1. Phan tich cac key-frames base64 bang DeepFace (neu Frontend gui len)
     if req.frames_base64:
@@ -604,12 +724,15 @@ def analyze_multimodal_turn(req: MultimodalTurnRequest) -> MultimodalTurnResult:
                 total_frames += 1
                 if frame_res.face_detected:
                     face_detected_frames += 1
+                    if frame_res.eye_contact:
+                        eye_contact_frames += 1
                     timeline.append(
                         EmotionSample(
                             time=float(idx),
                             dominant=frame_res.dominant_emotion,
                             scores=frame_res.emotion_scores,
                             face_detected=True,
+                            eye_contact=frame_res.eye_contact,
                         )
                     )
             except Exception as exc:
@@ -644,9 +767,9 @@ def analyze_multimodal_turn(req: MultimodalTurnRequest) -> MultimodalTurnResult:
             min(100.0, emotion_pct.get("neutral", 0.0) + emotion_pct.get("happy", 0.0)), 1
         )
         eye_contact_rate = (
-            round((face_detected_frames / max(total_frames, 1)) * 100.0, 1)
+            round((eye_contact_frames / max(total_frames, 1)) * 100.0, 1)
             if total_frames > 0
-            else 100.0
+            else 0.0
         )
     else:
         emotion_pct = {e: 0.0 for e in EMOTIONS}

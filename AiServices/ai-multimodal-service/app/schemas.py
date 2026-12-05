@@ -38,6 +38,7 @@ class FrameAnalysisResult(BaseModel):
     )
     face_confidence: float = Field(default=0.0, description="Do tin cay khuon mat tu detector (0-1)")
     region: Optional[FaceRegion] = Field(default=None, description="Toa do bounding box khuon mat")
+    eye_contact: bool = Field(default=False, description="True neu nguoi tranh bien dang nhin thang vao camera (dua tren goc mat/landmarks)")
     composure_instant: float = Field(default=0.0, description="Chi so diem tinh tuc thoi (neutral + happy %)")
     timestamp: Optional[float] = None
 
@@ -47,6 +48,7 @@ class EmotionSample(BaseModel):
     dominant: str = Field(..., description="Cam xuc chu dao tai thoi diem do")
     scores: dict[str, float] = Field(default_factory=dict)
     face_detected: bool = Field(default=True)
+    eye_contact: Optional[bool] = Field(default=None, description="True neu khung hinh nay giu eye contact thang voi camera")
 
 
 class VoiceMetrics(BaseModel):

@@ -121,12 +121,15 @@ def _build_delivery_feedback_items(multimodal_res: MultimodalTurnResult) -> tupl
             weaknesses.append(f"[Giọng nói - Whisper] Tốc độ nói còn chậm/ngập ngừng ({v.wpm:.1f} WPM — {v.pace_evaluation}).")
             suggestions.append("[Giọng nói] Tăng nhịp độ trình bày lên mức 110–160 WPM để tăng sức thuyết phục.")
 
-        if v.filler_count == 0:
-            strengths.append("[Độ trôi chảy] Phát biểu mạch lạc, không mắc từ đệm ngập ngừng (Fluency: 100/100).")
+        if v.fluency_score >= 85 and v.filler_count == 0:
+            strengths.append(f"[Độ trôi chảy] Phát biểu mạch lạc, nhịp ổn định (Fluency: {v.fluency_score:.0f}/100).")
         elif v.filler_count > 0:
             filler_detail = ", ".join(f"'{k}' ({cnt} lần)" for k, cnt in v.filler_words_found.items())
-            weaknesses.append(f"[Độ trôi chảy] Xuất hiện {v.filler_count} từ đệm ngập ngừng ({filler_detail}).")
+            weaknesses.append(f"[Độ trôi chảy] Xuất hiện {v.filler_count} từ đệm ngập ngừng ({filler_detail}) — Fluency: {v.fluency_score:.0f}/100.")
             suggestions.append("[Độ trôi chảy] Thay vì phát âm từ đệm ('ờ', 'ừm', 'kiểu'), hãy dừng nghỉ 0.5 giây để lấy hơi.")
+        elif v.fluency_score < 75:
+            weaknesses.append(f"[Độ trôi chảy] Nhịp trình bày còn ngắt quãng hoặc chưa liền mạch (Fluency: {v.fluency_score:.0f}/100).")
+            suggestions.append("[Độ trôi chảy] Luyện nói liền mạch theo từng ý chính, tránh ngắt quãng dài giữa câu.")
 
     return strengths, weaknesses, suggestions
 
