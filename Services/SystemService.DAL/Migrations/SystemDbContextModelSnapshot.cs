@@ -204,7 +204,7 @@ namespace SystemService.DAL.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
 
-                    b.Property<string>("ImageStorageKey")
+                    b.Property<string>("ImageKey")
                         .HasMaxLength(300)
                         .HasColumnType("nvarchar(300)");
 
@@ -287,6 +287,27 @@ namespace SystemService.DAL.Migrations
                     b.HasIndex("ApprovalStatus", "ExpectedReviewBy");
 
                     b.ToTable("Competitions", (string)null);
+                });
+
+            modelBuilder.Entity("SystemService.DAL.Entities.Competition.CompetitionCriteriaWeight", b =>
+                {
+                    b.Property<int>("CompetitionId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("CriteriaId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<decimal>("WeightPercent")
+                        .HasColumnType("decimal(5,2)");
+
+                    b.HasKey("CompetitionId", "CriteriaId");
+
+                    b.HasIndex("CriteriaId");
+
+                    b.ToTable("CompetitionCriteriaWeights", (string)null);
                 });
 
             modelBuilder.Entity("SystemService.DAL.Entities.Competition.CompetitionDocument", b =>
@@ -1291,6 +1312,82 @@ namespace SystemService.DAL.Migrations
                     b.ToTable("DebateFormats", (string)null);
                 });
 
+            modelBuilder.Entity("SystemService.DAL.Entities.Debate.DebateIntegrityEvent", b =>
+                {
+                    b.Property<long>("EventId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("EventId"));
+
+                    b.Property<string>("ClientEventKey")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("DebateSessionId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("DetectedFaceCount")
+                        .HasColumnType("int");
+
+                    b.Property<int>("DurationSeconds")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("EndedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("EventType")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
+                    b.Property<int>("ParticipantId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ReviewNote")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("ReviewStatus")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)")
+                        .HasDefaultValue("PENDING");
+
+                    b.Property<DateTime?>("ReviewedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int?>("ReviewedBy")
+                        .HasColumnType("int");
+
+                    b.Property<int>("RoundId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("StartedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("int");
+
+                    b.HasKey("EventId");
+
+                    b.HasIndex("ParticipantId");
+
+                    b.HasIndex("DebateSessionId", "StartedAt")
+                        .HasDatabaseName("IX_DebateIntegrityEvents_Session_StartedAt");
+
+                    b.HasIndex("DebateSessionId", "ParticipantId", "ClientEventKey")
+                        .IsUnique()
+                        .HasDatabaseName("UX_DebateIntegrityEvents_Session_Participant_ClientKey");
+
+                    b.ToTable("DebateIntegrityEvents", (string)null);
+                });
+
             modelBuilder.Entity("SystemService.DAL.Entities.Debate.DebateParticipant", b =>
                 {
                     b.Property<int>("ParticipantId")
@@ -1614,6 +1711,142 @@ namespace SystemService.DAL.Migrations
                     b.ToTable("Topics", (string)null);
                 });
 
+            modelBuilder.Entity("SystemService.DAL.Entities.Identity.OrganizerVerificationDocument", b =>
+                {
+                    b.Property<long>("DocumentId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("DocumentId"));
+
+                    b.Property<string>("ContentType")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("DocType")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
+                    b.Property<string>("FileName")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)");
+
+                    b.Property<long>("FileSizeBytes")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("RequestId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("StorageKey")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<DateTime>("UploadedAt")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("DocumentId");
+
+                    b.HasIndex("RequestId")
+                        .HasDatabaseName("IX_OrganizerVerificationDocuments_RequestId");
+
+                    b.ToTable("OrganizerVerificationDocuments", (string)null);
+                });
+
+            modelBuilder.Entity("SystemService.DAL.Entities.Identity.OrganizerVerificationRequest", b =>
+                {
+                    b.Property<long>("RequestId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("RequestId"));
+
+                    b.Property<bool>("ApprovedJudgingAuthority")
+                        .HasColumnType("bit");
+
+                    b.Property<DateTime?>("CodeOfConductAcceptedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("ContactPhone")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<string>("JudgingExperienceSummary")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<DateTime>("LegalDeclarationAcceptedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("OfficialLinkUrl")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("OrganizationName")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("OrganizationTaxOrCode")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("OrganizationType")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<string>("RepresentativeName")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<string>("RepresentativeRole")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<bool>("RequestJudgingAuthority")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("ReviewNote")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<DateTime?>("ReviewedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int?>("ReviewedBy")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)")
+                        .HasDefaultValue("Pending");
+
+                    b.Property<DateTime>("SubmittedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("int");
+
+                    b.HasKey("RequestId");
+
+                    b.HasIndex("ReviewedBy");
+
+                    b.HasIndex("Status", "SubmittedAt")
+                        .HasDatabaseName("IX_OrganizerVerificationRequests_Status_SubmittedAt");
+
+                    b.HasIndex("UserId", "SubmittedAt")
+                        .HasDatabaseName("IX_OrganizerVerificationRequests_UserId_SubmittedAt");
+
+                    b.ToTable("OrganizerVerificationRequests", (string)null);
+                });
+
             modelBuilder.Entity("SystemService.DAL.Entities.Identity.RefreshToken", b =>
                 {
                     b.Property<int>("Id")
@@ -1731,6 +1964,11 @@ namespace SystemService.DAL.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("nvarchar(500)");
 
+                    b.Property<bool>("CanJudgeMatches")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");
 
@@ -1768,6 +2006,16 @@ namespace SystemService.DAL.Migrations
                     b.Property<string>("OrganizationType")
                         .HasMaxLength(50)
                         .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("OrganizerVerificationStatus")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)")
+                        .HasDefaultValue("None");
+
+                    b.Property<DateTime?>("OrganizerVerifiedAt")
+                        .HasColumnType("datetime2");
 
                     b.Property<string>("PasswordHash")
                         .HasMaxLength(500)
@@ -1811,6 +2059,10 @@ namespace SystemService.DAL.Migrations
                     b.HasKey("UserId", "RoleId");
 
                     b.HasIndex("RoleId");
+
+                    b.HasIndex("UserId")
+                        .IsUnique()
+                        .HasDatabaseName("UQ_UserRoles_UserId");
 
                     b.ToTable("UserRoles", (string)null);
                 });
@@ -2540,6 +2792,25 @@ namespace SystemService.DAL.Migrations
                     b.Navigation("Format");
                 });
 
+            modelBuilder.Entity("SystemService.DAL.Entities.Competition.CompetitionCriteriaWeight", b =>
+                {
+                    b.HasOne("SystemService.DAL.Entities.Competition.Competition", "Competition")
+                        .WithMany()
+                        .HasForeignKey("CompetitionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("SystemService.DAL.Entities.Debate.DebateCriteria", "Criteria")
+                        .WithMany()
+                        .HasForeignKey("CriteriaId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Competition");
+
+                    b.Navigation("Criteria");
+                });
+
             modelBuilder.Entity("SystemService.DAL.Entities.Competition.CompetitionDocument", b =>
                 {
                     b.HasOne("SystemService.DAL.Entities.Competition.Competition", "Competition")
@@ -2946,6 +3217,25 @@ namespace SystemService.DAL.Migrations
                     b.Navigation("Topic");
                 });
 
+            modelBuilder.Entity("SystemService.DAL.Entities.Debate.DebateIntegrityEvent", b =>
+                {
+                    b.HasOne("SystemService.DAL.Entities.Debate.DebateSession", "DebateSession")
+                        .WithMany()
+                        .HasForeignKey("DebateSessionId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("SystemService.DAL.Entities.Debate.DebateParticipant", "Participant")
+                        .WithMany()
+                        .HasForeignKey("ParticipantId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.Navigation("DebateSession");
+
+                    b.Navigation("Participant");
+                });
+
             modelBuilder.Entity("SystemService.DAL.Entities.Debate.DebateParticipant", b =>
                 {
                     b.HasOne("SystemService.DAL.Entities.Debate.DebateSession", "DebateSession")
@@ -3055,6 +3345,35 @@ namespace SystemService.DAL.Migrations
                     b.Navigation("Competition");
 
                     b.Navigation("CreatedByUser");
+                });
+
+            modelBuilder.Entity("SystemService.DAL.Entities.Identity.OrganizerVerificationDocument", b =>
+                {
+                    b.HasOne("SystemService.DAL.Entities.Identity.OrganizerVerificationRequest", "Request")
+                        .WithMany("Documents")
+                        .HasForeignKey("RequestId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Request");
+                });
+
+            modelBuilder.Entity("SystemService.DAL.Entities.Identity.OrganizerVerificationRequest", b =>
+                {
+                    b.HasOne("SystemService.DAL.Entities.Identity.User", "Reviewer")
+                        .WithMany()
+                        .HasForeignKey("ReviewedBy")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("SystemService.DAL.Entities.Identity.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Reviewer");
+
+                    b.Navigation("User");
                 });
 
             modelBuilder.Entity("SystemService.DAL.Entities.Identity.RefreshToken", b =>
@@ -3324,6 +3643,11 @@ namespace SystemService.DAL.Migrations
             modelBuilder.Entity("SystemService.DAL.Entities.Debate.Topic", b =>
                 {
                     b.Navigation("DebateSessions");
+                });
+
+            modelBuilder.Entity("SystemService.DAL.Entities.Identity.OrganizerVerificationRequest", b =>
+                {
+                    b.Navigation("Documents");
                 });
 
             modelBuilder.Entity("SystemService.DAL.Entities.Identity.Role", b =>

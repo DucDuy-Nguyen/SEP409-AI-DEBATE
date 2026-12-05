@@ -20,6 +20,7 @@ from app.schemas import (
 from app.services.analyzer import (
     analyze_multimodal_turn,
     analyze_single_frame,
+    count_faces_in_frame,
     decode_base64_image,
 )
 from app.services import azure_tts
@@ -41,6 +42,24 @@ def analyze_frame_endpoint(req: FrameAnalysisRequest) -> FrameAnalysisResult:
         raise HTTPException(status_code=400, detail=f"Anh base64 khong hop le: {exc}")
 
     return analyze_single_frame(
+        frame=frame,
+        timestamp=req.timestamp,
+        detector_backend=req.detector_backend,
+    )
+
+
+@router.post("/count-faces", response_model=FrameAnalysisResult)
+def count_faces_endpoint(req: FrameAnalysisRequest) -> FrameAnalysisResult:
+    """
+    Lightweight YuNet-only face counting for single-person camera integrity monitoring
+    without running DeepFace emotion classification.
+    """
+    try:
+        frame = decode_base64_image(req.image_base64)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Anh base64 khong hop le: {exc}")
+
+    return count_faces_in_frame(
         frame=frame,
         timestamp=req.timestamp,
         detector_backend=req.detector_backend,

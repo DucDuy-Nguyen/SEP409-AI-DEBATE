@@ -149,6 +149,7 @@ namespace SystemService.BLL.Services.Identity.Implementations
                     UserCode = user.UserCode,
                     FullName = user.FullName,
                     Email = user.Email,
+                    AvatarUrl = user.AvatarUrl,
                     PhoneNumber = user.PhoneNumber,
                     OrganizationName = user.OrganizationName,
                     OrganizationType = user.OrganizationType,

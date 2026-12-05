@@ -44,6 +44,7 @@ namespace SystemService.DAL.Context
         public DbSet<DebateParticipant> DebateParticipants { get; set; } = null!;
         public DbSet<DebateRound> DebateRounds { get; set; } = null!;
         public DbSet<DebateRecording> DebateRecordings { get; set; } = null!;
+        public DbSet<DebateIntegrityEvent> DebateIntegrityEvents { get; set; } = null!;
         public DbSet<Argument> Arguments { get; set; } = null!;
         public DbSet<DebateChallenge> DebateChallenges { get; set; } = null!;
 

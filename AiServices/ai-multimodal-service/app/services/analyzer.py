@@ -136,6 +136,7 @@ def analyze_single_frame(
     backend = detector_backend or _active_detector_backend
     frame_h, frame_w = frame.shape[:2]
 
+    detection_failed = False
     try:
         with _deepface_lock:
             results = DeepFace.analyze(
@@ -159,8 +160,24 @@ def analyze_single_frame(
                     )
             except Exception:
                 results = []
+                detection_failed = True
         else:
             results = []
+            detection_failed = True
+
+    if detection_failed:
+        return FrameAnalysisResult(
+            face_detected=False,
+            face_count=0,
+            faces=[],
+            detection_error=True,
+            dominant_emotion="neutral",
+            dominant_score=0.0,
+            face_confidence=0.0,
+            region=None,
+            composure_instant=0.0,
+            timestamp=timestamp,
+        )
 
     valid_faces = []
     if isinstance(results, dict):
@@ -184,6 +201,9 @@ def analyze_single_frame(
     if not valid_faces:
         return FrameAnalysisResult(
             face_detected=False,
+            face_count=0,
+            faces=[],
+            detection_error=False,
             dominant_emotion="neutral",
             dominant_score=0.0,
             face_confidence=0.0,
@@ -197,7 +217,40 @@ def analyze_single_frame(
         key=lambda item: int(item.get("region", {}).get("w", 0)) * int(item.get("region", {}).get("h", 0)),
         reverse=True,
     )
-    primary = valid_faces[0]
+
+    # Deduplicate overlapping boxes (IoU > 0.55) so one person is never counted twice
+    deduped_faces = []
+    for cand in valid_faces:
+        cr = cand.get("region", {}) or {}
+        cx1, cy1 = int(cr.get("x", 0)), int(cr.get("y", 0))
+        cx2, cy2 = cx1 + int(cr.get("w", 0)), cy1 + int(cr.get("h", 0))
+        c_area = max(1, (cx2 - cx1) * (cy2 - cy1))
+        duplicate = False
+        for kept in deduped_faces:
+            kr = kept.get("region", {}) or {}
+            kx1, ky1 = int(kr.get("x", 0)), int(kr.get("y", 0))
+            kx2, ky2 = kx1 + int(kr.get("w", 0)), ky1 + int(kr.get("h", 0))
+            inter_w = max(0, min(cx2, kx2) - max(cx1, kx1))
+            inter_h = max(0, min(cy2, ky2) - max(cy1, ky1))
+            inter = inter_w * inter_h
+            k_area = max(1, (kx2 - kx1) * (ky2 - ky1))
+            iou = inter / max(1, c_area + k_area - inter)
+            if iou > 0.55:
+                duplicate = True
+                break
+        if not duplicate:
+            deduped_faces.append(cand)
+
+    face_regions = [
+        FaceRegion(
+            x=int((f.get("region", {}) or {}).get("x", 0)),
+            y=int((f.get("region", {}) or {}).get("y", 0)),
+            w=int((f.get("region", {}) or {}).get("w", 0)),
+            h=int((f.get("region", {}) or {}).get("h", 0)),
+        )
+        for f in deduped_faces
+    ]
+    primary = deduped_faces[0]
     reg = primary.get("region", {}) or {}
     raw_emotions = primary.get("emotion", {}) or {}
     emotion_scores = {k: round(float(raw_emotions.get(k, 0.0)), 2) for k in EMOTIONS}
@@ -211,17 +264,128 @@ def analyze_single_frame(
 
     return FrameAnalysisResult(
         face_detected=True,
+        face_count=len(face_regions),
+        faces=face_regions,
+        detection_error=False,
         dominant_emotion=dominant,
         dominant_score=round(dom_score, 1),
         emotion_scores=emotion_scores,
         face_confidence=round(float(primary.get("face_confidence", 0.0) or 0.0), 3),
-        region=FaceRegion(
-            x=int(reg.get("x", 0)),
-            y=int(reg.get("y", 0)),
-            w=int(reg.get("w", 0)),
-            h=int(reg.get("h", 0)),
-        ),
+        region=face_regions[0],
         composure_instant=composure_instant,
+        timestamp=timestamp,
+    )
+
+
+def count_faces_in_frame(
+    frame: np.ndarray,
+    timestamp: Optional[float] = None,
+    detector_backend: Optional[str] = None,
+) -> FrameAnalysisResult:
+    """
+    Lightweight YuNet-only face counting for continuous camera integrity monitoring.
+    Skips the 7-class DeepFace emotion CNN to reduce CPU load significantly when only
+    monitoring single-person presence (e.g. while AI is speaking or mic is paused).
+    """
+    ensure_models_loaded(load_whisper=False)
+    backend = detector_backend or _active_detector_backend
+    frame_h, frame_w = frame.shape[:2]
+    detection_failed = False
+
+    try:
+        with _deepface_lock:
+            extracted = DeepFace.extract_faces(
+                frame,
+                detector_backend=backend,
+                enforce_detection=False,
+                align=False,
+            )
+    except Exception as exc:
+        logger.debug("DeepFace extract_faces error on backend %s: %s", backend, exc)
+        if backend != "opencv":
+            try:
+                with _deepface_lock:
+                    extracted = DeepFace.extract_faces(
+                        frame,
+                        detector_backend="opencv",
+                        enforce_detection=False,
+                        align=False,
+                    )
+            except Exception:
+                extracted = []
+                detection_failed = True
+        else:
+            extracted = []
+            detection_failed = True
+
+    if detection_failed:
+        return FrameAnalysisResult(
+            face_detected=False,
+            face_count=0,
+            faces=[],
+            detection_error=True,
+            dominant_emotion="neutral",
+            dominant_score=0.0,
+            face_confidence=0.0,
+            region=None,
+            composure_instant=0.0,
+            timestamp=timestamp,
+        )
+
+    valid_regions: list[tuple[FaceRegion, float]] = []
+    min_dim = min(40, int(min(frame_w, frame_h) * 0.12))
+    for item in (extracted or []):
+        if not isinstance(item, dict):
+            continue
+        area = item.get("facial_area") or {}
+        w = int(area.get("w", 0))
+        h = int(area.get("h", 0))
+        conf = float(item.get("confidence", 0.0) or 0.0)
+        is_full_frame_fallback = (w >= frame_w - 10 and h >= frame_h - 10)
+        if w >= min_dim and h >= min_dim and not is_full_frame_fallback and conf >= 0.45:
+            valid_regions.append((FaceRegion(x=int(area.get("x", 0)), y=int(area.get("y", 0)), w=w, h=h), conf))
+
+    valid_regions.sort(key=lambda pair: pair[0].w * pair[0].h, reverse=True)
+    deduped: list[tuple[FaceRegion, float]] = []
+    for cand, conf in valid_regions:
+        cx1, cy1, cx2, cy2 = cand.x, cand.y, cand.x + cand.w, cand.y + cand.h
+        c_area = max(1, cand.w * cand.h)
+        dup = False
+        for kept, _ in deduped:
+            kx1, ky1, kx2, ky2 = kept.x, kept.y, kept.x + kept.w, kept.y + kept.h
+            inter = max(0, min(cx2, kx2) - max(cx1, kx1)) * max(0, min(cy2, ky2) - max(cy1, ky1))
+            k_area = max(1, kept.w * kept.h)
+            if inter / max(1, c_area + k_area - inter) > 0.55:
+                dup = True
+                break
+        if not dup:
+            deduped.append((cand, conf))
+
+    faces = [pair[0] for pair in deduped]
+    if not faces:
+        return FrameAnalysisResult(
+            face_detected=False,
+            face_count=0,
+            faces=[],
+            detection_error=False,
+            dominant_emotion="neutral",
+            dominant_score=0.0,
+            face_confidence=0.0,
+            region=None,
+            composure_instant=0.0,
+            timestamp=timestamp,
+        )
+
+    return FrameAnalysisResult(
+        face_detected=True,
+        face_count=len(faces),
+        faces=faces,
+        detection_error=False,
+        dominant_emotion="neutral",
+        dominant_score=0.0,
+        face_confidence=round(deduped[0][1], 3),
+        region=faces[0],
+        composure_instant=0.0,
         timestamp=timestamp,
     )
 

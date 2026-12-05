@@ -20,6 +20,9 @@ class FrameAnalysisRequest(BaseModel):
 
 class FrameAnalysisResult(BaseModel):
     face_detected: bool = Field(..., description="Co phat hien khuon mat hop le cua nguoi tranh bien khong")
+    face_count: int = Field(default=0, description="Tong so khuon mat hop le phat hien duoc trong khung hinh")
+    faces: list[FaceRegion] = Field(default_factory=list, description="Danh sach bounding box cua tat ca khuon mat hop le")
+    detection_error: bool = Field(default=False, description="True neu detector gap loi ky thuat, khong phai khong co khuon mat")
     dominant_emotion: str = Field(default="neutral", description="Cam xuc chiem uu the")
     dominant_score: float = Field(default=0.0, description="Diem phan tram cua cam xuc chiem uu the (0-100)")
     emotion_scores: dict[str, float] = Field(

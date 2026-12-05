@@ -168,6 +168,8 @@ builder.Services.AddSignalR()
     .AddJsonProtocol(o => o.PayloadSerializerOptions.Converters.Add(new SystemService.Json.UtcDateTimeConverter()));
 builder.Services.AddScoped<IDebateRealtimeNotifier, DebateRealtimeNotifier>();
 builder.Services.AddScoped<ICreditRealtimeNotifier, CreditRealtimeNotifier>();
+builder.Services.AddScoped<IDebateIntegrityRealtimeNotifier, DebateIntegrityRealtimeNotifier>();
+builder.Services.AddScoped<IDebateIntegrityService, DebateIntegrityService>();
 // The bell: stored notifications (api/notifications) + "NotificationCreated" pushed to user_{id}
 builder.Services.AddScoped<SystemService.BLL.Services.Notifications.Interfaces.INotificationRealtimePusher, NotificationRealtimePusher>();
 builder.Services.AddScoped<SystemService.BLL.Services.Notifications.Interfaces.INotificationService,
