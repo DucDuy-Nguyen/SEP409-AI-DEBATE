@@ -48,32 +48,94 @@ def diagnose_deepgram_error(err: Any, api_key: str = "") -> tuple[str, str]:
     raw = sanitize_error_text(err, api_key)
     lower = raw.lower()
 
-    if "401" in lower or "403" in lower or "unauthorized" in lower or "invalid credentials" in lower:
+    resp = getattr(err, "response", None)
+    status_code = getattr(resp, "status_code", None) if resp is not None else None
+    resp_headers = getattr(resp, "headers", None) if resp is not None else None
+    resp_body = ""
+    if resp is not None and getattr(resp, "body", None):
+        try:
+            resp_body = bytes(resp.body).decode("utf-8", errors="replace").strip()
+        except Exception:
+            resp_body = ""
+    resp_body_lower = resp_body.lower()
+    dg_error = ""
+    dg_request_id = ""
+    if resp_headers is not None:
+        try:
+            dg_error = str(resp_headers.get("dg-error") or resp_headers.get("x-dg-error") or "").strip()
+            dg_request_id = str(resp_headers.get("dg-request-id") or "").strip()
+        except Exception:
+            pass
+
+    # 1. Proxy / WebSocket upgrade blocked by intermediate proxy
+    if (
+        "websocket upgrades are not allowed" in resp_body_lower
+        or "websocket upgrades are not allowed" in lower
+        or status_code == 407
+        or "proxy" in lower
+        or (status_code == 403 and not dg_error and not dg_request_id and "deepgram" not in resp_body_lower)
+    ):
+        return (
+            "DEEPGRAM_PROXY_ERROR",
+            "Kết nối WebSocket tới dịch vụ nhận diện giọng nói bị chặn bởi proxy trung gian. Vui lòng kiểm tra cấu hình mạng/proxy.",
+        )
+
+    # 2. Authentication error (401 or explicit invalid credentials)
+    if status_code == 401 or "401" in lower or "unauthorized" in lower or "invalid credentials" in lower:
         return (
             "DEEPGRAM_AUTH_ERROR",
-            "Deepgram API Key không hợp lệ hoặc đã hết hạn (401/403). Vui lòng kiểm tra DEEPGRAM_API_KEY.",
+            "Lỗi xác thực Deepgram API Key (401). Vui lòng kiểm tra lại DEEPGRAM_API_KEY.",
         )
-    if "402" in lower or "insufficient" in lower or "payment required" in lower or "credit" in lower:
+
+    # 3. Model / scope permission error (403 from Deepgram with dg-error / insufficient permissions)
+    if (
+        status_code == 403
+        or "403" in lower
+        or "insufficient_permissions" in resp_body_lower
+        or "forbidden" in lower
+    ):
+        detail = dg_error or resp_body or raw
+        return (
+            "DEEPGRAM_MODEL_PERMISSION_ERROR",
+            f"Deepgram API Key không có quyền truy cập model hoặc tính năng streaming (403): {sanitize_error_text(detail, api_key)}",
+        )
+
+    # 4. Quota / billing exhausted (402)
+    if status_code == 402 or "402" in lower or "payment required" in lower or "insufficient" in lower or "credit" in lower:
         return (
             "DEEPGRAM_QUOTA_EXCEEDED",
-            "Tài khoản Deepgram đã hết credit/quota (402). Vui lòng nạp thêm credit hoặc đổi key.",
+            "Tài khoản Deepgram đã hết hạn mức/credit (402). Vui lòng nạp thêm credit hoặc đổi API key.",
         )
-    if "429" in lower or "too many requests" in lower or "rate limit" in lower:
+
+    # 5. Rate limit (429)
+    if status_code == 429 or "429" in lower or "too many requests" in lower or "rate limit" in lower:
         return (
             "DEEPGRAM_RATE_LIMIT",
             "Vượt quá giới hạn kết nối đồng thời của Deepgram (429). Vui lòng thử lại sau vài giây.",
         )
-    if "400" in lower or "bad request" in lower or "unsupported" in lower:
+
+    # 6. Bad parameters (400)
+    if status_code == 400 or "400" in lower or "bad request" in lower or "unsupported" in lower:
         return (
             "DEEPGRAM_BAD_PARAMS",
             f"Tham số cấu hình Deepgram không hợp lệ (400): {raw}",
         )
-    if "enotfound" in lower or "getaddrinfo" in lower or "timed out" in lower or "timeout" in lower:
+
+    # 7. Network / DNS / timeout
+    if "enotfound" in lower or "getaddrinfo" in lower or "timed out" in lower or "timeout" in lower or "connection refused" in lower:
         return (
             "DEEPGRAM_NETWORK_ERROR",
             f"Không thể kết nối tới Deepgram API (lỗi mạng/DNS/timeout): {raw}",
         )
-    return ("DEEPGRAM_ERROR", f"Lỗi Deepgram streaming: {raw}")
+
+    # 8. WebSocket handshake failure
+    if "handshake" in lower or "invalidstatus" in lower or "upgrade" in lower:
+        return (
+            "DEEPGRAM_HANDSHAKE_ERROR",
+            f"Lỗi bắt tay WebSocket tới Deepgram: {raw}",
+        )
+
+    return ("DEEPGRAM_ERROR", f"Lỗi dịch vụ nhận diện giọng nói Deepgram: {raw}")
 
 
 def _parse_bool(val: str | None, default: bool) -> bool:
@@ -282,6 +344,7 @@ async def proxy_deepgram_live(client_ws: WebSocket, settings: Settings) -> None:
         async with websockets.connect(
             dg_url,
             additional_headers={"Authorization": f"Token {api_key}"},
+            proxy=None,
             open_timeout=10,
             ping_interval=20,
             ping_timeout=20,
