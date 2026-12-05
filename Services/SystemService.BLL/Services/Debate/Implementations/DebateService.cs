@@ -601,11 +601,8 @@ namespace SystemService.BLL.Services.Debate.Implementations
                     return ApiResponse<DebateSessionResponse>.FailureResponse(DebatePreparation.InProgressMessage, new ApiErrorDetail(DebateErrorCodes.PreparationInProgress));
                 }
 
-                // 2v2 has 4 speakers per round and does not follow DebateTurnOrder; keep its original logic.
-                if (!IsOneVsOne(session))
-                {
-                    return await SubmitTeamArgumentAsync(userId, sessionId, session, participant, request, transaction, cancellationToken);
-                }
+                // Both 1v1 and 2v2 use 2 turns per round (DebateTurnOrder: 1 PRO turn + 1 CON turn per round).
+                // In 2v2, both teammates on the active side share the same turn & timer and may alternate mic.
 
                 int submittedCount = CountArguments(session);
                 var nextTurn = DebateTurnOrder.GetNextTurn(submittedCount);
@@ -2061,31 +2058,10 @@ namespace SystemService.BLL.Services.Debate.Implementations
         /// checked that this viewer is staff (GetSessionDetailsAsync): every other response is safe by default.</param>
         private DebateSessionResponse MapToSessionResponse(DebateSession session, int currentUserId, bool revealTopic = false)
         {
-            DebateRound? currentRound;
-            var currentTurnSide = DebateSide.PRO;
-            int? currentTurnIndex = null;
-
-            if (IsOneVsOne(session))
-            {
-                var nextTurn = DebateTurnOrder.GetNextTurn(CountArguments(session));
-                currentRound = nextTurn == null ? null : session.DebateRounds.FirstOrDefault(r => r.RoundNumber == nextTurn.RoundNumber);
-                if (nextTurn != null)
-                {
-                    currentTurnSide = nextTurn.Side;
-                    currentTurnIndex = nextTurn.TurnIndex;
-                }
-            }
-            else
-            {
-                int maxArgs = GetMaxArgsPerRound(session);
-                currentRound = session.DebateRounds.OrderBy(r => r.RoundNumber).FirstOrDefault(r => r.Arguments.Count < maxArgs);
-
-                if (currentRound != null && currentRound.Arguments.Any())
-                {
-                    var lastSubmittedSide = currentRound.Arguments.Last().Participant.Side;
-                    currentTurnSide = lastSubmittedSide == DebateSide.PRO ? DebateSide.CON : DebateSide.PRO;
-                }
-            }
+            var nextTurn = DebateTurnOrder.GetNextTurn(CountArguments(session));
+            DebateRound? currentRound = nextTurn == null ? null : session.DebateRounds.FirstOrDefault(r => r.RoundNumber == nextTurn.RoundNumber);
+            var currentTurnSide = nextTurn?.Side ?? DebateSide.PRO;
+            int? currentTurnIndex = nextTurn?.TurnIndex;
 
             var now = DateTime.UtcNow;
             bool isPreparing = DebatePreparation.IsPreparing(session, now);
