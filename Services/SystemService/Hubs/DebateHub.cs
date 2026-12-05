@@ -294,6 +294,90 @@ namespace SystemService.Hubs
             };
         }
 
+        /// <summary>
+        /// 2v2 Round 3 (Closing) speaker vote during the 1-minute preparation before Round 3.
+        /// Both teammates on a side discuss and vote; unanimous vote locks the speaker immediately.
+        /// If preparation ends without consensus, DebateService randomly selects 1 of the 2 teammates.
+        /// </summary>
+        public async Task<object> VoteRound3Speaker(int sessionId, int candidateUserId)
+        {
+            var userId = GetUserId();
+            if (!userId.HasValue)
+            {
+                return new { ok = false, message = "Unauthorized." };
+            }
+
+            var session = await _debateRepository.GetSessionWithDetailsAsync(sessionId);
+            if (session == null)
+            {
+                return new { ok = false, message = "Không tìm thấy phòng tranh biện." };
+            }
+
+            if (session.Status != SystemService.DAL.Entities.Debate.Enums.SessionStatus.InProgress)
+            {
+                return new { ok = false, message = "Trận đấu chưa bắt đầu hoặc đã kết thúc." };
+            }
+
+            var me = session.Participants.FirstOrDefault(p => p.UserId == userId.Value);
+            if (me == null)
+            {
+                return new { ok = false, message = "Bạn không phải thí sinh trong phòng này." };
+            }
+
+            const int teamArgsPerRound = 2;
+            var currentRound = session.DebateRounds
+                .OrderBy(r => r.RoundNumber)
+                .FirstOrDefault(r => r.Arguments.Count < teamArgsPerRound);
+
+            if (currentRound == null || currentRound.RoundNumber != 3)
+            {
+                return new { ok = false, message = "Chỉ có thể bỏ phiếu chọn người nói trong thời gian chuẩn bị Vòng 3 (Kết luận)." };
+            }
+
+            if (!DebatePreparation.IsPreparing(session, DateTime.UtcNow))
+            {
+                return new { ok = false, message = "Đã hết thời gian chuẩn bị Vòng 3, không thể đổi phiếu." };
+            }
+
+            var sideMembers = session.Participants
+                .Where(p => p.Side == me.Side &&
+                            p.ParticipantType != SystemService.DAL.Entities.Debate.Enums.ParticipantType.AI &&
+                            p.UserId.HasValue)
+                .ToList();
+
+            var candidate = sideMembers.FirstOrDefault(p => p.UserId == candidateUserId);
+            if (candidate == null)
+            {
+                return new { ok = false, message = "Ứng viên phải thuộc cùng phe với bạn." };
+            }
+
+            var (votes, selectedId, wasRandom) = SystemService.BLL.Services.Debate.Implementations.DebateService
+                .RecordRound3Vote(sessionId, me.Side, userId.Value, candidateUserId, sideMembers.Count);
+
+            var selectedName = selectedId.HasValue
+                ? sideMembers.FirstOrDefault(p => p.UserId == selectedId.Value)?.User?.FullName
+                : null;
+
+            await Clients.Group(GetGroupName(sessionId)).SendAsync("TeamRound3VoteUpdated", new
+            {
+                SessionId = sessionId,
+                Side = me.Side.ToString(),
+                Votes = votes,
+                SelectedSpeakerUserId = selectedId,
+                SelectedSpeakerName = selectedName,
+                WasRandom = wasRandom
+            });
+
+            return new
+            {
+                ok = true,
+                votes,
+                selectedSpeakerUserId = selectedId,
+                selectedSpeakerName = selectedName,
+                wasRandom
+            };
+        }
+
         public async Task SendTypingStatus(int sessionId, bool isTyping)
         {
             if (!await IsDebaterInAsync(sessionId))
