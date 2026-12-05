@@ -241,6 +241,12 @@ namespace SystemService.Hubs
                 return new { ok = false, message = "Tất cả các vòng đã hoàn thành." };
             }
 
+            // Active mic handoff is only available in Round 1 (Opening) and is strictly one-way (no passing back and forth).
+            if (currentRound.RoundNumber != 1)
+            {
+                return new { ok = false, message = "Chỉ được nhường mic cho đồng đội ở Vòng 1 (Mở đầu)." };
+            }
+
             var expectedSide = SystemService.DAL.Entities.Debate.Enums.DebateSide.PRO;
             if (currentRound.Arguments.Any())
             {
@@ -255,12 +261,11 @@ namespace SystemService.Hubs
                 return new { ok = false, message = "Hiện không phải lượt của phe bạn." };
             }
 
-            // Cannot re-pass if already handed off to the teammate (or if this turn is already locked to the teammate)
-            var (currentExpectedId, _, _) = SystemService.BLL.Services.Debate.Implementations.DebateService
-                .ResolveExpected2v2Speaker(session, currentRound.RoundNumber, expectedSide);
-            if (currentExpectedId.HasValue && currentExpectedId.Value != userId.Value)
+            // Strictly one-way: once handed off in Round 1, cannot be passed back and forth.
+            if (SystemService.BLL.Services.Debate.Implementations.DebateService
+                .TryGetTeamTurnHandedOffSpeaker(sessionId, currentRound.RoundNumber, expectedSide, out _))
             {
-                return new { ok = false, message = "Lượt này đã được giao cho đồng đội của bạn." };
+                return new { ok = false, message = "Lượt này đã nhường mic cho đồng đội rồi, không thể nhường qua lại." };
             }
 
             SystemService.BLL.Services.Debate.Implementations.DebateService
