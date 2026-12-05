@@ -133,9 +133,13 @@ namespace SystemService.BLL.Services.AI.Implementations
                 "   - Công nghệ (technology): AI, mạng xã hội, an ninh mạng, chuyển đổi số, tự động hóa, thiết bị số, phần mềm.\n" +
                 "   - Xã hội (society): chính sách công, môi trường, giao thông đô thị, lao động, pháp luật, bình đẳng, truyền thông, sức khỏe cộng đồng tầm vĩ mô (KHÔNG tính chuyện ăn vặt cá nhân).\n" +
                 "Nếu câu nhập quá tầm phào, không mang tính học thuật hoặc lạc khỏi danh mục đã chọn -> BẮT BUỘC trả isValid: false.\n" +
-                "BẮT BUỘC viết trường 'reason' và 'suggestedMotion' hoàn toàn bằng TIẾNG VIỆT có dấu (tuyệt đối không viết tiếng Anh).\n" +
+                "QUY TẮC CHO 'suggestedMotion' (RẤT QUAN TRỌNG):\n" +
+                "- Mặc định để chuỗi rỗng \"\". KHÔNG tự bịa chủ đề ngẫu nhiên.\n" +
+                "- BẮT BUỘC để \"\" nếu câu người dùng nhập là spam, vô nghĩa, chuyện ăn uống/đời thường, hoặc lạc hoàn toàn khỏi danh mục đã chọn.\n" +
+                "- CHỈ điền 'suggestedMotion' khi người dùng THỰC SỰ có ý định tranh biện đúng danh mục đã chọn nhưng diễn đạt chưa chuẩn (ví dụ: viết thành câu hỏi, quá ngắn, hoặc chưa rõ lập trường). Khi đó hãy viết lại sát ý gốc thành ĐÚNG 1 câu khẳng định chuẩn tranh biện (8-22 từ, rõ 2 phe Ủng hộ/Phản đối, KHÔNG viết dạng câu hỏi có dấu '?', KHÔNG thêm tiền tố như 'Xem xét đề xuất:' hay dấu ngoặc kép).\n" +
+                "BẮT BUỘC viết trường 'reason' (1 câu ngắn gọn, kết thúc bằng dấu chấm) và 'suggestedMotion' hoàn toàn bằng TIẾNG VIỆT có dấu.\n" +
                 "CHỈ trả về đúng 1 JSON object:\n" +
-                "{\"isValid\": true/false, \"reason\": \"lý do ngắn gọn bằng tiếng Việt nếu false, rỗng nếu true\", \"suggestedMotion\": \"gợi ý 1 kiến nghị tranh biện học thuật chuẩn bằng tiếng Việt cùng danh mục nếu false, rỗng nếu true\"}";
+                "{\"isValid\": true/false, \"reason\": \"lý do ngắn gọn bằng tiếng Việt nếu false, rỗng nếu true\", \"suggestedMotion\": \"câu khẳng định viết lại sát ý gốc nếu đúng chủ đề nhưng chưa chuẩn; ngược lại BẮT BUỘC để rỗng\"}";
 
             var userPrompt = $"Danh mục người dùng chọn: {categoryLabel} ({categoryCode})\nKiến nghị người dùng nhập: \"{motion.Trim()}\"";
 
@@ -189,14 +193,19 @@ namespace SystemService.BLL.Services.AI.Implementations
                 }
 
                 var reason = root.TryGetProperty("reason", out var reasonProp) ? reasonProp.GetString()?.Trim() : null;
-                var suggested = root.TryGetProperty("suggestedMotion", out var sugProp) ? sugProp.GetString()?.Trim() : null;
+                var rawSuggested = root.TryGetProperty("suggestedMotion", out var sugProp) ? sugProp.GetString()?.Trim() : null;
+                var suggested = SanitizeSuggestedMotion(rawSuggested);
 
                 var message = !string.IsNullOrWhiteSpace(reason)
                     ? reason
                     : "Kiến nghị chưa phù hợp để tranh biện trong phạm vi 3 lĩnh vực (Giáo dục, Công nghệ, Xã hội).";
+                if (!message.EndsWith('.') && !message.EndsWith('!') && !message.EndsWith('?'))
+                {
+                    message += ".";
+                }
                 if (!string.IsNullOrWhiteSpace(suggested))
                 {
-                    message = $"{message} Gợi ý kiến nghị: \"{suggested}\"";
+                    message = $"{message} Gợi ý viết lại: \"{suggested}\"";
                 }
 
                 return new MotionValidationResult(false, message, suggested);
@@ -206,6 +215,36 @@ namespace SystemService.BLL.Services.AI.Implementations
                 _logger.LogWarning(ex, "Groq motion validator unavailable/timed out; falling back to Layer 1 heuristic.");
                 return new MotionValidationResult(true);
             }
+        }
+
+        private static string? SanitizeSuggestedMotion(string? raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return null;
+
+            var cleaned = raw.Trim();
+            // Strip common LLM wrapper prefixes
+            string[] prefixes = ["Xem xét đề xuất:", "Gợi ý kiến nghị:", "Gợi ý viết lại:", "Gợi ý:", "Kiến nghị:"];
+            foreach (var p in prefixes)
+            {
+                if (cleaned.StartsWith(p, StringComparison.OrdinalIgnoreCase))
+                {
+                    cleaned = cleaned[p.Length..].Trim();
+                }
+            }
+
+            // Strip surrounding quotes
+            cleaned = cleaned.Trim('"', '\'', '“', '”', ' ');
+            if (cleaned.Length < 15 || cleaned.Length > 160) return null;
+
+            // Reject question-style suggestions (a debate motion must be a clear affirmative statement)
+            if (cleaned.EndsWith('?') ||
+                cleaned.StartsWith("Có nên ", StringComparison.OrdinalIgnoreCase) ||
+                cleaned.StartsWith("Liệu ", StringComparison.OrdinalIgnoreCase))
+            {
+                return null;
+            }
+
+            return cleaned;
         }
     }
 }
