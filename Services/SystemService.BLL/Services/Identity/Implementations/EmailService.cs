@@ -26,7 +26,7 @@ namespace SystemService.BLL.Services.Identity.Implementations
             var smtpServer = _configuration["EmailSettings:SmtpServer"] ?? "smtp.gmail.com";
             var smtpPort = int.TryParse(_configuration["EmailSettings:SmtpPort"], out int port) ? port : 587;
             var senderEmail = _configuration["EmailSettings:SenderEmail"] ?? "noreply@aidebate.com";
-            var senderName = _configuration["EmailSettings:SenderName"] ?? "AI Debate Platform";
+            var senderName = _configuration["EmailSettings:SenderName"] ?? "Nền tảng Tranh biện AI (ADPP)";
             var username = _configuration["EmailSettings:Username"];
             var password = _configuration["EmailSettings:Password"];
             var enableSsl = bool.TryParse(_configuration["EmailSettings:EnableSsl"], out bool ssl) && ssl;

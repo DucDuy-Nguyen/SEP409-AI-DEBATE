@@ -34,7 +34,7 @@ namespace SystemService.BLL.Services.Identity.Implementations
                 var existingUser = await _userRepository.GetByEmailAsync(normalizedEmail, cancellationToken);
                 if (existingUser != null && existingUser.IsEmailVerified)
                 {
-                    return ApiResponse<object>.FailureResponse("Email is already registered and verified.");
+                    return ApiResponse<object>.FailureResponse("Email này đã được đăng ký và xác thực.");
                 }
             }
             else if (normalizedType.Equals("ForgotPassword", StringComparison.OrdinalIgnoreCase))
@@ -42,12 +42,12 @@ namespace SystemService.BLL.Services.Identity.Implementations
                 var user = await _userRepository.GetByEmailAsync(normalizedEmail, cancellationToken);
                 if (user == null)
                 {
-                    return ApiResponse<object>.FailureResponse("User with this email does not exist.");
+                    return ApiResponse<object>.FailureResponse("Không tìm thấy tài khoản với địa chỉ email này.");
                 }
             }
             else
             {
-                return ApiResponse<object>.FailureResponse("Invalid OTP type. Allowed types are Registration and ForgotPassword.");
+                return ApiResponse<object>.FailureResponse("Loại yêu cầu OTP không hợp lệ.");
             }
 
             var code = RandomNumberGenerator.GetInt32(100000, 1000000).ToString("D6");
@@ -62,7 +62,7 @@ namespace SystemService.BLL.Services.Identity.Implementations
 
             await _emailService.SendOtpEmailAsync(normalizedEmail, code, purposeDisplay, cancellationToken);
 
-            return ApiResponse<object>.SuccessResponse(new { }, $"OTP code sent successfully to {normalizedEmail}. Valid for 5 minutes.");
+            return ApiResponse<object>.SuccessResponse(new { }, $"Đã gửi mã OTP thành công đến {normalizedEmail}. Mã có hiệu lực trong 5 phút.");
         }
 
         public async Task<ApiResponse<object>> VerifyOtpAsync(string email, string code, string type, CancellationToken cancellationToken = default)
@@ -70,10 +70,10 @@ namespace SystemService.BLL.Services.Identity.Implementations
             var cachedOtp = await _otpCacheService.GetOtpAsync(email, type, cancellationToken);
             if (cachedOtp == null || !string.Equals(cachedOtp.Code, code.Trim(), StringComparison.Ordinal))
             {
-                return ApiResponse<object>.FailureResponse("Invalid or expired OTP code.");
+                return ApiResponse<object>.FailureResponse("Mã OTP không chính xác hoặc đã hết hạn. Vui lòng kiểm tra lại hoặc yêu cầu mã mới.");
             }
 
-            return ApiResponse<object>.SuccessResponse(new { Verified = true }, "OTP code is valid.");
+            return ApiResponse<object>.SuccessResponse(new { Verified = true }, "Mã OTP hợp lệ.");
         }
 
         public async Task<bool> ValidateAndConsumeOtpAsync(string email, string code, string type, CancellationToken cancellationToken = default)
