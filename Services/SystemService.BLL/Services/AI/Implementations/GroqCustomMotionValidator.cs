@@ -18,7 +18,7 @@ namespace SystemService.BLL.Services.AI.Implementations
     public sealed class GroqCustomMotionValidator : ICustomMotionValidator
     {
         private const string GroqChatCompletionsUrl = "https://api.groq.com/openai/v1/chat/completions";
-        private const string DefaultModel = "llama-3.3-70b-versatile";
+        private const string DefaultModel = "openai/gpt-oss-120b";
         private static readonly TimeSpan GroqTimeout = TimeSpan.FromSeconds(6);
 
         private static readonly Regex RepeatedCharRegex = new(@"(.)\1{3,}", RegexOptions.Compiled);
@@ -133,8 +133,9 @@ namespace SystemService.BLL.Services.AI.Implementations
                 "   - Công nghệ (technology): AI, mạng xã hội, an ninh mạng, chuyển đổi số, tự động hóa, thiết bị số, phần mềm.\n" +
                 "   - Xã hội (society): chính sách công, môi trường, giao thông đô thị, lao động, pháp luật, bình đẳng, truyền thông, sức khỏe cộng đồng tầm vĩ mô (KHÔNG tính chuyện ăn vặt cá nhân).\n" +
                 "Nếu câu nhập quá tầm phào, không mang tính học thuật hoặc lạc khỏi danh mục đã chọn -> BẮT BUỘC trả isValid: false.\n" +
+                "BẮT BUỘC viết trường 'reason' và 'suggestedMotion' hoàn toàn bằng TIẾNG VIỆT có dấu (tuyệt đối không viết tiếng Anh).\n" +
                 "CHỈ trả về đúng 1 JSON object:\n" +
-                "{\"isValid\": true/false, \"reason\": \"lý do ngắn gọn bằng tiếng Việt nếu false, rỗng nếu true\", \"suggestedMotion\": \"gợi ý 1 kiến nghị tranh biện học thuật chuẩn cùng danh mục nếu false, rỗng nếu true\"}";
+                "{\"isValid\": true/false, \"reason\": \"lý do ngắn gọn bằng tiếng Việt nếu false, rỗng nếu true\", \"suggestedMotion\": \"gợi ý 1 kiến nghị tranh biện học thuật chuẩn bằng tiếng Việt cùng danh mục nếu false, rỗng nếu true\"}";
 
             var userPrompt = $"Danh mục người dùng chọn: {categoryLabel} ({categoryCode})\nKiến nghị người dùng nhập: \"{motion.Trim()}\"";
 
@@ -149,7 +150,8 @@ namespace SystemService.BLL.Services.AI.Implementations
                 {
                     model,
                     temperature = 0.0,
-                    max_tokens = 220,
+                    reasoning_effort = "low",
+                    max_completion_tokens = 600,
                     response_format = new { type = "json_object" },
                     messages = new[]
                     {
