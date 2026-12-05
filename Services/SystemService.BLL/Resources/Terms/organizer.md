@@ -4,12 +4,14 @@ Bạn phải đọc hết và xác nhận quy định này trước khi tạo gi
 
 ADPP cho phép ban tổ chức tự mở giải tranh biện. Mọi giải phải được quản trị viên duyệt trước khi công khai, và ADPP không giữ tiền của bất kỳ ai tham gia.
 
-## 1. Tài khoản ban tổ chức
+## 1. Tài khoản ban tổ chức và xác minh 2 bậc
 
 - Bạn tổ chức giải bằng tài khoản ban tổ chức và chịu trách nhiệm về mọi giải tạo từ tài khoản này.
-- Thông tin tổ chức bạn khai (tên tổ chức, số điện thoại, email liên hệ) phải chính xác và liên lạc được.
+- **Xác minh Bậc 1 (Tư cách tổ chức giải — bắt buộc):** Bạn phải hoàn tất xác minh Bậc 1 và được quản trị viên phê duyệt trước khi tạo giải đấu, gửi duyệt giải hoặc mua gói Organizer.
+- **Xác minh Bậc 2 (Thẩm quyền Giám khảo — tùy chọn):** Nếu muốn trực tiếp chấm điểm thủ công, ghi đè kết quả AI hoặc nhận lời mời làm Giám khảo cho các giải đấu khác, bạn cần nộp bổ sung hồ sơ năng lực chuyên môn và ký cam kết công tâm để được cấp Bậc 2.
+- Thông tin tổ chức bạn khai (tên tổ chức, người đại diện, số điện thoại, email liên hệ) phải chính xác và liên lạc được.
 - Tài khoản ban tổ chức không dùng để thi. Muốn vừa thi vừa tổ chức, bạn phải dùng hai tài khoản khác nhau.
-- Tổ chức giải ma, không trao thưởng như đã cam kết hoặc đăng nội dung sai lệch sẽ bị khóa quyền tạo giải.
+- Tổ chức giải ma, không trao thưởng như đã cam kết hoặc đăng nội dung sai lệch sẽ bị thu hồi xác minh hoặc khóa quyền tạo giải.
 
 ## 2. Tạo giải và xét duyệt
 
@@ -38,7 +40,10 @@ ADPP cho phép ban tổ chức tự mở giải tranh biện. Mọi giải phả
 
 ## 5. Giám khảo, chấm điểm và thi đấu công bằng
 
-- AI chấm điểm để tham khảo. Giám khảo xem toàn bộ trận cùng điểm AI rồi quyết định kết quả cuối cùng.
+- AI chấm điểm để hỗ trợ và tham khảo.
+- Tài khoản chỉ đạt **Bậc 1** chỉ được chốt kết quả theo điểm AI Evaluator, không có quyền chấm tay hoặc ghi đè điểm AI.
+- Chỉ tài khoản đạt **Bậc 2 (Giám khảo)** mới có quyền chấm điểm thủ công, ghi đè điểm AI (kèm lý do chuyên môn và lưu nhật ký kiểm toán) và mới được mời làm Giám khảo cho các giải đấu trên hệ thống.
+- Khi kết quả AI giữa hai bên chênh lệch không quá **0,5 điểm** (hòa) hoặc AI chấm lỗi, bắt buộc phải có **Giám khảo Bậc 2** chấm phân định. Chủ giải Bậc 1 nên mời và phân công sẵn Giám khảo Bậc 2 trước khi mở phiên thi đấu.
 - Giám khảo có quan hệ quen biết với một thí sinh phải khai báo và không được chấm trận có thí sinh đó.
 - Bạn xử lý thí sinh vi phạm theo thang: cảnh cáo, xử thua trận, loại khỏi giải. Khóa tài khoản do ADPP quyết định.
 
@@ -51,7 +56,7 @@ ADPP cho phép ban tổ chức tự mở giải tranh biện. Mọi giải phả
 
 - Bạn chỉ dùng thông tin của thí sinh để tổ chức giải, không dùng vào mục đích khác và không chia sẻ cho bên thứ ba.
 - Bạn không được thu thập thêm dữ liệu cá nhân của thí sinh ngoài nền tảng.
-- ADPP xử lý dữ liệu cá nhân theo Luật Bảo vệ dữ liệu cá nhân 2025.
+- ADPP không yêu cầu thu thập giấy tờ định danh nhạy cảm (CCCD/Hộ chiếu) cho xác minh Bậc 1; mọi hồ sơ xác minh được lưu trữ bảo mật và xử lý theo Nghị định 13/2023/NĐ-CP và Luật Bảo vệ dữ liệu cá nhân 2025.
 
 ## 8. Quyền của ADPP
 

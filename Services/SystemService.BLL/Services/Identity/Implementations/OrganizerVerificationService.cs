@@ -252,6 +252,29 @@ namespace SystemService.BLL.Services.Identity.Implementations
                 throw;
             }
 
+            // Notify all active Admins in realtime (DB + SignalR "NotificationCreated")
+            var adminIds = await _db.Users.AsNoTracking()
+                .Where(u => u.IsActive && u.UserRoles.Any(ur => ur.Role.RoleName == "Admin"))
+                .Select(u => u.UserId)
+                .ToListAsync(ct);
+            if (adminIds.Count > 0)
+            {
+                var tierLabel = entity.RequestJudgingAuthority
+                    ? (alreadyTier1Verified ? "nâng cấp Bậc 2 (Giám khảo)" : "Bậc 1 + Bậc 2 (Giám khảo)")
+                    : "Bậc 1 (Tổ chức giải)";
+                var displayOrg = !string.IsNullOrWhiteSpace(entity.OrganizationName)
+                    ? entity.OrganizationName
+                    : entity.RepresentativeName;
+                await NotifyManySafeAsync(
+                    adminIds,
+                    "ORGANIZER_VERIFICATION_SUBMITTED",
+                    "Hồ sơ xác minh Organizer mới",
+                    $"{displayOrg} ({user.Email}) vừa nộp hồ sơ xác minh {tierLabel}.",
+                    "/admin/organizer-verifications",
+                    new { requestId = entity.RequestId, userId = user.UserId, requestJudgingAuthority = entity.RequestJudgingAuthority },
+                    ct);
+            }
+
             return ApiResponse<OrganizerVerificationRequestDto>.SuccessResponse(
                 MapRequest(entity, user),
                 "Đã nộp hồ sơ xác minh thành công. Quản trị viên sẽ xem xét trong vòng 24–48 giờ.");
@@ -409,11 +432,13 @@ namespace SystemService.BLL.Services.Identity.Implementations
 
             await NotifySafeAsync(
                 row.UserId,
+                "ORGANIZER_VERIFICATION_APPROVED",
                 "Hồ sơ Organizer đã được phê duyệt",
                 grantJudging
                     ? "Chúc mừng! Tài khoản của bạn đã chính thức trở thành Organizer đã xác minh kèm thẩm quyền Giám khảo chấm điểm Debate."
                     : "Chúc mừng! Tài khoản của bạn đã chính thức trở thành Organizer đã xác minh và có thể tạo giải đấu ngay bây giờ.",
                 "/organizer/verification",
+                new { requestId = row.RequestId, canJudgeMatches = row.User.CanJudgeMatches },
                 ct);
 
             return ApiResponse<OrganizerVerificationRequestDto>.SuccessResponse(
@@ -458,9 +483,11 @@ namespace SystemService.BLL.Services.Identity.Implementations
 
             await NotifySafeAsync(
                 row.UserId,
+                "ORGANIZER_VERIFICATION_NEED_REVISION",
                 "Hồ sơ Organizer cần bổ sung giấy tờ",
                 $"Quản trị viên yêu cầu bổ sung hồ sơ xác minh: {row.ReviewNote}",
                 "/organizer/verification",
+                new { requestId = row.RequestId },
                 ct);
 
             return ApiResponse<OrganizerVerificationRequestDto>.SuccessResponse(
@@ -505,9 +532,11 @@ namespace SystemService.BLL.Services.Identity.Implementations
 
             await NotifySafeAsync(
                 row.UserId,
+                "ORGANIZER_VERIFICATION_REJECTED",
                 "Hồ sơ xác minh Organizer bị từ chối",
                 $"Lý do từ chối: {row.ReviewNote}. Bạn có thể chuẩn bị lại giấy tờ hợp lệ và nộp lại hồ sơ.",
                 "/organizer/verification",
+                new { requestId = row.RequestId },
                 ct);
 
             return ApiResponse<OrganizerVerificationRequestDto>.SuccessResponse(
@@ -537,9 +566,11 @@ namespace SystemService.BLL.Services.Identity.Implementations
 
             await NotifySafeAsync(
                 targetUserId,
+                "ORGANIZER_VERIFICATION_REVOKED",
                 "Trạng thái Organizer đã xác minh bị thu hồi",
                 $"Quản trị viên đã thu hồi xác minh Organizer của bạn. Lý do: {request.Reason.Trim()}",
                 "/organizer/verification",
+                new { targetUserId },
                 ct);
 
             return ApiResponse<object>.SuccessResponse(
@@ -567,12 +598,22 @@ namespace SystemService.BLL.Services.Identity.Implementations
             catch { /* audit failure should not break verification flow */ }
         }
 
-        private async Task NotifySafeAsync(int userId, string title, string body, string link, CancellationToken ct)
+        private async Task NotifySafeAsync(int userId, string type, string title, string body, string link, object? data, CancellationToken ct)
         {
             if (_notifications == null) return;
             try
             {
-                await _notifications.NotifyAsync(userId, new NotificationMessage("ORGANIZER_VERIFICATION", title, body, link), ct);
+                await _notifications.NotifyAsync(userId, new NotificationMessage(type, title, body, link, data), ct);
+            }
+            catch { /* notification failure should not break verification flow */ }
+        }
+
+        private async Task NotifyManySafeAsync(IEnumerable<int> userIds, string type, string title, string body, string link, object? data, CancellationToken ct)
+        {
+            if (_notifications == null) return;
+            try
+            {
+                await _notifications.NotifyAsync(userIds, new NotificationMessage(type, title, body, link, data), ct);
             }
             catch { /* notification failure should not break verification flow */ }
         }
