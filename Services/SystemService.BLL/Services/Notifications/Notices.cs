@@ -63,6 +63,10 @@ namespace SystemService.BLL.Services.Notifications
         public const string AiReportReady = "AI_REPORT_READY";
         /// <summary>Organizer and judges: the AI scored a competition match, its result waits for review.</summary>
         public const string MatchAiReviewReady = "COMPETITION_MATCH_AI_REVIEW_READY";
+        /// <summary>Tier-2 Organizer: invited to the judging panel of a competition.</summary>
+        public const string CompetitionJudgeAdded = "COMPETITION_JUDGE_ADDED";
+        /// <summary>Tier-2 Judge: assigned to judge a specific match.</summary>
+        public const string CompetitionMatchJudgeAssigned = "COMPETITION_MATCH_JUDGE_ASSIGNED";
 
         // Tournament certificates
         /// <summary>Learner: the organizer issued them a certificate.</summary>
@@ -396,6 +400,20 @@ namespace SystemService.BLL.Services.Notifications
             NotificationTypes.MatchAiReviewReady,
             "Trận đấu chờ duyệt kết quả",
             $"AI đã chấm xong một trận của giải \"{competitionTitle}\". Hãy xem lại và xác nhận kết quả.",
+            $"/organizer/competitions/{competitionId}/matches/{matchId}/review",
+            new { competitionId, matchId });
+
+        public static NotificationMessage CompetitionJudgeAdded(int competitionId, string competitionTitle) => new(
+            NotificationTypes.CompetitionJudgeAdded,
+            "Bạn được mời làm Giám khảo",
+            $"Ban tổ chức giải \"{competitionTitle}\" đã thêm bạn vào danh sách Giám khảo Bậc 2 của giải đấu.",
+            $"/organizer/competitions/{competitionId}?tab=sessions",
+            new { competitionId });
+
+        public static NotificationMessage CompetitionMatchJudgeAssigned(int competitionId, int matchId, string competitionTitle) => new(
+            NotificationTypes.CompetitionMatchJudgeAssigned,
+            "Bạn được phân công chấm trận đấu",
+            $"Ban tổ chức giải \"{competitionTitle}\" đã phân công bạn chấm một trận đấu.",
             $"/organizer/competitions/{competitionId}/matches/{matchId}/review",
             new { competitionId, matchId });
 

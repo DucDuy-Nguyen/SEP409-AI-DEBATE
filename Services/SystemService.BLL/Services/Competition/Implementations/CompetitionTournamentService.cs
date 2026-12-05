@@ -844,6 +844,12 @@ public sealed class CompetitionTournamentService : ICompetitionTournamentService
         }
         if (!await CompetitionStaff.IsOrganizerAsync(_db, judgeUserId, ct))
             return ApiResponse<object>.FailureResponse("Judge must be an active organizer (Organizer or Lecturer role, or someone who has created a competition).", CompetitionErrorCodes.Conflict);
+        var judgeUser = await _db.Users.AsNoTracking()
+            .Where(u => u.UserId == judgeUserId)
+            .Select(u => new { u.OrganizerVerificationStatus, u.CanJudgeMatches })
+            .FirstOrDefaultAsync(ct);
+        if (judgeUser != null && OrganizerVerificationStatuses.IsBlockedFromJudgingOverride(judgeUser.OrganizerVerificationStatus, judgeUser.CanJudgeMatches))
+            return ApiResponse<object>.FailureResponse("Giám khảo được phân công cần có xác minh Bậc 2 (Thẩm quyền chấm điểm).", CompetitionErrorCodes.Conflict);
         if (await IsMatchParticipantAsync(competition, match, judgeUserId, ct)
             || await CompetitionStaff.IsCompetitorAsync(_db, competitionId, judgeUserId, ct))
             return ApiResponse<object>.FailureResponse("Judge cannot score their own match.", CompetitionErrorCodes.Conflict);
@@ -853,6 +859,13 @@ public sealed class CompetitionTournamentService : ICompetitionTournamentService
         match.UpdatedAt = DateTime.UtcNow;
         await _db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
+
+        if (_notifications != null)
+        {
+            await _notifications.NotifyAsync(judgeUserId,
+                Notices.CompetitionMatchJudgeAssigned(competitionId, matchId, competition.Title), ct);
+        }
+
         return ApiResponse<object>.SuccessResponse(new { match.CompetitionMatchId, match.AssignedJudgeUserId });
     }
 

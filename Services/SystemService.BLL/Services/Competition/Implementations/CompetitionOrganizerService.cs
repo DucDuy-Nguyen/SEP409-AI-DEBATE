@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
 using SystemService.BLL.Common.Responses;
+using SystemService.BLL.DTOs.Identity;
 using SystemService.BLL.DTOs.Competition.Judge;
 using SystemService.BLL.DTOs.Competition.Organizer;
 using SystemService.BLL.DTOs.Competition.Tournament;
@@ -359,6 +360,9 @@ namespace SystemService.BLL.Services.Competition.Implementations
                 users = users.Where(u =>
                     (u.UserRoles.Any(ur => CompetitionStaff.OrganizerRoles.Contains(ur.Role.RoleName))
                         || _db.Competitions.Any(c => c.CreatedBy == u.UserId))
+                    && (string.IsNullOrEmpty(u.OrganizerVerificationStatus)
+                        || u.OrganizerVerificationStatus == OrganizerVerificationStatuses.None
+                        || (u.OrganizerVerificationStatus == OrganizerVerificationStatuses.Verified && u.CanJudgeMatches))
                     && !_db.CompetitionRegistrations.Any(r => r.CompetitionId == competitionId && r.UserId == u.UserId
                         && CompetitionStaff.ActiveRegistrationStatuses.Contains(r.Status))
                     && !_db.CompetitionTeams.Any(t => t.CompetitionId == competitionId
@@ -400,6 +404,8 @@ namespace SystemService.BLL.Services.Competition.Implementations
                 return Fail<CompetitionJudgeResponse>("The creator already judges every match.", CompetitionErrorCodes.Conflict);
             if (!user.IsActive || !await CompetitionStaff.IsOrganizerAsync(_db, user.UserId, ct))
                 return Fail<CompetitionJudgeResponse>("A judge must be an active organizer (Organizer or Lecturer role, or someone who has created a competition).", CompetitionErrorCodes.Conflict);
+            if (OrganizerVerificationStatuses.IsBlockedFromJudgingOverride(user.OrganizerVerificationStatus, user.CanJudgeMatches))
+                return Fail<CompetitionJudgeResponse>("Giám khảo được mời cần có xác minh Bậc 2 (Thẩm quyền chấm điểm).", CompetitionErrorCodes.Conflict);
             if (await CompetitionStaff.IsCompetitorAsync(_db, competitionId, user.UserId, ct))
                 return Fail<CompetitionJudgeResponse>("This user takes part in the competition and cannot judge it.", CompetitionErrorCodes.Conflict);
             if (await _db.CompetitionJudges.AnyAsync(j => j.CompetitionId == competitionId && j.UserId == user.UserId, ct))
@@ -409,6 +415,12 @@ namespace SystemService.BLL.Services.Competition.Implementations
             _db.CompetitionJudges.Add(judge);
             await _db.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);
+
+            if (_notifications != null)
+            {
+                await _notifications.NotifyAsync(user.UserId,
+                    Notices.CompetitionJudgeAdded(competitionId, competition.Title), ct);
+            }
 
             return ApiResponse<CompetitionJudgeResponse>.SuccessResponse(new CompetitionJudgeResponse
             {
