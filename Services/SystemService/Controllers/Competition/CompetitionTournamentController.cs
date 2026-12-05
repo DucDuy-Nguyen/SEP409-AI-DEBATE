@@ -67,10 +67,12 @@ public sealed class CompetitionTournamentController : ControllerBase
 
     [Authorize]
     [HttpPut("matches/{matchId:int}/judge")]
-    public async Task<IActionResult> AssignJudge(int competitionId, int matchId, [FromBody] AssignJudgeRequest request, CancellationToken ct)
+    public async Task<IActionResult> AssignJudge(int competitionId, int matchId, [FromBody] AssignJudgeRequest? request, CancellationToken ct)
     {
         if (ActorId is not int actor) return Unauthorized(ApiResponse<object>.FailureResponse("Unauthorized access."));
-        var result = await _service.AssignJudgeAsync(competitionId, matchId, actor, request.JudgeUserId, ct);
+        // null or <= 0 hands the match back to the competition creator (actor)
+        var targetJudgeId = request?.JudgeUserId is > 0 ? request.JudgeUserId.Value : actor;
+        var result = await _service.AssignJudgeAsync(competitionId, matchId, actor, targetJudgeId, ct);
         return result.Success ? Ok(result) : CompetitionHttpErrors.Map(this, result);
     }
 

@@ -70,7 +70,7 @@ public sealed record MatchTopicResponse(int TopicId, string Title);
 public sealed record MatchDebateSessionResponse(int DebateSessionId, string Status);
 public sealed record MatchSideResponse(string Side, int? UserId, string? DisplayName, int? TeamId, string? TeamName, IReadOnlyList<MatchMemberResponse> Members);
 public sealed record MatchMemberResponse(int UserId, string DisplayName);
-public sealed record AssignJudgeRequest(int JudgeUserId);
+public sealed record AssignJudgeRequest(int? JudgeUserId);
 
 /// <summary>PUT matches/{id}/schedule: the planned time (UTC); null clears it.</summary>
 public sealed record ScheduleMatchRequest(DateTime? ScheduledAt);
