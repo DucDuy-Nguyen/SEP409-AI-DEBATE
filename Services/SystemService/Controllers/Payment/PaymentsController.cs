@@ -3,7 +3,9 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using PayOS.Models.Webhooks;
 using System;
+using System.IO;
 using System.Security.Claims;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using SystemService.BLL.Common.Responses;
@@ -237,11 +239,81 @@ namespace SystemService.Controllers.Payment
             return Ok(result);
         }
 
+        [Authorize]
+        [HttpGet("providers")]
+        public IActionResult GetProviders()
+        {
+            var providers = _paymentService.GetPaymentProvidersAvailability();
+            return Ok(ApiResponse<PaymentProvidersResponse>.SuccessResponse(providers));
+        }
+
         [AllowAnonymous]
         [HttpPost("payos/webhook")]
         public async Task<IActionResult> PayOSWebhook([FromBody] Webhook webhook, CancellationToken cancellationToken)
         {
             var result = await _paymentService.ProcessPayOSWebhookAsync(webhook, cancellationToken);
+            if (!result.Success)
+            {
+                return BadRequest(result);
+            }
+            return Ok(result);
+        }
+
+        [AllowAnonymous]
+        [HttpPost("sepay/webhook")]
+        public async Task<IActionResult> SePayWebhook(CancellationToken cancellationToken)
+        {
+            Request.EnableBuffering();
+            string rawBody;
+            using (var reader = new StreamReader(Request.Body, Encoding.UTF8, detectEncodingFromByteOrderMarks: false, leaveOpen: true))
+            {
+                rawBody = await reader.ReadToEndAsync(cancellationToken);
+            }
+            if (Request.Body.CanSeek)
+            {
+                Request.Body.Position = 0;
+            }
+
+            var signature = Request.Headers["X-SePay-Signature"].ToString();
+            var timestamp = Request.Headers["X-SePay-Timestamp"].ToString();
+
+            var result = await _paymentService.ProcessSePayWebhookAsync(rawBody, signature, timestamp, cancellationToken);
+            if (!result.Success)
+            {
+                if (result.Code is "SEPAY_INVALID_SIGNATURE" or "SEPAY_DISABLED")
+                {
+                    return Unauthorized(result);
+                }
+                return BadRequest(result);
+            }
+            return Ok(result);
+        }
+
+        public sealed class ReconcileSePayRequest
+        {
+            public string? ProviderTransactionId { get; set; }
+            public string? Reason { get; set; }
+        }
+
+        [Authorize(Roles = "Admin")]
+        [HttpPost("admin/{paymentId:long}/reconcile-sepay")]
+        public async Task<IActionResult> ReconcileSePayPayment(
+            long paymentId,
+            [FromBody] ReconcileSePayRequest? request,
+            CancellationToken cancellationToken)
+        {
+            var userId = GetCurrentUserId();
+            if (!userId.HasValue)
+            {
+                return Unauthorized(ApiResponse<PaymentStatusResponse>.FailureResponse("Unauthorized access."));
+            }
+
+            var result = await _paymentService.ReconcileSePayPaymentAsync(
+                userId.Value,
+                paymentId,
+                request?.ProviderTransactionId,
+                request?.Reason,
+                cancellationToken);
             if (!result.Success)
             {
                 return BadRequest(result);
