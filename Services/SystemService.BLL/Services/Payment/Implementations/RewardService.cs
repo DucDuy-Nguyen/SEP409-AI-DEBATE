@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -25,6 +26,48 @@ namespace SystemService.BLL.Services.Payment.Implementations
 
         public const string RuleDailyLogin = "DAILY_LOGIN";
         public const string RuleFirstLogin = "FIRST_LOGIN";
+        public const long DailyStreakDay1Amount = 100;
+        public const long DailyStreakDay2PlusAmount = 200;
+
+        private static DateOnly TodayVnDate() => DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
+
+        private async Task<(bool ClaimedToday, int CurrentStreak, int NextStreakNumber, long TodayAmount, int StreakDayInWeek, List<DailyRewardStepDto> WeeklySteps)>
+            ComputeDailyStreakAsync(int userId, int ruleId, DateOnly today, CancellationToken ct)
+        {
+            var claimedKeys = (await _context.RewardClaims
+                .AsNoTracking()
+                .Where(c => c.UserId == userId && c.RuleId == ruleId)
+                .Select(c => c.ClaimKey)
+                .ToListAsync(ct))
+                .ToHashSet(StringComparer.Ordinal);
+
+            var todayKey = today.ToString("yyyy-MM-dd");
+            bool claimedToday = claimedKeys.Contains(todayKey);
+
+            int streakEndingYesterday = 0;
+            var cursor = today.AddDays(-1);
+            while (claimedKeys.Contains(cursor.ToString("yyyy-MM-dd")))
+            {
+                streakEndingYesterday++;
+                cursor = cursor.AddDays(-1);
+            }
+
+            int currentStreak = claimedToday ? streakEndingYesterday + 1 : streakEndingYesterday;
+            int nextStreakNumber = claimedToday ? currentStreak : streakEndingYesterday + 1;
+            long todayAmount = nextStreakNumber <= 1 ? DailyStreakDay1Amount : DailyStreakDay2PlusAmount;
+            int weekDayIndex = ((Math.Max(1, nextStreakNumber) - 1) % 7) + 1;
+            bool inSubsequentWeek = nextStreakNumber > 7;
+
+            var steps = Enumerable.Range(1, 7).Select(day => new DailyRewardStepDto
+            {
+                Day = day,
+                Amount = (inSubsequentWeek || day >= 2) ? DailyStreakDay2PlusAmount : DailyStreakDay1Amount,
+                Claimed = claimedToday ? day <= weekDayIndex : day < weekDayIndex,
+                IsToday = day == weekDayIndex,
+            }).ToList();
+
+            return (claimedToday, currentStreak, nextStreakNumber, todayAmount, weekDayIndex, steps);
+        }
 
         public RewardService(
             SystemDbContext context,
@@ -44,16 +87,22 @@ namespace SystemService.BLL.Services.Payment.Implementations
 
         public async Task<ApiResponse<RewardStatusResponse>> GetRewardStatusAsync(int userId, CancellationToken cancellationToken = default)
         {
-            var todayKey = DateTime.UtcNow.ToString("yyyy-MM-dd");
+            var today = TodayVnDate();
 
             var dailyRule = await _rewardRepository.GetActiveRuleByCodeAsync(RuleDailyLogin, cancellationToken);
             bool canClaimDaily = false;
             long dailyAmount = 0;
+            int currentStreak = 0;
+            int streakDayInWeek = 1;
+            var weeklySteps = new List<DailyRewardStepDto>();
             if (dailyRule != null)
             {
-                dailyAmount = dailyRule.CreditAmount;
-                bool alreadyClaimedToday = await _rewardRepository.HasClaimedAsync(userId, dailyRule.RuleId, todayKey, cancellationToken);
-                canClaimDaily = !alreadyClaimedToday;
+                var streak = await ComputeDailyStreakAsync(userId, dailyRule.RuleId, today, cancellationToken);
+                canClaimDaily = !streak.ClaimedToday;
+                dailyAmount = streak.TodayAmount;
+                currentStreak = streak.CurrentStreak;
+                streakDayInWeek = streak.StreakDayInWeek;
+                weeklySteps = streak.WeeklySteps;
             }
 
             var firstLoginRule = await _rewardRepository.GetActiveRuleByCodeAsync(RuleFirstLogin, cancellationToken);
@@ -77,7 +126,10 @@ namespace SystemService.BLL.Services.Payment.Implementations
                 DailyLoginAmount = dailyAmount,
                 CanClaimFirstLogin = canClaimFirst,
                 FirstLoginAmount = firstAmount,
-                RedeemDebatePassCost = redeemCost
+                RedeemDebatePassCost = redeemCost,
+                CurrentStreak = currentStreak,
+                StreakDayInWeek = streakDayInWeek,
+                WeeklySteps = weeklySteps,
             };
 
             return ApiResponse<RewardStatusResponse>.SuccessResponse(response);
@@ -91,12 +143,16 @@ namespace SystemService.BLL.Services.Payment.Implementations
                 return ApiResponse<RewardClaimResponse>.FailureResponse("Daily login reward is currently not active or not configured.");
             }
 
-            var todayKey = DateTime.UtcNow.ToString("yyyy-MM-dd");
-            var alreadyClaimed = await _rewardRepository.HasClaimedAsync(userId, rule.RuleId, todayKey, cancellationToken);
-            if (alreadyClaimed)
+            var today = TodayVnDate();
+            var todayKey = today.ToString("yyyy-MM-dd");
+            var streak = await ComputeDailyStreakAsync(userId, rule.RuleId, today, cancellationToken);
+            if (streak.ClaimedToday)
             {
-                return ApiResponse<RewardClaimResponse>.FailureResponse("Daily login reward has already been claimed for today.");
+                return ApiResponse<RewardClaimResponse>.FailureResponse("Bạn đã nhận điểm thưởng điểm danh hôm nay rồi.");
             }
+
+            long rewardAmount = streak.TodayAmount;
+            int claimedStreakDay = streak.NextStreakNumber;
 
             using var transaction = await _context.Database.BeginTransactionAsync(cancellationToken);
             try
@@ -113,7 +169,7 @@ namespace SystemService.BLL.Services.Payment.Implementations
                 if (duplicateCheck)
                 {
                     await transaction.RollbackAsync(cancellationToken);
-                    return ApiResponse<RewardClaimResponse>.FailureResponse("Daily login reward has already been claimed for today.");
+                    return ApiResponse<RewardClaimResponse>.FailureResponse("Bạn đã nhận điểm thưởng điểm danh hôm nay rồi.");
                 }
 
                 var claim = new RewardClaim
@@ -127,7 +183,7 @@ namespace SystemService.BLL.Services.Payment.Implementations
                 await _rewardRepository.CreateClaimAsync(claim, cancellationToken);
 
                 long balanceBefore = wallet.Balance;
-                long balanceAfter = balanceBefore + rule.CreditAmount;
+                long balanceAfter = balanceBefore + rewardAmount;
 
                 wallet.Balance = balanceAfter;
                 wallet.UpdatedAt = DateTime.UtcNow;
@@ -138,12 +194,12 @@ namespace SystemService.BLL.Services.Payment.Implementations
                     WalletId = wallet.WalletId,
                     TransactionType = "Credit",
                     SourceType = "Reward",
-                    Amount = rule.CreditAmount,
+                    Amount = rewardAmount,
                     BalanceBefore = balanceBefore,
                     BalanceAfter = balanceAfter,
                     ReferenceType = "RewardClaim",
                     ReferenceId = claim.RewardClaimId,
-                    Description = $"Daily login reward ({todayKey})",
+                    Description = $"Điểm thưởng điểm danh chuỗi ngày {claimedStreakDay} ({todayKey})",
                     CreatedAt = DateTime.UtcNow
                 };
 
@@ -154,14 +210,14 @@ namespace SystemService.BLL.Services.Payment.Implementations
                 if (_creditNotifier != null)
                 {
                     _ = _creditNotifier.NotifyCreditBalanceUpdatedAsync(
-                        userId, balanceAfter, balanceBefore, rule.CreditAmount, walletTx.WalletTransactionId, claim.RewardClaimId.ToString(), "CLAIM_DAILY_LOGIN", CancellationToken.None);
+                        userId, balanceAfter, balanceBefore, rewardAmount, walletTx.WalletTransactionId, claim.RewardClaimId.ToString(), "CLAIM_DAILY_LOGIN", CancellationToken.None);
                     _ = _creditNotifier.NotifyCreditTransactionCreatedAsync(
                         userId,
                         new
                         {
                             transactionId = walletTx.WalletTransactionId,
                             walletId = wallet.WalletId,
-                            amount = rule.CreditAmount,
+                            amount = rewardAmount,
                             type = "Credit",
                             sourceType = "RewardClaim",
                             balanceAfter = balanceAfter,
@@ -175,7 +231,7 @@ namespace SystemService.BLL.Services.Payment.Implementations
                 {
                     RewardClaimId = claim.RewardClaimId,
                     RuleCode = rule.RuleCode,
-                    CreditAmount = rule.CreditAmount,
+                    CreditAmount = rewardAmount,
                     NewBalance = balanceAfter,
                     ClaimedAt = claim.ClaimedAt
                 };

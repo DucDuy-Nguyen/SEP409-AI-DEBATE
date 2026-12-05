@@ -241,6 +241,14 @@ namespace SystemService.BLL.DTOs.Payment
         public int TotalPages { get; set; }
     }
 
+    public class DailyRewardStepDto
+    {
+        public int Day { get; set; }
+        public long Amount { get; set; }
+        public bool Claimed { get; set; }
+        public bool IsToday { get; set; }
+    }
+
     public class RewardStatusResponse
     {
         public bool CanClaimDailyLogin { get; set; }
@@ -248,6 +256,9 @@ namespace SystemService.BLL.DTOs.Payment
         public bool CanClaimFirstLogin { get; set; }
         public long FirstLoginAmount { get; set; }
         public long RedeemDebatePassCost { get; set; } = 200;
+        public int CurrentStreak { get; set; }
+        public int StreakDayInWeek { get; set; } = 1;
+        public List<DailyRewardStepDto> WeeklySteps { get; set; } = new();
     }
 
     public class RedeemDebatePassRequest

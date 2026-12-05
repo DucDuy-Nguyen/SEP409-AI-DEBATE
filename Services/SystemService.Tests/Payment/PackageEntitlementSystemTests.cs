@@ -621,8 +621,8 @@ namespace SystemService.Tests.Payment
 
             var dailyLogin = await rewardService.ClaimDailyLoginRewardAsync(Member2Id);
             Assert.True(dailyLogin.Success);
-            Assert.Equal(20, dailyLogin.Data!.CreditAmount);
-            Assert.Equal(270, dailyLogin.Data.NewBalance);
+            Assert.Equal(100, dailyLogin.Data!.CreditAmount);
+            Assert.Equal(350, dailyLogin.Data.NewBalance);
 
             var creditService = new CreditService(
                 ctx,
@@ -670,14 +670,14 @@ namespace SystemService.Tests.Payment
 
             Assert.True(hintResp.Success);
             Assert.Equal(0, hintResp.Data!.CreditsCharged);
-            Assert.Equal(270, hintResp.Data.RemainingBalance);
+            Assert.Equal(350, hintResp.Data.RemainingBalance);
 
             // Redeem 200 reward points -> 1 AI Debate pass
             var redeemResp = await rewardService.RedeemDebatePassAsync(Member2Id, 1);
             Assert.True(redeemResp.Success);
             Assert.Equal(1, redeemResp.Data!.PassesGranted);
             Assert.Equal(200, redeemResp.Data.PointsSpent);
-            Assert.Equal(70, redeemResp.Data.NewRewardBalance);
+            Assert.Equal(150, redeemResp.Data.NewRewardBalance);
         }
 
         // 14. P2P và Competition participation vẫn miễn phí
