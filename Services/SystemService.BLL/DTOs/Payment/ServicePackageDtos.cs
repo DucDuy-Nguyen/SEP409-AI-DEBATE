@@ -56,12 +56,14 @@ namespace SystemService.BLL.DTOs.Payment
     {
         public string PackageCode { get; set; } = null!;
         public string? FrontendOrigin { get; set; }
+        public string? Provider { get; set; }
     }
 
     public class CustomDebatePassesRequest
     {
         public decimal AmountVnd { get; set; }
         public string? FrontendOrigin { get; set; }
+        public string? Provider { get; set; }
     }
 
     public class CustomDebatePassesQuoteResponse
