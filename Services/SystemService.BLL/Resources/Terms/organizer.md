@@ -8,7 +8,7 @@ ADPP cho phép ban tổ chức tự mở giải tranh biện. Mọi giải phả
 
 - Bạn tổ chức giải bằng tài khoản ban tổ chức và chịu trách nhiệm về mọi giải tạo từ tài khoản này.
 - **Xác minh Bậc 1 (Tư cách tổ chức giải — bắt buộc):** Bạn phải hoàn tất xác minh Bậc 1 và được quản trị viên phê duyệt trước khi tạo giải đấu, gửi duyệt giải hoặc mua gói Organizer.
-- **Xác minh Bậc 2 (Thẩm quyền Giám khảo & Kho tri thức RAG — tùy chọn):** Nếu muốn trực tiếp chấm điểm thủ công, ghi đè kết quả AI, nhận lời mời làm Giám khảo cho các giải đấu khác, hoặc thêm/chỉnh sửa/duyệt nguồn dẫn chứng do chính mình đóng góp vào Kho tri thức RAG, bạn cần nộp bổ sung hồ sơ năng lực chuyên môn và ký cam kết công tâm để được cấp Bậc 2.
+- **Xác minh Bậc 2 (Thẩm quyền Giám khảo & Kho tri thức RAG — tùy chọn):** Nếu muốn trực tiếp chấm điểm thủ công, ghi đè kết quả AI, nhận lời mời làm Giám khảo cho các giải đấu khác, hoặc thêm/duyệt dẫn chứng và chỉnh sửa nguồn dẫn chứng do chính mình đóng góp vào Kho tri thức RAG, bạn cần nộp bổ sung hồ sơ năng lực chuyên môn và ký cam kết công tâm để được cấp Bậc 2.
 - Thông tin tổ chức bạn khai (tên tổ chức, người đại diện, số điện thoại, email liên hệ) phải chính xác và liên lạc được.
 - Tài khoản ban tổ chức không dùng để thi. Muốn vừa thi vừa tổ chức, bạn phải dùng hai tài khoản khác nhau.
 - Tổ chức giải ma, không trao thưởng như đã cam kết hoặc đăng nội dung sai lệch sẽ bị thu hồi xác minh hoặc khóa quyền tạo giải.

@@ -40,7 +40,15 @@ namespace SystemService.BLL.Services.KnowledgeBase.Interfaces
             Guid sourceId, CancellationToken cancellationToken = default);
 
         Task<(int StatusCode, ApiResponse<JsonElement> Body)> ListFactsAsync(
-            string? topic, string? status, Guid? sourceId, string? q, int page, int pageSize, CancellationToken cancellationToken = default);
+            string? topic,
+            string? status,
+            Guid? sourceId,
+            string? q,
+            int page,
+            int pageSize,
+            int? createdByUserId = null,
+            int? reviewedByUserId = null,
+            CancellationToken cancellationToken = default);
 
         Task<(int StatusCode, ApiResponse<JsonElement> Body)> UpdateFactAsync(
             Guid factId, UpdateFactRequest request, CancellationToken cancellationToken = default);

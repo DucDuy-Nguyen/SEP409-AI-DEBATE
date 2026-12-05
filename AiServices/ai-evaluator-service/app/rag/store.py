@@ -92,6 +92,12 @@ class FactStore:
                         "ALTER TABLE knowledge_source ADD COLUMN IF NOT EXISTS created_by_user_id INTEGER"
                     )
                     self._conn.execute(
+                        "ALTER TABLE fact_card ADD COLUMN IF NOT EXISTS reviewed_by_user_id INTEGER"
+                    )
+                    self._conn.execute(
+                        "CREATE INDEX IF NOT EXISTS idx_fact_card_reviewed_by ON fact_card (reviewed_by_user_id)"
+                    )
+                    self._conn.execute(
                         """
                         CREATE INDEX IF NOT EXISTS idx_fact_card_topic_md5
                         ON fact_card (topic, md5(lower(regexp_replace(btrim(content), '\\s+', ' ', 'g'))))
@@ -244,12 +250,17 @@ class FactStore:
 
         return kept, skipped
 
-    def insert_facts(self, source_id: UUID, facts: Sequence[FactCard]) -> None:
+    def insert_facts(
+        self,
+        source_id: UUID,
+        facts: Sequence[FactCard],
+        reviewed_by_user_id: Optional[int] = None,
+    ) -> None:
         with self._conn.cursor() as cur:
             cur.executemany(
                 """
-                INSERT INTO fact_card (source_id, topic, content, citation, published_date, status, embedding)
-                VALUES (%s, %s, %s, %s, %s, %s, %s)
+                INSERT INTO fact_card (source_id, topic, content, citation, published_date, status, embedding, reviewed_by_user_id)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
                 """,
                 [
                     (
@@ -260,6 +271,7 @@ class FactStore:
                         fact.published_date,
                         fact.status,
                         np.array(fact.embedding) if fact.embedding is not None else None,
+                        reviewed_by_user_id if fact.status in ("approved", "rejected") else None,
                     )
                     for fact in facts
                 ],
@@ -438,6 +450,8 @@ class FactStore:
         status: Optional[str] = None,
         source_id: Optional[UUID] = None,
         query: Optional[str] = None,
+        created_by_user_id: Optional[int] = None,
+        reviewed_by_user_id: Optional[int] = None,
         limit: int = 20,
         offset: int = 0,
     ) -> tuple[list[dict], int]:
@@ -452,6 +466,12 @@ class FactStore:
         if source_id:
             clauses.append("f.source_id = %s")
             params.append(source_id)
+        if created_by_user_id is not None:
+            clauses.append("s.created_by_user_id = %s")
+            params.append(created_by_user_id)
+        if reviewed_by_user_id is not None:
+            clauses.append("f.reviewed_by_user_id = %s")
+            params.append(reviewed_by_user_id)
         if query and query.strip():
             clauses.append("(f.content ILIKE %s OR COALESCE(f.citation, '') ILIKE %s)")
             like = f"%{query.strip()}%"
@@ -460,7 +480,12 @@ class FactStore:
         where_sql = ("WHERE " + " AND ".join(clauses)) if clauses else ""
 
         total_row = self._conn.execute(
-            f"SELECT count(*) FROM fact_card f {where_sql}",
+            f"""
+            SELECT count(*)
+            FROM fact_card f
+            LEFT JOIN knowledge_source s ON s.id = f.source_id
+            {where_sql}
+            """,
             params,
         ).fetchone()
         total = int(total_row[0]) if total_row else 0
@@ -478,7 +503,8 @@ class FactStore:
                 (f.embedding IS NOT NULL) AS has_embedding,
                 f.created_at,
                 s.title AS source_title,
-                s.created_by_user_id
+                s.created_by_user_id,
+                f.reviewed_by_user_id
             FROM fact_card f
             LEFT JOIN knowledge_source s ON s.id = f.source_id
             {where_sql}
@@ -501,6 +527,7 @@ class FactStore:
                 "created_at": r[8].isoformat() if r[8] else None,
                 "source_title": r[9],
                 "created_by_user_id": int(r[10]) if r[10] is not None else None,
+                "reviewed_by_user_id": int(r[11]) if r[11] is not None else None,
             }
             for r in rows
         ]
@@ -510,7 +537,7 @@ class FactStore:
         row = self._conn.execute(
             """
             SELECT f.id, f.source_id, f.topic, f.content, f.citation, f.published_date, f.status,
-                   (f.embedding IS NOT NULL), f.created_at, s.created_by_user_id
+                   (f.embedding IS NOT NULL), f.created_at, s.created_by_user_id, f.reviewed_by_user_id
             FROM fact_card f
             LEFT JOIN knowledge_source s ON s.id = f.source_id
             WHERE f.id = %s
@@ -530,6 +557,7 @@ class FactStore:
             "has_embedding": bool(row[7]),
             "created_at": row[8].isoformat() if row[8] else None,
             "created_by_user_id": int(row[9]) if row[9] is not None else None,
+            "reviewed_by_user_id": int(row[10]) if row[10] is not None else None,
         }
 
     def get_fact_owner(self, fact_id: UUID) -> tuple[bool, Optional[int]]:
@@ -599,16 +627,37 @@ class FactStore:
         ).fetchone()
         return self.get_fact(fact_id) if row else None
 
-    def update_fact_status(self, fact_id: UUID, status: str) -> Optional[dict]:
-        row = self._conn.execute(
-            "UPDATE fact_card SET status = %s WHERE id = %s RETURNING id",
-            (status, fact_id),
-        ).fetchone()
+    def update_fact_status(
+        self,
+        fact_id: UUID,
+        status: str,
+        reviewed_by_user_id: Optional[int] = None,
+    ) -> Optional[dict]:
+        if status in ("approved", "rejected") and reviewed_by_user_id is not None:
+            row = self._conn.execute(
+                "UPDATE fact_card SET status = %s, reviewed_by_user_id = %s WHERE id = %s RETURNING id",
+                (status, reviewed_by_user_id, fact_id),
+            ).fetchone()
+        else:
+            row = self._conn.execute(
+                "UPDATE fact_card SET status = %s WHERE id = %s RETURNING id",
+                (status, fact_id),
+            ).fetchone()
         return self.get_fact(fact_id) if row else None
 
-    def batch_update_fact_status(self, fact_ids: Sequence[UUID], status: str) -> int:
+    def batch_update_fact_status(
+        self,
+        fact_ids: Sequence[UUID],
+        status: str,
+        reviewed_by_user_id: Optional[int] = None,
+    ) -> int:
         if not fact_ids:
             return 0
+        if status in ("approved", "rejected") and reviewed_by_user_id is not None:
+            return self._conn.execute(
+                "UPDATE fact_card SET status = %s, reviewed_by_user_id = %s WHERE id = ANY(%s)",
+                (status, reviewed_by_user_id, list(fact_ids)),
+            ).rowcount
         return self._conn.execute(
             "UPDATE fact_card SET status = %s WHERE id = ANY(%s)",
             (status, list(fact_ids)),
