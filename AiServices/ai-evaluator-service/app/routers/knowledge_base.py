@@ -44,21 +44,25 @@ class CreateKnowledgeSourceRequest(BaseModel):
     auto_approve: bool = False
     chunk_sentences: int = Field(default=3, ge=1, le=10)
     chunk_overlap: int = Field(default=1, ge=0, le=5)
+    created_by_user_id: Optional[int] = None
 
 
 class UpdateFactRequest(BaseModel):
     content: Optional[str] = Field(default=None, min_length=1)
     citation: Optional[str] = Field(default=None, max_length=500)
     published_date: Optional[date] = None
+    actor_user_id: Optional[int] = None
 
 
 class UpdateFactStatusRequest(BaseModel):
     status: FactStatus
+    actor_user_id: Optional[int] = None
 
 
 class BatchUpdateFactStatusRequest(BaseModel):
     fact_ids: list[UUID] = Field(..., min_length=1, max_length=200)
     status: FactStatus
+    actor_user_id: Optional[int] = None
 
 
 def _get_store():
@@ -153,19 +157,33 @@ def create_knowledge_source(req: CreateKnowledgeSourceRequest) -> dict:
             for text, emb in zip(segments, embeddings)
         ]
         with _get_store() as store:
-            source_id = store.insert_source(
-                topic=req.topic,
-                source_type=req.source_type,
-                title=req.title,
-                url=req.url,
+            unique_cards, skipped_duplicates = (
+                store.filter_duplicate_facts(req.topic, cards)
+                if hasattr(store, "filter_duplicate_facts")
+                else (cards, 0)
             )
-            store.insert_facts(source_id, cards)
+            if not unique_cards:
+                raise HTTPException(
+                    status_code=409,
+                    detail="Nội dung dẫn chứng này đã tồn tại trong Kho tri thức (bị trùng lặp).",
+                )
+            insert_kwargs = {
+                "topic": req.topic,
+                "source_type": req.source_type,
+                "title": req.title,
+                "url": req.url,
+            }
+            if req.created_by_user_id is not None:
+                insert_kwargs["created_by_user_id"] = req.created_by_user_id
+            source_id = store.insert_source(**insert_kwargs)
+            store.insert_facts(source_id, unique_cards)
             store.commit()
         return {
             "source_id": str(source_id),
             "topic": req.topic,
             "status": status,
-            "created_facts": len(cards),
+            "created_facts": len(unique_cards),
+            "skipped_duplicates": skipped_duplicates,
             "embedding_generated": embedding_generated,
         }
     except HTTPException:
@@ -195,6 +213,7 @@ async def upload_knowledge_source(
     auto_approve: bool = Form(default=False),
     chunk_sentences: int = Form(default=3, ge=1, le=10),
     chunk_overlap: int = Form(default=1, ge=0, le=5),
+    created_by_user_id: Optional[int] = Form(default=None),
 ) -> dict:
     filename = (file.filename or "").strip()
     ext = os.path.splitext(filename.lower())[1]
@@ -283,6 +302,8 @@ async def upload_knowledge_source(
         embedding_generated = False
 
     created_sources: list[dict] = []
+    total_created_facts = 0
+    total_skipped_duplicates = 0
     emb_cursor = 0
     try:
         with _get_store() as store:
@@ -301,20 +322,38 @@ async def upload_knowledge_source(
                     )
                     for row, emb in zip(grp.facts, grp_embs)
                 ]
-                source_id = store.insert_source(
-                    topic=grp.topic,
-                    source_type=grp.source_type,
-                    title=grp.title,
-                    url=grp.url,
+                unique_cards, skipped_dups = (
+                    store.filter_duplicate_facts(grp.topic, cards)
+                    if hasattr(store, "filter_duplicate_facts")
+                    else (cards, 0)
                 )
-                store.insert_facts(source_id, cards)
+                total_skipped_duplicates += skipped_dups
+                if not unique_cards:
+                    continue
+                insert_kwargs = {
+                    "topic": grp.topic,
+                    "source_type": grp.source_type,
+                    "title": grp.title,
+                    "url": grp.url,
+                }
+                if created_by_user_id is not None:
+                    insert_kwargs["created_by_user_id"] = created_by_user_id
+                source_id = store.insert_source(**insert_kwargs)
+                store.insert_facts(source_id, unique_cards)
+                total_created_facts += len(unique_cards)
                 created_sources.append(
                     {
                         "source_id": str(source_id),
                         "topic": grp.topic,
                         "title": grp.title,
-                        "created_facts": len(cards),
+                        "created_facts": len(unique_cards),
+                        "skipped_duplicates": skipped_dups,
                     }
+                )
+            if total_created_facts == 0 and total_skipped_duplicates > 0:
+                raise HTTPException(
+                    status_code=409,
+                    detail="Tất cả dẫn chứng trong file đều đã tồn tại trong Kho tri thức (bị trùng lặp).",
                 )
             store.commit()
 
@@ -322,7 +361,8 @@ async def upload_knowledge_source(
             "filename": filename,
             "file_type": ext.lstrip("."),
             "created_sources": len(created_sources),
-            "created_facts": len(all_contents),
+            "created_facts": total_created_facts,
+            "skipped_duplicates": total_skipped_duplicates,
             "skipped_rows": len(warnings),
             "warnings": warnings[:20],
             "embedding_generated": embedding_generated,
@@ -386,6 +426,15 @@ def update_fact(fact_id: UUID, req: UpdateFactRequest) -> dict:
             except ImportError as imp_err:
                 logger.warning("RAG embedder chua duoc cai dat (%s); cap nhat text khong co vector.", imp_err)
         with _get_store() as store:
+            if req.actor_user_id is not None and hasattr(store, "get_fact_owner"):
+                exists, owner_id = store.get_fact_owner(fact_id)
+                if not exists:
+                    raise HTTPException(status_code=404, detail="Khong tim thay fact card.")
+                if owner_id != req.actor_user_id:
+                    raise HTTPException(
+                        status_code=403,
+                        detail="Bạn chỉ có quyền chỉnh sửa dẫn chứng do chính mình tạo.",
+                    )
             updated = store.update_fact(
                 fact_id,
                 content=req.content,
@@ -407,6 +456,15 @@ def update_fact(fact_id: UUID, req: UpdateFactRequest) -> dict:
 def update_fact_status(fact_id: UUID, req: UpdateFactStatusRequest) -> dict:
     try:
         with _get_store() as store:
+            if req.actor_user_id is not None and hasattr(store, "get_fact_owner"):
+                exists, owner_id = store.get_fact_owner(fact_id)
+                if not exists:
+                    raise HTTPException(status_code=404, detail="Khong tim thay fact card.")
+                if owner_id != req.actor_user_id:
+                    raise HTTPException(
+                        status_code=403,
+                        detail="Bạn chỉ có quyền duyệt dẫn chứng do chính mình tạo.",
+                    )
             updated = store.update_fact_status(fact_id, req.status)
             if updated is None:
                 raise HTTPException(status_code=404, detail="Khong tim thay fact card.")
@@ -422,6 +480,12 @@ def update_fact_status(fact_id: UUID, req: UpdateFactStatusRequest) -> dict:
 def batch_update_fact_status(req: BatchUpdateFactStatusRequest) -> dict:
     try:
         with _get_store() as store:
+            if req.actor_user_id is not None and hasattr(store, "are_all_facts_owned_by"):
+                if not store.are_all_facts_owned_by(req.fact_ids, req.actor_user_id):
+                    raise HTTPException(
+                        status_code=403,
+                        detail="Bạn chỉ có quyền duyệt các dẫn chứng do chính mình tạo.",
+                    )
             updated_count = store.batch_update_fact_status(req.fact_ids, req.status)
             store.commit()
             return {"updated_count": updated_count, "status": req.status}

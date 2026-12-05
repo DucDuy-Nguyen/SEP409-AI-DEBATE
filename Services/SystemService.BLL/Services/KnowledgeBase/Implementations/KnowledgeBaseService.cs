@@ -89,7 +89,8 @@ namespace SystemService.BLL.Services.KnowledgeBase.Implementations
                 facts = request.Facts,
                 auto_approve = request.AutoApprove,
                 chunk_sentences = request.ChunkSentences,
-                chunk_overlap = request.ChunkOverlap
+                chunk_overlap = request.ChunkOverlap,
+                created_by_user_id = request.CreatedByUserId
             };
 
             return ForwardAsync(HttpMethod.Post, "rag/knowledge-base/sources", payload, cancellationToken);
@@ -107,6 +108,7 @@ namespace SystemService.BLL.Services.KnowledgeBase.Implementations
             bool autoApprove,
             int chunkSentences,
             int chunkOverlap,
+            int? createdByUserId = null,
             CancellationToken cancellationToken = default)
         {
             string? normalizedTopic = null;
@@ -143,6 +145,8 @@ namespace SystemService.BLL.Services.KnowledgeBase.Implementations
                 form.Add(new StringContent(autoApprove ? "true" : "false"), "auto_approve");
                 form.Add(new StringContent(Math.Clamp(chunkSentences, 1, 10).ToString()), "chunk_sentences");
                 form.Add(new StringContent(Math.Clamp(chunkOverlap, 0, 5).ToString()), "chunk_overlap");
+                if (createdByUserId.HasValue)
+                    form.Add(new StringContent(createdByUserId.Value.ToString()), "created_by_user_id");
 
                 using var resp = await client.PostAsync("rag/knowledge-base/sources/upload", form, cancellationToken);
                 var raw = await resp.Content.ReadAsStringAsync(cancellationToken);
@@ -164,7 +168,7 @@ namespace SystemService.BLL.Services.KnowledgeBase.Implementations
                 }
 
                 return ((int)resp.StatusCode, ApiResponse<JsonElement>.FailureResponse(
-                    string.IsNullOrWhiteSpace(raw) ? resp.ReasonPhrase ?? "Evaluator upload error" : raw));
+                    ExtractErrorDetail(raw, resp.ReasonPhrase ?? "Evaluator upload error")));
             }
             catch (Exception ex)
             {
@@ -252,7 +256,8 @@ namespace SystemService.BLL.Services.KnowledgeBase.Implementations
             {
                 content = request.Content,
                 citation = request.Citation,
-                published_date = request.PublishedDate?.ToString("yyyy-MM-dd")
+                published_date = request.PublishedDate?.ToString("yyyy-MM-dd"),
+                actor_user_id = request.ActorUserId
             };
             return ForwardAsync(HttpMethod.Patch, $"rag/knowledge-base/facts/{factId}", payload, cancellationToken);
         }
@@ -265,7 +270,7 @@ namespace SystemService.BLL.Services.KnowledgeBase.Implementations
             {
                 return Task.FromResult(BadRequest("Trạng thái không hợp lệ. Chọn: pending, approved, rejected."));
             }
-            return ForwardAsync(HttpMethod.Patch, $"rag/knowledge-base/facts/{factId}/status", new { status = s }, cancellationToken);
+            return ForwardAsync(HttpMethod.Patch, $"rag/knowledge-base/facts/{factId}/status", new { status = s, actor_user_id = request.ActorUserId }, cancellationToken);
         }
 
         public Task<(int StatusCode, ApiResponse<JsonElement> Body)> BatchUpdateFactStatusAsync(
@@ -276,8 +281,29 @@ namespace SystemService.BLL.Services.KnowledgeBase.Implementations
             {
                 return Task.FromResult(BadRequest("Trạng thái không hợp lệ. Chọn: pending, approved, rejected."));
             }
-            var payload = new { fact_ids = request.FactIds, status = s };
+            var payload = new { fact_ids = request.FactIds, status = s, actor_user_id = request.ActorUserId };
             return ForwardAsync(HttpMethod.Post, "rag/knowledge-base/facts/batch-status", payload, cancellationToken);
+        }
+
+        private static string ExtractErrorDetail(string raw, string fallback)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return fallback;
+            try
+            {
+                using var doc = JsonDocument.Parse(raw);
+                if (doc.RootElement.ValueKind == JsonValueKind.Object &&
+                    doc.RootElement.TryGetProperty("detail", out var detailProp) &&
+                    detailProp.ValueKind == JsonValueKind.String)
+                {
+                    var msg = detailProp.GetString();
+                    if (!string.IsNullOrWhiteSpace(msg)) return msg;
+                }
+            }
+            catch
+            {
+                // Keep raw text if not JSON
+            }
+            return raw;
         }
 
         public Task<(int StatusCode, ApiResponse<JsonElement> Body)> DeleteFactAsync(
@@ -325,7 +351,7 @@ namespace SystemService.BLL.Services.KnowledgeBase.Implementations
                 }
 
                 return ((int)resp.StatusCode, FailureJson(
-                    string.IsNullOrWhiteSpace(raw) ? resp.ReasonPhrase ?? "Evaluator error" : raw));
+                    ExtractErrorDetail(raw, resp.ReasonPhrase ?? "Evaluator error")));
             }
             catch (Exception ex)
             {

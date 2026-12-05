@@ -217,9 +217,10 @@ namespace SystemService.Tests.Organizer
             Assert.Equal("Admin", Roles(topics, "DeleteTopic"));
             var kb = typeof(SystemService.Controllers.KnowledgeBaseController);
             Assert.Equal("Organizer,Admin", Roles(kb));
-            Assert.Equal("Admin", Roles(kb, "UpdateFactStatus"));
-            Assert.Equal("Admin", Roles(kb, "BatchUpdateFactStatus"));
+            Assert.Equal("Organizer,Admin", Roles(kb, "UpdateFactStatus"));
+            Assert.Equal("Organizer,Admin", Roles(kb, "BatchUpdateFactStatus"));
             Assert.Equal("Admin", Roles(kb, "DeleteSource"));
+            Assert.Equal("Admin", Roles(kb, "DeleteFact"));
         }
 
         [Theory]

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
+using System.Text.Json.Serialization;
 
 namespace SystemService.BLL.DTOs.KnowledgeBase
 {
@@ -33,6 +34,9 @@ namespace SystemService.BLL.DTOs.KnowledgeBase
 
         [Range(0, 5)]
         public int ChunkOverlap { get; set; } = 1;
+
+        [JsonIgnore]
+        public int? CreatedByUserId { get; set; }
     }
 
     public class UpdateFactRequest
@@ -43,12 +47,18 @@ namespace SystemService.BLL.DTOs.KnowledgeBase
         public string? Citation { get; set; }
 
         public DateOnly? PublishedDate { get; set; }
+
+        [JsonIgnore]
+        public int? ActorUserId { get; set; }
     }
 
     public class UpdateFactStatusRequest
     {
         [Required]
         public string Status { get; set; } = string.Empty;
+
+        [JsonIgnore]
+        public int? ActorUserId { get; set; }
     }
 
     public class BatchUpdateFactStatusRequest
@@ -59,6 +69,9 @@ namespace SystemService.BLL.DTOs.KnowledgeBase
 
         [Required]
         public string Status { get; set; } = string.Empty;
+
+        [JsonIgnore]
+        public int? ActorUserId { get; set; }
     }
 }
 
