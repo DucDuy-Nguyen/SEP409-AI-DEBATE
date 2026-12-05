@@ -46,10 +46,10 @@ namespace SystemService.Tests.Debate
         [Theory]
         [InlineData(SessionStatus.Waiting)]
         [InlineData(SessionStatus.InProgress)]
-        public void P2p_Disconnect_PreservesAutoLeaveRule(SessionStatus status)
+        public void P2p_DisconnectOrRefresh_NeverAutoLeaves(SessionStatus status)
         {
             var session = BuildSession(status, withAi: false);
-            Assert.True(DebateHub.ShouldAutoLeaveOnDisconnect(session, isCompetitionSession: false));
+            Assert.False(DebateHub.ShouldAutoLeaveOnDisconnect(session, isCompetitionSession: false));
         }
 
         [Theory]
