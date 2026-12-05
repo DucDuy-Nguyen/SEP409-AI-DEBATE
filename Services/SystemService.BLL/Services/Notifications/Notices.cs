@@ -53,11 +53,18 @@ namespace SystemService.BLL.Services.Notifications
         public const string CompetitionUnhidden = "COMPETITION_UNHIDDEN";
         public const string CompetitionTopicBlocked = "COMPETITION_TOPIC_BLOCKED";
 
-        // 1v1 challenges
+        // 1v1 challenges & P2P rooms
         public const string ChallengeReceived = "CHALLENGE_RECEIVED";
         public const string ChallengeAccepted = "CHALLENGE_ACCEPTED";
         public const string ChallengeDeclined = "CHALLENGE_DECLINED";
         public const string ChallengeCancelled = "CHALLENGE_CANCELLED";
+        public const string P2pRoomJoined = "P2P_ROOM_JOINED";
+        public const string P2pRoomReady = "P2P_ROOM_READY";
+        public const string P2pRoomCancelled = "P2P_ROOM_CANCELLED";
+        public const string P2pPlayerLeft = "P2P_PLAYER_LEFT";
+        public const string P2pTeammateLeft = "P2P_TEAMMATE_LEFT";
+        public const string P2pOpponentLeft = "P2P_OPPONENT_LEFT";
+        public const string P2pPlayerForfeited = "P2P_PLAYER_FORFEITED";
 
         // AI reports
         public const string AiReportReady = "AI_REPORT_READY";
@@ -351,39 +358,244 @@ namespace SystemService.BLL.Services.Notifications
             OrganizerCompetition(competitionId, "topics"),
             new { competitionId });
 
-        // ---------------------------------------------------------------- 1v1 challenges
+        // ---------------------------------------------------------------- 1v1 challenges & P2P rooms
 
         private const string ChallengesPage = "/debater/matches?tab=1v1";
+        private const string Matches2v2Page = "/debater/matches?tab=2v2";
 
-        public static NotificationMessage ChallengeReceived(int challengeId, string? challengerName, string? topicTitle) => new(
+        public static NotificationMessage ChallengeReceived(
+            int challengeId,
+            string? challengerName,
+            string? topicTitle,
+            int? senderUserId = null,
+            string? senderAvatarUrl = null,
+            string debateMode = "1v1") => new(
             NotificationTypes.ChallengeReceived,
-            "Lời thách đấu 1v1",
+            debateMode == "2v2" ? "Lời mời tranh biện 2v2" : "Lời mời tranh biện 1v1",
             string.IsNullOrWhiteSpace(topicTitle)
-                ? $"{Name(challengerName, "Một người chơi")} thách bạn tranh biện 1v1."
-                : $"{Name(challengerName, "Một người chơi")} thách bạn tranh biện 1v1 chủ đề \"{topicTitle.Trim()}\".",
-            ChallengesPage,
-            new { challengeId });
+                ? $"{Name(challengerName, "Một người chơi")} mời bạn tham gia phòng tranh biện {debateMode}."
+                : $"{Name(challengerName, "Một người chơi")} mời bạn tham gia phòng tranh biện {debateMode} (Chủ đề: \"{topicTitle.Trim()}\").",
+            debateMode == "2v2" ? Matches2v2Page : ChallengesPage,
+            new
+            {
+                challengeId,
+                invitationId = challengeId,
+                debateMode,
+                senderUserId,
+                senderDisplayName = Name(challengerName, "Một người chơi"),
+                senderAvatarUrl,
+            });
 
-        public static NotificationMessage ChallengeAccepted(int challengeId, int debateSessionId, string? challengedName) => new(
+        public static NotificationMessage ChallengeAccepted(
+            int challengeId,
+            int debateSessionId,
+            string? challengedName,
+            int? senderUserId = null,
+            string? senderAvatarUrl = null,
+            string? roomCode = null,
+            string debateMode = "1v1") => new(
             NotificationTypes.ChallengeAccepted,
-            "Lời thách đấu được chấp nhận",
-            $"{Name(challengedName, "Đối thủ")} đã nhận lời thách đấu. Phòng tranh biện đã mở, vào ngay nhé.",
-            $"/debater/debate/{debateSessionId}",
-            new { challengeId, debateSessionId });
+            "Lời mời được chấp nhận",
+            $"{Name(challengedName, "Đối thủ")} đã chấp nhận lời mời tham gia phòng.",
+            $"/debater/debate/{debateSessionId}?mode={debateMode}",
+            new
+            {
+                challengeId,
+                invitationId = challengeId,
+                debateSessionId,
+                roomId = debateSessionId,
+                roomCode,
+                debateMode,
+                senderUserId,
+                senderDisplayName = Name(challengedName, "Đối thủ"),
+                senderAvatarUrl,
+            });
 
-        public static NotificationMessage ChallengeDeclined(int challengeId, string? challengedName) => new(
+        public static NotificationMessage ChallengeDeclined(
+            int challengeId,
+            string? challengedName,
+            int? senderUserId = null,
+            string? senderAvatarUrl = null,
+            string debateMode = "1v1") => new(
             NotificationTypes.ChallengeDeclined,
-            "Lời thách đấu bị từ chối",
-            $"{Name(challengedName, "Đối thủ")} đã từ chối lời thách đấu 1v1 của bạn.",
-            ChallengesPage,
-            new { challengeId });
+            "Lời mời bị từ chối",
+            $"{Name(challengedName, "Đối thủ")} đã từ chối lời mời tham gia phòng.",
+            debateMode == "2v2" ? Matches2v2Page : ChallengesPage,
+            new
+            {
+                challengeId,
+                invitationId = challengeId,
+                debateMode,
+                senderUserId,
+                senderDisplayName = Name(challengedName, "Đối thủ"),
+                senderAvatarUrl,
+            });
 
         public static NotificationMessage ChallengeCancelled(int challengeId, string? challengerName) => new(
             NotificationTypes.ChallengeCancelled,
             "Lời thách đấu đã bị hủy",
             $"{Name(challengerName, "Người thách đấu")} đã hủy lời thách đấu 1v1 gửi bạn.",
             ChallengesPage,
-            new { challengeId });
+            new { challengeId, invitationId = challengeId, debateMode = "1v1" });
+
+        public static NotificationMessage P2pRoomJoined(
+            int debateSessionId,
+            string? roomCode,
+            string debateMode,
+            int senderUserId,
+            string? senderName,
+            string? senderAvatarUrl) => new(
+            NotificationTypes.P2pRoomJoined,
+            debateMode == "2v2" ? "Thành viên mới vào phòng 2v2" : "Đối thủ đã vào phòng 1v1",
+            debateMode == "2v2"
+                ? $"{Name(senderName, "Một người chơi")} đã tham gia phòng tranh biện 2v2."
+                : $"{Name(senderName, "Một người chơi")} đã tham gia phòng tranh biện 1v1 của bạn.",
+            $"/debater/debate/{debateSessionId}?mode={debateMode}",
+            new
+            {
+                debateSessionId,
+                roomId = debateSessionId,
+                roomCode,
+                debateMode,
+                senderUserId,
+                senderDisplayName = Name(senderName, "Một người chơi"),
+                senderAvatarUrl,
+            });
+
+        public static NotificationMessage P2pRoomReady(
+            int debateSessionId,
+            string? roomCode,
+            string debateMode) => new(
+            NotificationTypes.P2pRoomReady,
+            debateMode == "2v2" ? "Phòng 2v2 đã đủ 4 người" : "Phòng 1v1 đã đủ 2 người",
+            debateMode == "2v2"
+                ? "Phòng tranh biện 2v2 đã đủ người chơi."
+                : "Phòng tranh biện 1v1 đã đủ người chơi.",
+            $"/debater/debate/{debateSessionId}?mode={debateMode}",
+            new
+            {
+                debateSessionId,
+                roomId = debateSessionId,
+                roomCode,
+                debateMode,
+            });
+
+        public static NotificationMessage P2pRoomCancelled(
+            int debateSessionId,
+            string? roomCode,
+            string debateMode,
+            int? senderUserId = null,
+            string? senderName = null,
+            string? senderAvatarUrl = null,
+            bool hostLeft = true) => new(
+            NotificationTypes.P2pRoomCancelled,
+            debateMode == "2v2" ? "Phòng tranh biện 2v2 đã bị hủy" : "Phòng tranh biện 1v1 đã bị hủy",
+            hostLeft
+                ? string.IsNullOrWhiteSpace(roomCode)
+                    ? $"Chủ phòng {Name(senderName, "Chủ phòng")} đã rời phòng. Phòng tranh biện đã bị hủy."
+                    : $"Chủ phòng {Name(senderName, "Chủ phòng")} đã rời phòng. Phòng tranh biện {roomCode} đã bị hủy."
+                : string.IsNullOrWhiteSpace(roomCode)
+                    ? "Phòng tranh biện bạn tham gia đã bị hủy."
+                    : $"Phòng tranh biện {roomCode} đã bị hủy.",
+            debateMode == "2v2" ? Matches2v2Page : ChallengesPage,
+            new
+            {
+                debateSessionId,
+                roomId = debateSessionId,
+                roomCode,
+                debateMode,
+                senderUserId,
+                senderDisplayName = senderName,
+                senderAvatarUrl,
+            });
+
+        public static NotificationMessage P2pPlayerLeft1v1(
+            int debateSessionId,
+            string? roomCode,
+            int senderUserId,
+            string? senderName,
+            string? senderAvatarUrl) => new(
+            NotificationTypes.P2pPlayerLeft,
+            "Đối thủ đã rời phòng 1v1",
+            $"{Name(senderName, "Đối thủ")} đã rời phòng tranh biện 1v1.",
+            $"/debater/debate/{debateSessionId}?mode=1v1",
+            new
+            {
+                debateSessionId,
+                roomId = debateSessionId,
+                roomCode,
+                debateMode = "1v1",
+                senderUserId,
+                senderDisplayName = Name(senderName, "Đối thủ"),
+                senderAvatarUrl,
+            });
+
+        public static NotificationMessage P2pTeammateLeft2v2(
+            int debateSessionId,
+            string? roomCode,
+            int senderUserId,
+            string? senderName,
+            string? senderAvatarUrl) => new(
+            NotificationTypes.P2pTeammateLeft,
+            "Đồng đội đã rời phòng 2v2",
+            $"Đồng đội {Name(senderName, "Một thành viên")} đã rời phòng tranh biện.",
+            $"/debater/debate/{debateSessionId}?mode=2v2",
+            new
+            {
+                debateSessionId,
+                roomId = debateSessionId,
+                roomCode,
+                debateMode = "2v2",
+                senderUserId,
+                senderDisplayName = Name(senderName, "Một thành viên"),
+                senderAvatarUrl,
+            });
+
+        public static NotificationMessage P2pOpponentLeft2v2(
+            int debateSessionId,
+            string? roomCode,
+            int senderUserId,
+            string? senderName,
+            string? senderAvatarUrl) => new(
+            NotificationTypes.P2pOpponentLeft,
+            "Đối thủ đã rời phòng 2v2",
+            $"Đối thủ {Name(senderName, "Một người chơi")} đã rời phòng tranh biện.",
+            $"/debater/debate/{debateSessionId}?mode=2v2",
+            new
+            {
+                debateSessionId,
+                roomId = debateSessionId,
+                roomCode,
+                debateMode = "2v2",
+                senderUserId,
+                senderDisplayName = Name(senderName, "Một người chơi"),
+                senderAvatarUrl,
+            });
+
+        public static NotificationMessage P2pPlayerForfeited(
+            int debateSessionId,
+            string? roomCode,
+            string debateMode,
+            int senderUserId,
+            string? senderName,
+            string? senderAvatarUrl,
+            bool sessionCancelled = false) => new(
+            NotificationTypes.P2pPlayerForfeited,
+            "Người chơi bỏ cuộc",
+            $"{Name(senderName, "Một người chơi")} đã bỏ cuộc trong trận tranh biện.",
+            sessionCancelled
+                ? (debateMode == "2v2" ? Matches2v2Page : ChallengesPage)
+                : $"/debater/debate/{debateSessionId}?mode={debateMode}",
+            new
+            {
+                debateSessionId,
+                roomId = debateSessionId,
+                roomCode,
+                debateMode,
+                senderUserId,
+                senderDisplayName = Name(senderName, "Một người chơi"),
+                senderAvatarUrl,
+            });
 
         // ---------------------------------------------------------------- AI reports
 

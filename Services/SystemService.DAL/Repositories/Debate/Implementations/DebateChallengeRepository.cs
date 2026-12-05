@@ -42,6 +42,16 @@ namespace SystemService.DAL.Repositories.Debate.Implementations
                 .FirstOrDefaultAsync(c => c.ChallengeId == challengeId, cancellationToken);
         }
 
+        public async Task<DebateChallenge?> GetByDebateSessionIdAsync(int debateSessionId, CancellationToken cancellationToken = default)
+        {
+            return await _context.DebateChallenges
+                .Include(c => c.ChallengerUser)
+                .Include(c => c.ChallengedUser)
+                .Include(c => c.Topic)
+                .Include(c => c.DebateSession)
+                .FirstOrDefaultAsync(c => c.DebateSessionId == debateSessionId, cancellationToken);
+        }
+
         public async Task<List<DebateChallenge>> GetSentChallengesAsync(int userId, CancellationToken cancellationToken = default)
         {
             return await _context.DebateChallenges

@@ -58,6 +58,9 @@ namespace SystemService.DAL.Repositories.Debate.Interfaces
         /// </summary>
         /// <summary>Of these waiting rooms, the competition matches whose topic is hidden from this user (same rule, in one go).</summary>
         Task<HashSet<int>> GetHiddenTopicSessionIdsAsync(IReadOnlyCollection<int> waitingSessionIds, int userId, CancellationToken cancellationToken = default);
+        /// <summary>Returns the subset of sessionIds that belong to a CompetitionMatch.</summary>
+        Task<HashSet<int>> GetCompetitionSessionIdsAsync(IReadOnlyCollection<int> sessionIds, CancellationToken cancellationToken = default)
+            => Task.FromResult(new HashSet<int>());
 
         Task<(int CompetitionId, int CompetitionMatchId, bool TopicHidden)?> GetCompetitionTopicViewAsync(int debateSessionId, int userId, CancellationToken cancellationToken = default);
         /// <summary>The user is on the judge panel of the competition.</summary>

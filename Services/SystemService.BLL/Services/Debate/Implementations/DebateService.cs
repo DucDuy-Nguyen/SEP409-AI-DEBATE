@@ -71,6 +71,7 @@ namespace SystemService.BLL.Services.Debate.Implementations
         private readonly IEntitlementService? _entitlementService;
         private readonly INotificationService? _notifications;
         private readonly ICustomMotionValidator? _customMotionValidator;
+        private readonly IDebateChallengeRepository? _challengeRepository;
 
         public DebateService(
             IDebateRepository debateRepository,
@@ -86,10 +87,12 @@ namespace SystemService.BLL.Services.Debate.Implementations
             SystemService.BLL.Services.Competition.Interfaces.ICompetitionRealtimeNotifier? competitionNotifier = null,
             SystemService.BLL.Services.Competition.Interfaces.ICompetitionTournamentService? competitionTournament = null,
             INotificationService? notifications = null,
-            ICustomMotionValidator? customMotionValidator = null)
+            ICustomMotionValidator? customMotionValidator = null,
+            IDebateChallengeRepository? challengeRepository = null)
         {
             _notifications = notifications;
             _customMotionValidator = customMotionValidator;
+            _challengeRepository = challengeRepository;
             _competitionNotifier = competitionNotifier;
             _competitionTournament = competitionTournament;
             _debateRepository = debateRepository;
@@ -491,6 +494,29 @@ namespace SystemService.BLL.Services.Debate.Implementations
                 _ = _realtimeNotifier.NotifyUserJoinedAsync(sessionId, userId, user.FullName, assignedSide.ToString(), CancellationToken.None);
                 NotifyPublicRoomsIfApplicable(sessionId, "joined");
             }
+            if (_notifications != null && updatedSession != null)
+            {
+                var hostId = updatedSession.CreatedBy;
+                if (hostId > 0 && hostId != userId)
+                {
+                    await _notifications.NotifyAsync(
+                        hostId,
+                        Notices.P2pRoomJoined(sessionId, updatedSession.RoomCode, "1v1", userId, user.FullName, user.AvatarUrl),
+                        CancellationToken.None);
+                }
+                if (updatedSession.Participants.Count >= 2)
+                {
+                    var allPlayerIds = updatedSession.Participants
+                        .Where(p => p.ParticipantType == ParticipantType.USER && p.UserId.HasValue)
+                        .Select(p => p.UserId!.Value)
+                        .Distinct()
+                        .ToList();
+                    await _notifications.NotifyAsync(
+                        allPlayerIds,
+                        Notices.P2pRoomReady(sessionId, updatedSession.RoomCode, "1v1"),
+                        CancellationToken.None);
+                }
+            }
             return ApiResponse<DebateSessionResponse>.SuccessResponse(MapToSessionResponse(updatedSession!, userId), "Joined P2P debate session successfully.");
         }
 
@@ -648,6 +674,7 @@ namespace SystemService.BLL.Services.Debate.Implementations
                     {
                         _ = _realtimeNotifier.NotifySessionStatusChangedAsync(sessionId, "Completed", "All rounds completed", CancellationToken.None);
                         await NotifyCompetitionMatchStatusAsync(sessionId);
+                        await NotifyLinkedChallengeStatusAsync(sessionId, "SessionCompleted");
                     }
                 }
 
@@ -922,15 +949,22 @@ namespace SystemService.BLL.Services.Debate.Implementations
                     "Bạn đã rời phòng chờ. Hãy quay lại và bấm Sẵn sàng trước hạn check-in.");
             }
 
-            // Non-host leaving a non-competition P2P/2v2 room (whether Waiting OR InProgress):
+            // Check if this session was created from a direct 1v1 P2P Challenge invitation
+            DebateChallenge? linkedChallenge = _challengeRepository != null
+                ? await _challengeRepository.GetByDebateSessionIdAsync(sessionId, cancellationToken)
+                : null;
+
+            // Non-host leaving a non-competition, non-challenge P2P/2v2 room (whether Waiting OR InProgress):
             // remove only the leaving participant and return the host (and any remaining players) to the Waiting lobby
-            // instead of cancelling the host's room.
+            // instead of cancelling the host's room. For direct 1v1 Challenges, either player leaving cancels the match.
             bool isAiSession = session.Participants.Any(p => p.ParticipantType == ParticipantType.AI);
-            if (!isAiSession && !isCompetitionSession && session.CreatedBy != userId &&
+            if (!isAiSession && !isCompetitionSession && linkedChallenge == null && session.CreatedBy != userId &&
                 (session.Status == SessionStatus.Waiting || session.Status == SessionStatus.InProgress))
             {
                 bool wasInProgress = session.Status == SessionStatus.InProgress;
+                int countBeforeLeave = session.Participants.Count;
                 var leavingParticipant = session.Participants.FirstOrDefault(p => p.UserId == userId);
+                var leavingSide = leavingParticipant?.Side;
                 if (leavingParticipant != null)
                 {
                     await _debateRepository.RemoveParticipantAsync(leavingParticipant, cancellationToken);
@@ -955,10 +989,13 @@ namespace SystemService.BLL.Services.Debate.Implementations
                 await _debateRepository.UpdateSessionAsync(session, cancellationToken);
                 await transaction.CommitAsync(cancellationToken);
 
+                var leavingUser = (_realtimeNotifier != null || _notifications != null)
+                    ? await _userRepository.GetByIdAsync(userId, cancellationToken)
+                    : null;
+                var leaverName = leavingUser?.FullName ?? "Thí sinh";
+
                 if (_realtimeNotifier != null)
                 {
-                    var leavingUser = await _userRepository.GetByIdAsync(userId, cancellationToken);
-                    var leaverName = leavingUser?.FullName ?? "Thí sinh";
                     _ = _realtimeNotifier.NotifyUserLeftAsync(sessionId, userId, leaverName, CancellationToken.None);
                     if (wasInProgress)
                     {
@@ -969,6 +1006,61 @@ namespace SystemService.BLL.Services.Debate.Implementations
                             CancellationToken.None);
                     }
                     NotifyPublicRoomsIfApplicable(sessionId, wasInProgress ? "returned_to_lobby" : "left");
+                }
+
+                if (_notifications != null)
+                {
+                    var remainingMembers = session.Participants
+                        .Where(p => p.ParticipantType == ParticipantType.USER && p.UserId.HasValue && p.UserId.Value != userId)
+                        .ToList();
+                    if (remainingMembers.Count > 0)
+                    {
+                        var leaveMode = IsTwoVsTwoMode(session, countBeforeLeave) ? "2v2" : "1v1";
+                        if (wasInProgress)
+                        {
+                            var allIds = remainingMembers.Select(p => p.UserId!.Value).Distinct().ToList();
+                            await _notifications.NotifyAsync(
+                                allIds,
+                                Notices.P2pPlayerForfeited(sessionId, session.RoomCode, leaveMode, userId, leaverName, leavingUser?.AvatarUrl, sessionCancelled: false),
+                                CancellationToken.None);
+                        }
+                        else if (leaveMode == "1v1")
+                        {
+                            var allIds = remainingMembers.Select(p => p.UserId!.Value).Distinct().ToList();
+                            await _notifications.NotifyAsync(
+                                allIds,
+                                Notices.P2pPlayerLeft1v1(sessionId, session.RoomCode, userId, leaverName, leavingUser?.AvatarUrl),
+                                CancellationToken.None);
+                        }
+                        else
+                        {
+                            var teammateIds = remainingMembers
+                                .Where(p => leavingSide.HasValue && p.Side == leavingSide.Value)
+                                .Select(p => p.UserId!.Value)
+                                .Distinct()
+                                .ToList();
+                            if (teammateIds.Count > 0)
+                            {
+                                await _notifications.NotifyAsync(
+                                    teammateIds,
+                                    Notices.P2pTeammateLeft2v2(sessionId, session.RoomCode, userId, leaverName, leavingUser?.AvatarUrl),
+                                    CancellationToken.None);
+                            }
+
+                            var opponentIds = remainingMembers
+                                .Where(p => !leavingSide.HasValue || p.Side != leavingSide.Value)
+                                .Select(p => p.UserId!.Value)
+                                .Distinct()
+                                .ToList();
+                            if (opponentIds.Count > 0)
+                            {
+                                await _notifications.NotifyAsync(
+                                    opponentIds,
+                                    Notices.P2pOpponentLeft2v2(sessionId, session.RoomCode, userId, leaverName, leavingUser?.AvatarUrl),
+                                    CancellationToken.None);
+                            }
+                        }
+                    }
                 }
 
                 return ApiResponse<DebateSessionResponse>.SuccessResponse(
@@ -1028,11 +1120,20 @@ namespace SystemService.BLL.Services.Debate.Implementations
                 }
             }
 
+            bool wasInProgressBeforeCancel = session.Status == SessionStatus.InProgress;
             session.Status = SessionStatus.Cancelled;
             session.EndTime = DateTime.UtcNow;
             session.UpdatedAt = session.EndTime;
             await _debateRepository.UpdateSessionAsync(session, cancellationToken);
             await _debateRepository.ResetLinkedMatchOnSessionCancelAsync(sessionId, session.EndTime.Value, cancellationToken);
+
+            // Sync linked P2P Challenge invitation atomically in the same transaction
+            if (_challengeRepository != null && linkedChallenge != null && linkedChallenge.Status == ChallengeStatus.Accepted)
+            {
+                linkedChallenge.Status = ChallengeStatus.Cancelled;
+                await _challengeRepository.UpdateChallengeAsync(linkedChallenge, cancellationToken);
+            }
+
             await transaction.CommitAsync(cancellationToken);
 
             // Best-effort Debate Pass refund after cancellation is safely committed so a missing/failed entitlement
@@ -1070,13 +1171,41 @@ namespace SystemService.BLL.Services.Debate.Implementations
                     CancellationToken.None);
             }
 
+            var cancellingUser = await _userRepository.GetByIdAsync(userId, cancellationToken);
             if (_realtimeNotifier != null)
             {
-                var leavingUser = await _userRepository.GetByIdAsync(userId, cancellationToken);
-                _ = _realtimeNotifier.NotifyUserLeftAsync(sessionId, userId, leavingUser?.FullName ?? "Thí sinh", CancellationToken.None);
+                _ = _realtimeNotifier.NotifyUserLeftAsync(sessionId, userId, cancellingUser?.FullName ?? "Thí sinh", CancellationToken.None);
                 _ = _realtimeNotifier.NotifySessionStatusChangedAsync(sessionId, "Cancelled", "A participant left the session.", CancellationToken.None);
                 NotifyPublicRoomsIfApplicable(sessionId, "cancelled");
                 SessionIsPublicMap.TryRemove(sessionId, out _);
+                if (linkedChallenge != null)
+                {
+                    var challengeDto = DebateChallengeService.BuildChallengeResponse(linkedChallenge);
+                    _ = _realtimeNotifier.NotifyChallengeUpdatedAsync(
+                        new[] { linkedChallenge.ChallengerUserId, linkedChallenge.ChallengedUserId },
+                        challengeDto,
+                        "SessionCancelled",
+                        CancellationToken.None);
+                }
+            }
+            if (_notifications != null && !isAiSession && !isCompetitionSession)
+            {
+                var otherMemberIds = session.Participants
+                    .Where(p => p.ParticipantType == ParticipantType.USER && p.UserId.HasValue && p.UserId.Value != userId)
+                    .Select(p => p.UserId!.Value)
+                    .Distinct()
+                    .ToList();
+                if (otherMemberIds.Count > 0)
+                {
+                    var cancelMode = IsTwoVsTwoMode(session) ? "2v2" : "1v1";
+                    var notice = wasInProgressBeforeCancel
+                        ? Notices.P2pPlayerForfeited(sessionId, session.RoomCode, cancelMode, userId, cancellingUser?.FullName, cancellingUser?.AvatarUrl, sessionCancelled: true)
+                        : Notices.P2pRoomCancelled(sessionId, session.RoomCode, cancelMode, userId, cancellingUser?.FullName, cancellingUser?.AvatarUrl, hostLeft: session.CreatedBy == userId);
+                    await _notifications.NotifyAsync(
+                        otherMemberIds,
+                        notice,
+                        CancellationToken.None);
+                }
             }
             await NotifyCompetitionMatchStatusAsync(sessionId);
 
@@ -1089,6 +1218,26 @@ namespace SystemService.BLL.Services.Debate.Implementations
         }
 
         public const string LeftCompetitionMatchMessage = "Bạn đã rời trận đấu khi đang thi đấu nên bị xử thua.";
+
+        private async Task NotifyLinkedChallengeStatusAsync(int sessionId, string action)
+        {
+            if (_challengeRepository == null || _realtimeNotifier == null) return;
+            try
+            {
+                var linked = await _challengeRepository.GetByDebateSessionIdAsync(sessionId, CancellationToken.None);
+                if (linked == null) return;
+                var dto = DebateChallengeService.BuildChallengeResponse(linked);
+                await _realtimeNotifier.NotifyChallengeUpdatedAsync(
+                    new[] { linked.ChallengerUserId, linked.ChallengedUserId },
+                    dto,
+                    action,
+                    CancellationToken.None);
+            }
+            catch (Exception ex)
+            {
+                _logger?.LogWarning(ex, "Non-fatal error pushing ChallengeUpdated ({Action}) for session {SessionId}", action, sessionId);
+            }
+        }
 
         private async Task<ApiResponse<DebateSessionResponse>> ForfeitByLeavingAsync(int userId, int sessionId, CancellationToken cancellationToken)
         {
@@ -1247,6 +1396,7 @@ namespace SystemService.BLL.Services.Debate.Implementations
                 {
                     _ = _realtimeNotifier.NotifySessionStatusChangedAsync(sessionId, "Completed", "All rounds completed", CancellationToken.None);
                     await NotifyCompetitionMatchStatusAsync(sessionId);
+                    await NotifyLinkedChallengeStatusAsync(sessionId, "SessionCompleted");
                 }
             }
 
@@ -1421,6 +1571,38 @@ namespace SystemService.BLL.Services.Debate.Implementations
             await transaction.CommitAsync(cancellationToken);
 
             var updatedSession = await _debateRepository.GetSessionWithDetailsAsync(sessionId, cancellationToken);
+            if (_realtimeNotifier != null)
+            {
+                _ = _realtimeNotifier.NotifyUserJoinedAsync(sessionId, userId, user.FullName, assignedSide.ToString(), CancellationToken.None);
+                NotifyPublicRoomsIfApplicable(sessionId, "joined");
+            }
+            if (_notifications != null && updatedSession != null)
+            {
+                var existingMemberIds = updatedSession.Participants
+                    .Where(p => p.ParticipantType == ParticipantType.USER && p.UserId.HasValue && p.UserId.Value != userId)
+                    .Select(p => p.UserId!.Value)
+                    .Distinct()
+                    .ToList();
+                if (existingMemberIds.Count > 0)
+                {
+                    await _notifications.NotifyAsync(
+                        existingMemberIds,
+                        Notices.P2pRoomJoined(sessionId, updatedSession.RoomCode, "2v2", userId, user.FullName, user.AvatarUrl),
+                        CancellationToken.None);
+                }
+                if (updatedSession.Participants.Count >= 4)
+                {
+                    var allMemberIds = updatedSession.Participants
+                        .Where(p => p.ParticipantType == ParticipantType.USER && p.UserId.HasValue)
+                        .Select(p => p.UserId!.Value)
+                        .Distinct()
+                        .ToList();
+                    await _notifications.NotifyAsync(
+                        allMemberIds,
+                        Notices.P2pRoomReady(sessionId, updatedSession.RoomCode, "2v2"),
+                        CancellationToken.None);
+                }
+            }
             return ApiResponse<DebateSessionResponse>.SuccessResponse(MapToSessionResponse(updatedSession!, userId), "Joined 2v2 debate session successfully.");
         }
 
@@ -1541,32 +1723,104 @@ namespace SystemService.BLL.Services.Debate.Implementations
             // A competition match whose topic is not revealed yet
             var hiddenTopics = await _debateRepository.GetHiddenTopicSessionIdsAsync(
                 sessions.Where(x => x.Status == SessionStatus.Waiting).Select(x => x.DebateSessionId).ToList(), userId, cancellationToken);
+            var competitionSessionIds = await _debateRepository.GetCompetitionSessionIdsAsync(
+                sessions.Select(x => x.DebateSessionId).ToList(), cancellationToken);
 
             var now = DateTime.UtcNow;
             var history = sessions.Select(s =>
             {
                 var myParticipant = s.Participants.FirstOrDefault(p => p.UserId == userId);
+                var mySide = myParticipant?.Side ?? DebateSide.PRO;
+                var mySideNorm = (mySide == DebateSide.PRO || mySide == DebateSide.Affirmative) ? "PRO" : "CON";
                 var maxParticipants = GetMaxArgsPerRound(s);
                 bool topicHidden = hiddenTopics.Contains(s.DebateSessionId);
+                bool isCompetition = competitionSessionIds.Contains(s.DebateSessionId);
+
+                var humanParticipants = s.Participants
+                    .Where(p => p.ParticipantType == ParticipantType.USER && p.UserId.HasValue)
+                    .OrderBy(p => p.JoinedAt)
+                    .GroupBy(p => p.UserId!.Value)
+                    .Select(g => g.First())
+                    .Select(p =>
+                    {
+                        var teamSide = (p.Side == DebateSide.PRO || p.Side == DebateSide.Affirmative) ? "PRO" : "CON";
+                        var displayName = !string.IsNullOrWhiteSpace(p.User?.FullName)
+                            ? p.User!.FullName
+                            : (!string.IsNullOrWhiteSpace(p.User?.Email) ? p.User!.Email : $"Người dùng #{p.UserId}");
+                        return new DebateHistoryParticipantDto
+                        {
+                            UserId = p.UserId!.Value,
+                            DisplayName = displayName,
+                            AvatarUrl = p.User?.AvatarUrl,
+                            UserCode = p.User?.UserCode,
+                            TeamSide = teamSide,
+                            IsCurrentUser = p.UserId!.Value == userId
+                        };
+                    })
+                    .ToList();
+
+                var proTeam = humanParticipants.Where(p => p.TeamSide == "PRO").Take(2).ToList();
+                var conTeam = humanParticipants.Where(p => p.TeamSide == "CON").Take(2).ToList();
+                var teammates = humanParticipants
+                    .Where(p => !p.IsCurrentUser && p.TeamSide == mySideNorm)
+                    .Take(maxParticipants > 2 ? 1 : 0)
+                    .ToList();
+                var opponents = humanParticipants
+                    .Where(p => !p.IsCurrentUser && p.TeamSide != mySideNorm)
+                    .Take(maxParticipants > 2 ? 2 : 1)
+                    .ToList();
+
+                var opponentUserCode = opponents.Count == 1 ? opponents[0].UserCode : null;
+
+                var latestJudgement = s.AIJudgements?
+                    .OrderByDescending(j => j.CreatedAt)
+                    .FirstOrDefault();
+                var argCount = s.DebateRounds?.Sum(r => r.Arguments?.Count ?? 0) ?? 0;
+
+                string? cancelReason = null;
+                if (s.Status == SessionStatus.Cancelled)
+                {
+                    cancelReason = argCount > 0
+                        ? "Trận đấu bị dừng giữa chừng do có thành viên rời phòng."
+                        : "Phòng đã bị hủy trước khi bắt đầu tranh biện.";
+                }
+
                 return new DebateHistoryItemDto
                 {
                     SessionId = s.DebateSessionId,
                     RoomCode = s.RoomCode,
+                    TopicId = s.TopicId,
                     Title = topicHidden ? "Trận đấu giải" : s.Topic?.Title ?? "Debate Session",
                     Topic = topicHidden ? string.Empty : s.Topic?.Description ?? s.Topic?.Title ?? string.Empty,
+                    FormatId = s.FormatId,
+                    FormatName = s.Format?.FormatName,
                     DebateType = InferDebateType(s),
                     Status = s.Status,
-                    UserSide = myParticipant?.Side ?? DebateSide.PRO,
+                    UserSide = mySide,
                     MaxParticipants = maxParticipants,
                     ParticipantCount = s.Participants.Count,
                     IsTeamDebate = maxParticipants > 2,
+                    IsCompetition = isCompetition,
+                    RoundDurationSeconds = s.RoundDurationSeconds,
+                    TeammateNames = teammates.Select(t => t.DisplayName).ToList(),
+                    OpponentNames = opponents.Select(o => o.DisplayName).ToList(),
+                    OpponentUserCode = opponentUserCode,
+                    Teammates = teammates,
+                    Opponents = opponents,
+                    ProTeam = proTeam,
+                    ConTeam = conTeam,
+                    WinnerSide = latestJudgement?.SuggestedWinnerSide,
+                    ProScore = latestJudgement?.OverallScorePro,
+                    ConScore = latestJudgement?.OverallScoreCon,
+                    AiSummary = latestJudgement?.Summary ?? latestJudgement?.OverallFeedback,
+                    CancelReason = cancelReason,
                     CreatedAt = s.CreatedAt,
                     StartedAt = s.StartTime,
                     EndedAt = s.EndTime,
                     Difficulty = topicHidden ? null : s.Topic?.Difficulty,
                     IsPreparing = s.Status == SessionStatus.InProgress && DebatePreparation.IsPreparing(s, now),
-                    HasEvaluation = s.AIJudgements != null && s.AIJudgements.Any(),
-                    ArgumentCount = s.DebateRounds?.Sum(r => r.Arguments?.Count ?? 0) ?? 0
+                    HasEvaluation = latestJudgement != null,
+                    ArgumentCount = argCount
                 };
             }).ToList();
 
@@ -1607,6 +1861,15 @@ namespace SystemService.BLL.Services.Debate.Implementations
         private static int GetMaxArgsPerRound(DebateSession session)
         {
             return session.Format?.MaxParticipants > 0 ? session.Format.MaxParticipants : 2;
+        }
+
+        private static bool IsTwoVsTwoMode(DebateSession session, int? participantCountOverride = null)
+        {
+            if (session.Format?.MaxParticipants > 2) return true;
+            int count = participantCountOverride ?? session.Participants?.Count ?? 0;
+            if (count > 2) return true;
+            if (!string.IsNullOrWhiteSpace(session.Topic?.Title) && session.Topic.Title.Contains("[2v2]", StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
         }
 
         // 1v1 sessions (User vs AI, P2P 1v1, Direct1v1) follow DebateTurnOrder; 2v2 does not.

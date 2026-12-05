@@ -76,6 +76,7 @@ namespace SystemService.DAL.Repositories.Debate.Implementations
                 .Include(s => s.Topic)
                 .Include(s => s.Format)
                 .Include(s => s.Participants)
+                    .ThenInclude(p => p.User)
                 .Include(s => s.DebateRounds)
                     .ThenInclude(r => r.Arguments)
                 .Include(s => s.AIJudgements)
@@ -329,6 +330,17 @@ namespace SystemService.DAL.Repositories.Debate.Implementations
                 linkedMatch.UpdatedAt = cancelledAt;
                 await _context.SaveChangesAsync(cancellationToken);
             }
+        }
+
+        public async Task<HashSet<int>> GetCompetitionSessionIdsAsync(IReadOnlyCollection<int> sessionIds, CancellationToken cancellationToken = default)
+        {
+            if (sessionIds == null || sessionIds.Count == 0) return new HashSet<int>();
+            var ids = await _context.CompetitionMatches.AsNoTracking()
+                .Where(m => m.DebateSessionId != null && sessionIds.Contains(m.DebateSessionId.Value))
+                .Select(m => m.DebateSessionId!.Value)
+                .Distinct()
+                .ToListAsync(cancellationToken);
+            return ids.ToHashSet();
         }
 
         public async Task<HashSet<int>> GetHiddenTopicSessionIdsAsync(IReadOnlyCollection<int> waitingSessionIds, int userId, CancellationToken cancellationToken = default)
