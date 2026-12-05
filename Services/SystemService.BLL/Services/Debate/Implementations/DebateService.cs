@@ -70,6 +70,7 @@ namespace SystemService.BLL.Services.Debate.Implementations
         private readonly ICreditRealtimeNotifier? _creditNotifier;
         private readonly IEntitlementService? _entitlementService;
         private readonly INotificationService? _notifications;
+        private readonly ICustomMotionValidator? _customMotionValidator;
 
         public DebateService(
             IDebateRepository debateRepository,
@@ -84,9 +85,11 @@ namespace SystemService.BLL.Services.Debate.Implementations
             IEntitlementService? entitlementService = null,
             SystemService.BLL.Services.Competition.Interfaces.ICompetitionRealtimeNotifier? competitionNotifier = null,
             SystemService.BLL.Services.Competition.Interfaces.ICompetitionTournamentService? competitionTournament = null,
-            INotificationService? notifications = null)
+            INotificationService? notifications = null,
+            ICustomMotionValidator? customMotionValidator = null)
         {
             _notifications = notifications;
+            _customMotionValidator = customMotionValidator;
             _competitionNotifier = competitionNotifier;
             _competitionTournament = competitionTournament;
             _debateRepository = debateRepository;
@@ -184,6 +187,16 @@ namespace SystemService.BLL.Services.Debate.Implementations
                 if (category == null)
                 {
                     return ApiResponse<DebateSessionResponse>.FailureResponse(TopicCategories.InvalidMessage);
+                }
+                if (_customMotionValidator != null)
+                {
+                    var motionToCheck = !string.IsNullOrWhiteSpace(request.Topic) ? request.Topic : request.Title;
+                    var validation = await _customMotionValidator.ValidateAsync(motionToCheck, category, cancellationToken);
+                    if (!validation.IsValid)
+                    {
+                        return ApiResponse<DebateSessionResponse>.FailureResponse(
+                            validation.ErrorMessage ?? "Kiến nghị tranh biện chưa hợp lệ.");
+                    }
                 }
                 topic = await _debateRepository.GetOrCreateTopicAsync(
                     request.Title.Trim(), request.Topic.Trim(), category, request.Difficulty ?? "Medium", userId, cancellationToken);
@@ -2898,6 +2911,15 @@ namespace SystemService.BLL.Services.Debate.Implementations
             if (code == null)
             {
                 return (null, TopicCategories.InvalidMessage);
+            }
+            if (_customMotionValidator != null)
+            {
+                var motionToCheck = !string.IsNullOrWhiteSpace(description) ? description : title;
+                var validation = await _customMotionValidator.ValidateAsync(motionToCheck, code, cancellationToken);
+                if (!validation.IsValid)
+                {
+                    return (null, validation.ErrorMessage ?? "Kiến nghị tranh biện chưa hợp lệ.");
+                }
             }
             var topic = await _debateRepository.GetOrCreateTopicAsync(title.Trim(), description.Trim(), code, "Medium", userId, cancellationToken);
             return (topic, null);

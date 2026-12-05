@@ -224,7 +224,8 @@ namespace SystemService.DAL.Repositories.Debate.Implementations
                 Category = category,
                 Difficulty = string.IsNullOrWhiteSpace(difficulty) ? "Medium" : difficulty,
                 CreatedBy = createdBy,
-                IsActive = true,
+                // Learner-entered custom motions stay private (not published to the public Topic Bank unless an Admin activates them)
+                IsActive = false,
                 CreatedAt = System.DateTime.UtcNow
             };
 

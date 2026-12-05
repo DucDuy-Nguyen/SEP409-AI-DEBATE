@@ -207,6 +207,10 @@ builder.Services.AddHttpClient<IAiOpponentClient, AiOpponentClient>(client =>
     client.BaseAddress = new Uri(opponentUrl.TrimEnd('/') + "/");
     client.Timeout = TimeSpan.FromSeconds(aiTimeoutSeconds);
 });
+builder.Services.AddHttpClient<ICustomMotionValidator, GroqCustomMotionValidator>(client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(6);
+});
 
 // Warm-up after startup (background, never blocks it): EF query of the evaluation + AI Evaluator /health/ready
 builder.Services.AddHttpClient(StartupWarmupService.EvaluatorHttpClientName, client =>
