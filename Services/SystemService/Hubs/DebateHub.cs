@@ -553,10 +553,14 @@ namespace SystemService.Hubs
                 .ToList();
             int totalArgs = allArguments.Count;
 
+            bool isOneVsOne = session.Format?.MaxParticipants == 2 || humanParticipants.Count == 2;
+            bool is2v2Round3OpeningPrep = !isOneVsOne && currentRound.RoundNumber == 3 && currentRound.Arguments.Count == 0;
+            bool requiresAllPlayersReady = totalArgs == 0 || is2v2Round3OpeningPrep;
+
             List<int> requiredUserIds;
-            if (totalArgs == 0)
+            if (requiresAllPlayersReady)
             {
-                // Initial preparation before Round 1: both sides must click Ready
+                // Initial preparation before Round 1, or 2v2 preparation before Round 3 (Closing): all players must click Ready
                 requiredUserIds = humanParticipants
                     .Select(p => p.UserId!.Value)
                     .Distinct()
@@ -566,7 +570,6 @@ namespace SystemService.Hubs
             {
                 // Subsequent turn/round preparation: only the next speaking side needs to click Ready
                 SystemService.DAL.Entities.Debate.Enums.DebateSide? nextSide = null;
-                bool isOneVsOne = session.Format?.MaxParticipants == 2 || humanParticipants.Count == 2;
                 if (isOneVsOne)
                 {
                     nextSide = DebateTurnOrder.GetNextTurn(totalArgs)?.Side;
@@ -602,8 +605,7 @@ namespace SystemService.Hubs
 
             var readyUserIds = readySet.Keys.Where(id => requiredUserIds.Contains(id)).OrderBy(id => id).ToList();
             int totalCount = requiredUserIds.Count;
-            // After initial prep, a single click from the next speaker (or either teammate on the next side) starts immediately
-            bool allReady = totalArgs == 0
+            bool allReady = requiresAllPlayersReady
                 ? (totalCount > 0 && readyUserIds.Count >= totalCount)
                 : (readyUserIds.Count >= 1);
 
@@ -619,6 +621,28 @@ namespace SystemService.Hubs
             if (allReady)
             {
                 _preparationReadyUsers.TryRemove(key, out _);
+
+                // Before starting 2v2 Round 3, finalize (or randomly pick) Round 3 speakers for both PRO & CON
+                if (is2v2Round3OpeningPrep)
+                {
+                    var finalized = SystemService.BLL.Services.Debate.Implementations.DebateService
+                        .FinalizeRound3SpeakersForAllSides(session);
+                    foreach (var item in finalized)
+                    {
+                        var votes = SystemService.BLL.Services.Debate.Implementations.DebateService
+                            .GetRound3VotesSnapshot(sessionId, item.Side) ?? new Dictionary<int, int>();
+                        await Clients.Group(GetGroupName(sessionId)).SendAsync("TeamRound3VoteUpdated", new
+                        {
+                            SessionId = sessionId,
+                            Side = item.Side.ToString(),
+                            Votes = votes,
+                            SelectedSpeakerUserId = item.SpeakerUserId,
+                            SelectedSpeakerName = item.SpeakerName,
+                            WasRandom = item.WasRandom
+                        });
+                    }
+                }
+
                 using var scope = _scopeFactory.CreateScope();
                 var debateService = scope.ServiceProvider.GetRequiredService<IDebateService>();
                 await debateService.CompletePreparationEarlyAsync(sessionId);

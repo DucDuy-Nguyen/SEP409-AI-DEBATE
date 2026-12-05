@@ -86,5 +86,10 @@ namespace SystemService.BLL.DTOs.Debate
         // In 2v2 Round 3 preparation: votes by userId -> candidateUserId for current user's side, plus whether final pick was random.
         public System.Collections.Generic.Dictionary<int, int>? Round3Votes { get; set; }
         public bool Round3SpeakerWasRandom { get; set; }
+        // Finalized Round 3 speakers for both sides (voted or randomly assigned) so turn order board shows exact names for both teams.
+        public int? Round3ProSpeakerUserId { get; set; }
+        public string? Round3ProSpeakerName { get; set; }
+        public int? Round3ConSpeakerUserId { get; set; }
+        public string? Round3ConSpeakerName { get; set; }
     }
 }
