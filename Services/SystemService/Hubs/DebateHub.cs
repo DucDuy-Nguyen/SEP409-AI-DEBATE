@@ -171,6 +171,124 @@ namespace SystemService.Hubs
             });
         }
 
+        /// <summary>Broadcasts live mic on/off state in 2v2 so a teammate is automatically muted while the other has mic open.</summary>
+        public async Task SendMicStatus(int sessionId, bool isMicOn)
+        {
+            if (!await IsDebaterInAsync(sessionId))
+            {
+                return;
+            }
+            var groupName = GetGroupName(sessionId);
+            var userId = GetUserId();
+            var fullName = GetUserFullName();
+
+            await Clients.OthersInGroup(groupName).SendAsync("UserMicStatusChanged", new
+            {
+                SessionId = sessionId,
+                UserId = userId,
+                FullName = fullName,
+                IsMicOn = isMicOn
+            });
+        }
+
+        /// <summary>
+        /// 2v2 active mic handoff ("Nhường mic cho đồng đội"): locks the caller out of the current turn
+        /// and makes their teammate the mandatory speaker for this turn (enforced on submit too).
+        /// </summary>
+        public async Task<object> PassMicToTeammate(int sessionId)
+        {
+            var userId = GetUserId();
+            if (!userId.HasValue)
+            {
+                return new { ok = false, message = "Unauthorized." };
+            }
+
+            var session = await _debateRepository.GetSessionWithDetailsAsync(sessionId);
+            if (session == null)
+            {
+                return new { ok = false, message = "Không tìm thấy phòng tranh biện." };
+            }
+
+            if (session.Status != SystemService.DAL.Entities.Debate.Enums.SessionStatus.InProgress)
+            {
+                return new { ok = false, message = "Trận đấu chưa bắt đầu hoặc đã kết thúc." };
+            }
+
+            var me = session.Participants.FirstOrDefault(p => p.UserId == userId.Value);
+            if (me == null)
+            {
+                return new { ok = false, message = "Bạn không phải thí sinh trong phòng này." };
+            }
+
+            var teammate = session.Participants.FirstOrDefault(p =>
+                p.Side == me.Side &&
+                p.ParticipantType != SystemService.DAL.Entities.Debate.Enums.ParticipantType.AI &&
+                p.UserId.HasValue &&
+                p.UserId.Value != userId.Value);
+
+            if (teammate == null || !teammate.UserId.HasValue)
+            {
+                return new { ok = false, message = "Không tìm thấy đồng đội cùng phe để nhường mic." };
+            }
+
+            const int teamArgsPerRound = 2;
+            var currentRound = session.DebateRounds
+                .OrderBy(r => r.RoundNumber)
+                .FirstOrDefault(r => r.Arguments.Count < teamArgsPerRound);
+
+            if (currentRound == null)
+            {
+                return new { ok = false, message = "Tất cả các vòng đã hoàn thành." };
+            }
+
+            var expectedSide = SystemService.DAL.Entities.Debate.Enums.DebateSide.PRO;
+            if (currentRound.Arguments.Any())
+            {
+                var lastSide = currentRound.Arguments.Last().Participant.Side;
+                expectedSide = lastSide == SystemService.DAL.Entities.Debate.Enums.DebateSide.PRO
+                    ? SystemService.DAL.Entities.Debate.Enums.DebateSide.CON
+                    : SystemService.DAL.Entities.Debate.Enums.DebateSide.PRO;
+            }
+
+            if (me.Side != expectedSide)
+            {
+                return new { ok = false, message = "Hiện không phải lượt của phe bạn." };
+            }
+
+            // Cannot re-pass if already handed off to the teammate (or if this turn is already locked to the teammate)
+            var (currentExpectedId, _, _) = SystemService.BLL.Services.Debate.Implementations.DebateService
+                .ResolveExpected2v2Speaker(session, currentRound.RoundNumber, expectedSide);
+            if (currentExpectedId.HasValue && currentExpectedId.Value != userId.Value)
+            {
+                return new { ok = false, message = "Lượt này đã được giao cho đồng đội của bạn." };
+            }
+
+            SystemService.BLL.Services.Debate.Implementations.DebateService
+                .SetTeamTurnHandedOffSpeaker(sessionId, currentRound.RoundNumber, expectedSide, teammate.UserId.Value);
+
+            var fromName = me.User?.FullName ?? GetUserFullName();
+            var toName = teammate.User?.FullName ?? "Đồng đội";
+
+            await Clients.Group(GetGroupName(sessionId)).SendAsync("TeamMicHandedOff", new
+            {
+                SessionId = sessionId,
+                RoundNumber = currentRound.RoundNumber,
+                Side = expectedSide.ToString(),
+                FromUserId = userId.Value,
+                FromName = fromName,
+                ToUserId = teammate.UserId.Value,
+                ToName = toName
+            });
+
+            return new
+            {
+                ok = true,
+                roundNumber = currentRound.RoundNumber,
+                toUserId = teammate.UserId.Value,
+                toName
+            };
+        }
+
         public async Task SendTypingStatus(int sessionId, bool isTyping)
         {
             if (!await IsDebaterInAsync(sessionId))

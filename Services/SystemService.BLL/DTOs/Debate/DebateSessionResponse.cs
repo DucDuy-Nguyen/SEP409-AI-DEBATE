@@ -79,5 +79,9 @@ namespace SystemService.BLL.DTOs.Debate
         public int TimeLimitSeconds { get; set; }
         public TurnStatus Status { get; set; }
         public DateTime? StartedAt { get; set; }
+        // In 2v2: designated mandatory speaker for this turn (Round 2 = teammate of R1 speaker; Round 3 = R1 speaker; or handed-off teammate).
+        public int? ExpectedSpeakerUserId { get; set; }
+        public string? ExpectedSpeakerName { get; set; }
+        public bool IsMicHandedOff { get; set; }
     }
 }
