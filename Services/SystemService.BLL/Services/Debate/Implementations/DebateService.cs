@@ -72,6 +72,7 @@ namespace SystemService.BLL.Services.Debate.Implementations
         private readonly INotificationService? _notifications;
         private readonly ICustomMotionValidator? _customMotionValidator;
         private readonly IDebateChallengeRepository? _challengeRepository;
+        private readonly SystemService.BLL.Services.Competition.Interfaces.IDebateRoomPresence? _roomPresence;
 
         public DebateService(
             IDebateRepository debateRepository,
@@ -88,11 +89,13 @@ namespace SystemService.BLL.Services.Debate.Implementations
             SystemService.BLL.Services.Competition.Interfaces.ICompetitionTournamentService? competitionTournament = null,
             INotificationService? notifications = null,
             ICustomMotionValidator? customMotionValidator = null,
-            IDebateChallengeRepository? challengeRepository = null)
+            IDebateChallengeRepository? challengeRepository = null,
+            SystemService.BLL.Services.Competition.Interfaces.IDebateRoomPresence? roomPresence = null)
         {
             _notifications = notifications;
             _customMotionValidator = customMotionValidator;
             _challengeRepository = challengeRepository;
+            _roomPresence = roomPresence;
             _competitionNotifier = competitionNotifier;
             _competitionTournament = competitionTournament;
             _debateRepository = debateRepository;
@@ -596,6 +599,13 @@ namespace SystemService.BLL.Services.Debate.Implementations
                     return ApiResponse<DebateSessionResponse>.FailureResponse("You are not a participant in this debate session.", new ApiErrorDetail(DebateErrorCodes.NotParticipant));
                 }
 
+                if (session.IsPaused)
+                {
+                    return ApiResponse<DebateSessionResponse>.FailureResponse(
+                        "Trận đấu đang tạm dừng để chờ người chơi quay lại.",
+                        new ApiErrorDetail(DebateErrorCodes.SessionPaused));
+                }
+
                 if (DebatePreparation.IsPreparing(session, DateTime.UtcNow))
                 {
                     return ApiResponse<DebateSessionResponse>.FailureResponse(DebatePreparation.InProgressMessage, new ApiErrorDetail(DebateErrorCodes.PreparationInProgress));
@@ -612,6 +622,8 @@ namespace SystemService.BLL.Services.Debate.Implementations
                 if (nextTurn == null)
                 {
                     session.Status = SessionStatus.Completed;
+                    if (session.CompletionReason == MatchCompletionReason.None)
+                        session.CompletionReason = MatchCompletionReason.NormalCompletion;
                     session.EndTime = DateTime.UtcNow;
                     await _debateRepository.UpdateSessionAsync(session, cancellationToken);
                     await transaction.CommitAsync(cancellationToken);
@@ -954,79 +966,86 @@ namespace SystemService.BLL.Services.Debate.Implementations
                 ? await _challengeRepository.GetByDebateSessionIdAsync(sessionId, cancellationToken)
                 : null;
 
-            // Non-host leaving a non-competition, non-challenge P2P/2v2 room (whether Waiting OR InProgress):
-            // remove only the leaving participant and return the host (and any remaining players) to the Waiting lobby
-            // instead of cancelling the host's room. For direct 1v1 Challenges, either player leaving cancels the match.
+            // Non-AI, non-competition P2P (1v1 & 2v2) rooms:
+            // 1. In Waiting (Lobby): remove the leaving participant; if host leaves and others remain, transfer host
+            //    to the earliest-joined currently connected member (fallback: earliest-joined member) and NEVER cancel.
+            //    Only if no human participants remain does the waiting room cancel.
+            // 2. In InProgress: treat host and non-host identically — mark VoluntaryLeave, pause debate timer,
+            //    evaluate abandonment countdown (60s / 30s / 15s), and allow rejoin before deadline.
             bool isAiSession = session.Participants.Any(p => p.ParticipantType == ParticipantType.AI);
-            if (!isAiSession && !isCompetitionSession && linkedChallenge == null && session.CreatedBy != userId &&
-                (session.Status == SessionStatus.Waiting || session.Status == SessionStatus.InProgress))
+            if (!isAiSession && !isCompetitionSession && session.Status == SessionStatus.Waiting)
             {
-                bool wasInProgress = session.Status == SessionStatus.InProgress;
                 int countBeforeLeave = session.Participants.Count;
                 var leavingParticipant = session.Participants.FirstOrDefault(p => p.UserId == userId);
                 var leavingSide = leavingParticipant?.Side;
-                if (leavingParticipant != null)
-                {
-                    await _debateRepository.RemoveParticipantAsync(leavingParticipant, cancellationToken);
-                    session.Participants.Remove(leavingParticipant);
-                }
+                var remainingHumans = session.Participants
+                    .Where(p => p.ParticipantType == ParticipantType.USER && p.UserId.HasValue && p.UserId.Value != userId)
+                    .ToList();
 
-                if (wasInProgress)
+                if (remainingHumans.Count > 0)
                 {
-                    await _debateRepository.ResetRoundsForWaitingLobbyAsync(sessionId, cancellationToken);
-                    foreach (var r in session.DebateRounds)
+                    if (leavingParticipant != null)
                     {
-                        r.Arguments?.Clear();
-                        r.StartTime = null;
-                        r.EndTime = null;
+                        await _debateRepository.RemoveParticipantAsync(leavingParticipant, cancellationToken);
+                        session.Participants.Remove(leavingParticipant);
                     }
-                    session.Status = SessionStatus.Waiting;
-                    session.StartTime = null;
-                    session.EndTime = null;
-                }
 
-                session.UpdatedAt = DateTime.UtcNow;
-                await _debateRepository.UpdateSessionAsync(session, cancellationToken);
-                await transaction.CommitAsync(cancellationToken);
+                    bool hostTransferred = false;
+                    int previousHostUserId = session.CreatedBy;
+                    DebateParticipant? newHost = null;
 
-                var leavingUser = (_realtimeNotifier != null || _notifications != null)
-                    ? await _userRepository.GetByIdAsync(userId, cancellationToken)
-                    : null;
-                var leaverName = leavingUser?.FullName ?? "Thí sinh";
-
-                if (_realtimeNotifier != null)
-                {
-                    _ = _realtimeNotifier.NotifyUserLeftAsync(sessionId, userId, leaverName, CancellationToken.None);
-                    if (wasInProgress)
+                    if (session.CreatedBy == userId)
                     {
-                        _ = _realtimeNotifier.NotifySessionStatusChangedAsync(
-                            sessionId,
-                            "Waiting",
-                            $"{leaverName} đã rời trận đấu. Phòng đã quay lại phòng chờ đối thủ.",
-                            CancellationToken.None);
-                    }
-                    NotifyPublicRoomsIfApplicable(sessionId, wasInProgress ? "returned_to_lobby" : "left");
-                }
+                        var onlineIds = _roomPresence?.OnlineUserIds(sessionId) ?? Array.Empty<int>();
+                        var onlineSet = new HashSet<int>(onlineIds);
+                        newHost = remainingHumans
+                            .Where(p => p.UserId.HasValue && onlineSet.Contains(p.UserId.Value))
+                            .OrderBy(p => p.JoinedAt)
+                            .ThenBy(p => p.ParticipantId)
+                            .FirstOrDefault()
+                            ?? remainingHumans
+                                .OrderBy(p => p.JoinedAt)
+                                .ThenBy(p => p.ParticipantId)
+                                .First();
 
-                if (_notifications != null)
-                {
-                    var remainingMembers = session.Participants
-                        .Where(p => p.ParticipantType == ParticipantType.USER && p.UserId.HasValue && p.UserId.Value != userId)
-                        .ToList();
-                    if (remainingMembers.Count > 0)
+                        session.CreatedBy = newHost.UserId!.Value;
+                        hostTransferred = true;
+                    }
+
+                    session.UpdatedAt = DateTime.UtcNow;
+                    await _debateRepository.UpdateSessionAsync(session, cancellationToken);
+                    await transaction.CommitAsync(cancellationToken);
+
+                    var leavingUser = (_realtimeNotifier != null || _notifications != null)
+                        ? await _userRepository.GetByIdAsync(userId, cancellationToken)
+                        : null;
+                    var leaverName = leavingUser?.FullName ?? "Thí sinh";
+
+                    if (_realtimeNotifier != null)
+                    {
+                        _ = _realtimeNotifier.NotifyUserLeftAsync(sessionId, userId, leaverName, CancellationToken.None);
+                        if (hostTransferred && newHost != null)
+                        {
+                            var newHostUser = newHost.User ?? await _userRepository.GetByIdAsync(newHost.UserId!.Value, cancellationToken);
+                            var newHostName = newHostUser?.FullName ?? "Thí sinh";
+                            _ = _realtimeNotifier.NotifyRoomHostChangedAsync(sessionId, new
+                            {
+                                DebateSessionId = sessionId,
+                                PreviousHostUserId = previousHostUserId,
+                                NewHostUserId = newHost.UserId!.Value,
+                                NewHostName = newHostName,
+                                ServerTimeUtc = DateTime.UtcNow
+                            }, CancellationToken.None);
+                        }
+                        NotifyPublicRoomsIfApplicable(sessionId, hostTransferred ? "host_changed" : "left");
+                    }
+
+                    if (_notifications != null)
                     {
                         var leaveMode = IsTwoVsTwoMode(session, countBeforeLeave) ? "2v2" : "1v1";
-                        if (wasInProgress)
+                        if (leaveMode == "1v1")
                         {
-                            var allIds = remainingMembers.Select(p => p.UserId!.Value).Distinct().ToList();
-                            await _notifications.NotifyAsync(
-                                allIds,
-                                Notices.P2pPlayerForfeited(sessionId, session.RoomCode, leaveMode, userId, leaverName, leavingUser?.AvatarUrl, sessionCancelled: false),
-                                CancellationToken.None);
-                        }
-                        else if (leaveMode == "1v1")
-                        {
-                            var allIds = remainingMembers.Select(p => p.UserId!.Value).Distinct().ToList();
+                            var allIds = remainingHumans.Select(p => p.UserId!.Value).Distinct().ToList();
                             await _notifications.NotifyAsync(
                                 allIds,
                                 Notices.P2pPlayerLeft1v1(sessionId, session.RoomCode, userId, leaverName, leavingUser?.AvatarUrl),
@@ -1034,7 +1053,7 @@ namespace SystemService.BLL.Services.Debate.Implementations
                         }
                         else
                         {
-                            var teammateIds = remainingMembers
+                            var teammateIds = remainingHumans
                                 .Where(p => leavingSide.HasValue && p.Side == leavingSide.Value)
                                 .Select(p => p.UserId!.Value)
                                 .Distinct()
@@ -1047,7 +1066,7 @@ namespace SystemService.BLL.Services.Debate.Implementations
                                     CancellationToken.None);
                             }
 
-                            var opponentIds = remainingMembers
+                            var opponentIds = remainingHumans
                                 .Where(p => !leavingSide.HasValue || p.Side != leavingSide.Value)
                                 .Select(p => p.UserId!.Value)
                                 .Distinct()
@@ -1061,13 +1080,77 @@ namespace SystemService.BLL.Services.Debate.Implementations
                             }
                         }
                     }
+
+                    return ApiResponse<DebateSessionResponse>.SuccessResponse(
+                        MapToSessionResponse(session, userId),
+                        hostTransferred
+                            ? "Đã rời phòng chờ. Quyền chủ phòng đã được chuyển cho thành viên còn lại."
+                            : "Đã rời khỏi phòng chờ.");
+                }
+                // No human participants remain in the Waiting lobby -> fall through to cancel the empty room.
+            }
+
+            if (!isAiSession && !isCompetitionSession && session.Status == SessionStatus.InProgress)
+            {
+                var nowUtc = DateTime.UtcNow;
+                var leavingParticipant = session.Participants.First(p => p.UserId == userId);
+
+                bool alreadyLeft = leavingParticipant.ConnectionStatus == PlayerConnectionStatus.LeftMatch
+                    && leavingParticipant.DisconnectReason == PlayerDisconnectReason.VoluntaryLeave;
+
+                if (!alreadyLeft)
+                {
+                    leavingParticipant.ConnectionStatus = PlayerConnectionStatus.LeftMatch;
+                    leavingParticipant.DisconnectReason = PlayerDisconnectReason.VoluntaryLeave;
+                    leavingParticipant.AbsentSinceUtc ??= nowUtc;
+                    await _debateRepository.UpdateParticipantAsync(leavingParticipant, cancellationToken);
+                }
+
+                var eval = DebateAbandonmentEvaluator.Evaluate(
+                    session.Participants,
+                    session.AbandonmentType,
+                    session.AbandonmentDeadlineUtc,
+                    session.AbandonmentTargetSide,
+                    nowUtc);
+
+                bool newlyPaused = !session.IsPaused && eval.ShouldPause;
+                if (eval.ShouldPause)
+                {
+                    session.IsPaused = true;
+                    session.PausedAtUtc ??= nowUtc;
+                }
+
+                session.AbandonmentType = eval.ConditionType;
+                session.AbandonmentDeadlineUtc = eval.DeadlineUtc;
+                session.AbandonmentTargetSide = eval.TargetForfeitSide;
+                session.UpdatedAt = nowUtc;
+                await _debateRepository.UpdateSessionAsync(session, cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
+
+                var leavingUser = leavingParticipant.User ?? await _userRepository.GetByIdAsync(userId, cancellationToken);
+                var leaverName = leavingUser?.FullName ?? "Thí sinh";
+
+                if (!alreadyLeft && _realtimeNotifier != null)
+                {
+                    var payload = BuildConnectionPayload(
+                        session,
+                        leavingParticipant,
+                        leaverName,
+                        leavingUser?.AvatarUrl,
+                        nowUtc,
+                        $"{leaverName} has left the match. Waiting for the player to return.");
+
+                    _ = _realtimeNotifier.NotifyPlayerLeftMatchAsync(sessionId, payload, CancellationToken.None);
+                    if (newlyPaused)
+                    {
+                        _ = _realtimeNotifier.NotifyMatchPausedAsync(sessionId, payload, CancellationToken.None);
+                    }
+                    _ = _realtimeNotifier.NotifyAbandonmentCountdownUpdatedAsync(sessionId, payload, CancellationToken.None);
                 }
 
                 return ApiResponse<DebateSessionResponse>.SuccessResponse(
                     MapToSessionResponse(session, userId),
-                    wasInProgress
-                        ? "Đã rời trận đấu. Chủ phòng đã được chuyển về phòng chờ đối thủ."
-                        : "Đã rời khỏi phòng chờ. Chủ phòng vẫn đang chờ đối thủ khác.");
+                    "Bạn đã rời trận đấu. Bạn có thể quay lại trước khi hết thời gian chờ.");
             }
 
             // Determine if any speech turn was submitted (used for post-commit pass/credit refund)
@@ -1215,6 +1298,373 @@ namespace SystemService.BLL.Services.Debate.Implementations
                 resp.CurrentUserBalance = refundInfo.Value.newBalance;
             }
             return ApiResponse<DebateSessionResponse>.SuccessResponse(resp, "Left the debate session. It has been cancelled.");
+        }
+
+        private static object BuildConnectionPayload(
+            DebateSession session,
+            DebateParticipant participant,
+            string playerName,
+            string? avatarUrl,
+            DateTime serverTimeUtc,
+            string message)
+        {
+            return new
+            {
+                DebateSessionId = session.DebateSessionId,
+                UserId = participant.UserId,
+                PlayerName = playerName,
+                AvatarUrl = avatarUrl,
+                TeamSide = participant.Side.ToString(),
+                ConnectionStatus = participant.ConnectionStatus.ToString(),
+                DisconnectReason = participant.DisconnectReason.ToString(),
+                ServerTimeUtc = DateTime.SpecifyKind(serverTimeUtc, DateTimeKind.Utc),
+                DeadlineUtc = DebatePreparation.AsUtc(session.AbandonmentDeadlineUtc),
+                MatchStatus = session.Status.ToString(),
+                AbandonmentType = session.AbandonmentType.ToString(),
+                AbandonmentTargetSide = session.AbandonmentTargetSide?.ToString(),
+                IsPaused = session.IsPaused,
+                PausedAtUtc = DebatePreparation.AsUtc(session.PausedAtUtc),
+                Message = message
+            };
+        }
+
+        public async Task<ApiResponse<DebateSessionResponse>> RejoinSessionAsync(
+            int userId, int sessionId, CancellationToken cancellationToken = default)
+        {
+            using var transaction = await _debateRepository.BeginTransactionAsync(cancellationToken);
+            await _debateRepository.LockSessionForUpdateAsync(sessionId, cancellationToken);
+
+            var session = await _debateRepository.GetSessionWithDetailsAsync(sessionId, cancellationToken);
+            if (session == null)
+            {
+                return ApiResponse<DebateSessionResponse>.FailureResponse("Debate session not found.", new ApiErrorDetail(DebateErrorCodes.SessionNotFound));
+            }
+
+            var participant = session.Participants.FirstOrDefault(p => p.UserId == userId);
+            if (participant == null)
+            {
+                return ApiResponse<DebateSessionResponse>.FailureResponse("You are not a participant in this debate session.", new ApiErrorDetail(DebateErrorCodes.NotParticipant));
+            }
+
+            if (session.Status == SessionStatus.Completed)
+            {
+                return ApiResponse<DebateSessionResponse>.FailureResponse("Trận đấu đã kết thúc, không thể quay lại.", new ApiErrorDetail(DebateErrorCodes.SessionCompleted));
+            }
+
+            if (session.Status == SessionStatus.Cancelled)
+            {
+                return ApiResponse<DebateSessionResponse>.FailureResponse("Trận đấu đã bị hủy, không thể quay lại.", new ApiErrorDetail(DebateErrorCodes.SessionCancelled));
+            }
+
+            var nowUtc = DateTime.UtcNow;
+            var (changed, resumed) = await ApplyParticipantReconnectedAsync(session, participant, nowUtc, cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+
+            if (changed && _realtimeNotifier != null)
+            {
+                await BroadcastReconnectedAsync(session, participant, nowUtc, resumed, cancellationToken);
+            }
+
+            return ApiResponse<DebateSessionResponse>.SuccessResponse(
+                MapToSessionResponse(session, userId),
+                "Đã quay lại trận đấu thành công.");
+        }
+
+        public async Task HandlePlayerDisconnectedAsync(
+            int sessionId, int userId, DateTime? disconnectedAtUtc = null, CancellationToken cancellationToken = default)
+        {
+            using var transaction = await _debateRepository.BeginTransactionAsync(cancellationToken);
+            await _debateRepository.LockSessionForUpdateAsync(sessionId, cancellationToken);
+
+            var session = await _debateRepository.GetSessionWithDetailsAsync(sessionId, cancellationToken);
+            if (session == null || session.Status != SessionStatus.InProgress)
+            {
+                return;
+            }
+
+            bool isAiSession = session.Participants.Any(p => p.ParticipantType == ParticipantType.AI);
+            bool isCompetitionSession = await _debateRepository.IsSessionInCompetitionAsync(sessionId, cancellationToken);
+            if (isAiSession || isCompetitionSession)
+            {
+                return;
+            }
+
+            var participant = session.Participants.FirstOrDefault(p => p.UserId == userId);
+            if (participant == null)
+            {
+                return;
+            }
+
+            // Never downgrade VoluntaryLeave to UnexpectedDisconnect, and never emit duplicate disconnect events.
+            if (participant.ConnectionStatus == PlayerConnectionStatus.LeftMatch
+                || participant.ConnectionStatus == PlayerConnectionStatus.Disconnected)
+            {
+                return;
+            }
+
+            var nowUtc = disconnectedAtUtc.HasValue
+                ? DateTime.SpecifyKind(disconnectedAtUtc.Value, DateTimeKind.Utc)
+                : DateTime.UtcNow;
+
+            participant.ConnectionStatus = PlayerConnectionStatus.Disconnected;
+            participant.DisconnectReason = PlayerDisconnectReason.UnexpectedDisconnect;
+            participant.AbsentSinceUtc ??= nowUtc;
+            await _debateRepository.UpdateParticipantAsync(participant, cancellationToken);
+
+            var eval = DebateAbandonmentEvaluator.Evaluate(
+                session.Participants,
+                session.AbandonmentType,
+                session.AbandonmentDeadlineUtc,
+                session.AbandonmentTargetSide,
+                nowUtc);
+
+            bool newlyPaused = !session.IsPaused && eval.ShouldPause;
+            if (eval.ShouldPause)
+            {
+                session.IsPaused = true;
+                session.PausedAtUtc ??= nowUtc;
+            }
+
+            session.AbandonmentType = eval.ConditionType;
+            session.AbandonmentDeadlineUtc = eval.DeadlineUtc;
+            session.AbandonmentTargetSide = eval.TargetForfeitSide;
+            session.UpdatedAt = nowUtc;
+            await _debateRepository.UpdateSessionAsync(session, cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+
+            if (_realtimeNotifier != null)
+            {
+                var user = participant.User ?? await _userRepository.GetByIdAsync(userId, cancellationToken);
+                var playerName = user?.FullName ?? "Thí sinh";
+                var payload = BuildConnectionPayload(
+                    session,
+                    participant,
+                    playerName,
+                    user?.AvatarUrl,
+                    nowUtc,
+                    $"{playerName} has lost connection. Waiting for the player to reconnect.");
+
+                _ = _realtimeNotifier.NotifyPlayerDisconnectedAsync(sessionId, payload, CancellationToken.None);
+                if (newlyPaused)
+                {
+                    _ = _realtimeNotifier.NotifyMatchPausedAsync(sessionId, payload, CancellationToken.None);
+                }
+                _ = _realtimeNotifier.NotifyAbandonmentCountdownUpdatedAsync(sessionId, payload, CancellationToken.None);
+            }
+        }
+
+        public async Task HandlePlayerReconnectedAsync(
+            int sessionId, int userId, DateTime? reconnectedAtUtc = null, CancellationToken cancellationToken = default)
+        {
+            using var transaction = await _debateRepository.BeginTransactionAsync(cancellationToken);
+            await _debateRepository.LockSessionForUpdateAsync(sessionId, cancellationToken);
+
+            var session = await _debateRepository.GetSessionWithDetailsAsync(sessionId, cancellationToken);
+            if (session == null || session.Status != SessionStatus.InProgress)
+            {
+                return;
+            }
+
+            var participant = session.Participants.FirstOrDefault(p => p.UserId == userId);
+            if (participant == null || participant.ConnectionStatus == PlayerConnectionStatus.Connected)
+            {
+                return;
+            }
+
+            var nowUtc = reconnectedAtUtc.HasValue
+                ? DateTime.SpecifyKind(reconnectedAtUtc.Value, DateTimeKind.Utc)
+                : DateTime.UtcNow;
+
+            var (changed, resumed) = await ApplyParticipantReconnectedAsync(session, participant, nowUtc, cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+
+            if (changed && _realtimeNotifier != null)
+            {
+                await BroadcastReconnectedAsync(session, participant, nowUtc, resumed, cancellationToken);
+            }
+        }
+
+        private async Task<(bool Changed, bool Resumed)> ApplyParticipantReconnectedAsync(
+            DebateSession session,
+            DebateParticipant participant,
+            DateTime nowUtc,
+            CancellationToken cancellationToken)
+        {
+            bool changed = participant.ConnectionStatus != PlayerConnectionStatus.Connected
+                || participant.DisconnectReason != PlayerDisconnectReason.None
+                || participant.AbsentSinceUtc != null;
+
+            participant.ConnectionStatus = PlayerConnectionStatus.Connected;
+            participant.DisconnectReason = PlayerDisconnectReason.None;
+            participant.AbsentSinceUtc = null;
+            await _debateRepository.UpdateParticipantAsync(participant, cancellationToken);
+
+            var eval = DebateAbandonmentEvaluator.Evaluate(
+                session.Participants,
+                session.AbandonmentType,
+                session.AbandonmentDeadlineUtc,
+                session.AbandonmentTargetSide,
+                nowUtc);
+
+            bool resumed = false;
+            session.AbandonmentType = eval.ConditionType;
+            session.AbandonmentDeadlineUtc = eval.DeadlineUtc;
+            session.AbandonmentTargetSide = eval.TargetForfeitSide;
+
+            if (!eval.ShouldPause && session.IsPaused)
+            {
+                // Shift current round's StartTime forward by exact pause duration so speaking/prep time resumes without reset.
+                if (session.PausedAtUtc.HasValue)
+                {
+                    var pauseElapsed = nowUtc - DateTime.SpecifyKind(session.PausedAtUtc.Value, DateTimeKind.Utc);
+                    if (pauseElapsed > TimeSpan.Zero)
+                    {
+                        var currentRound = DebatePreparation.CurrentRound(session);
+                        if (currentRound?.StartTime != null)
+                        {
+                            currentRound.StartTime = DateTime.SpecifyKind(currentRound.StartTime.Value, DateTimeKind.Utc).Add(pauseElapsed);
+                            await _debateRepository.UpdateRoundAsync(currentRound, cancellationToken);
+                        }
+                    }
+                }
+
+                session.IsPaused = false;
+                session.PausedAtUtc = null;
+                resumed = true;
+            }
+
+            session.UpdatedAt = nowUtc;
+            await _debateRepository.UpdateSessionAsync(session, cancellationToken);
+            return (changed, resumed);
+        }
+
+        private async Task BroadcastReconnectedAsync(
+            DebateSession session,
+            DebateParticipant participant,
+            DateTime nowUtc,
+            bool resumed,
+            CancellationToken cancellationToken)
+        {
+            if (_realtimeNotifier == null) return;
+            var user = participant.User ?? (participant.UserId.HasValue
+                ? await _userRepository.GetByIdAsync(participant.UserId.Value, cancellationToken)
+                : null);
+            var playerName = user?.FullName ?? "Thí sinh";
+
+            var reconnectPayload = BuildConnectionPayload(
+                session,
+                participant,
+                playerName,
+                user?.AvatarUrl,
+                nowUtc,
+                $"{playerName} has reconnected.");
+
+            _ = _realtimeNotifier.NotifyPlayerReconnectedAsync(session.DebateSessionId, reconnectPayload, CancellationToken.None);
+            _ = _realtimeNotifier.NotifyAbandonmentCountdownUpdatedAsync(session.DebateSessionId, reconnectPayload, CancellationToken.None);
+
+            if (resumed)
+            {
+                var resumePayload = BuildConnectionPayload(
+                    session,
+                    participant,
+                    playerName,
+                    user?.AvatarUrl,
+                    nowUtc,
+                    "All players are connected. The debate will now resume.");
+                _ = _realtimeNotifier.NotifyMatchResumedAsync(session.DebateSessionId, resumePayload, CancellationToken.None);
+            }
+        }
+
+        public async Task<int> ProcessAllExpiredAbandonmentsAsync(DateTime nowUtc, CancellationToken cancellationToken = default)
+        {
+            var expiredIds = await _debateRepository.GetExpiredAbandonmentSessionIdsAsync(nowUtc, cancellationToken);
+            int processed = 0;
+            foreach (var sessionId in expiredIds)
+            {
+                if (await ProcessExpiredAbandonmentAsync(sessionId, nowUtc, cancellationToken))
+                {
+                    processed++;
+                }
+            }
+            return processed;
+        }
+
+        public async Task<bool> ProcessExpiredAbandonmentAsync(int sessionId, DateTime nowUtc, CancellationToken cancellationToken = default)
+        {
+            using var transaction = await _debateRepository.BeginTransactionAsync(cancellationToken);
+            await _debateRepository.LockSessionForUpdateAsync(sessionId, cancellationToken);
+
+            var session = await _debateRepository.GetSessionWithDetailsAsync(sessionId, cancellationToken);
+            if (session == null || session.Status != SessionStatus.InProgress)
+            {
+                return false;
+            }
+
+            var utcNow = DateTime.SpecifyKind(nowUtc, DateTimeKind.Utc);
+            var eval = DebateAbandonmentEvaluator.Evaluate(
+                session.Participants,
+                session.AbandonmentType,
+                session.AbandonmentDeadlineUtc,
+                session.AbandonmentTargetSide,
+                utcNow);
+
+            // Race condition guard: everyone reconnected right before timeout fired.
+            if (eval.ConditionType == AbandonmentConditionType.None)
+            {
+                if (session.IsPaused || session.AbandonmentDeadlineUtc.HasValue)
+                {
+                    session.IsPaused = false;
+                    session.PausedAtUtc = null;
+                    session.AbandonmentType = AbandonmentConditionType.None;
+                    session.AbandonmentDeadlineUtc = null;
+                    session.AbandonmentTargetSide = null;
+                    session.UpdatedAt = utcNow;
+                    await _debateRepository.UpdateSessionAsync(session, cancellationToken);
+                    await transaction.CommitAsync(cancellationToken);
+                }
+                return false;
+            }
+
+            if (!session.AbandonmentDeadlineUtc.HasValue)
+            {
+                return false;
+            }
+
+            var deadlineUtc = DateTime.SpecifyKind(session.AbandonmentDeadlineUtc.Value, DateTimeKind.Utc);
+            if (deadlineUtc > utcNow)
+            {
+                return false;
+            }
+
+            // Cancel the match when any abandonment countdown expires (no winner/loser, no AI scoring).
+            session.Status = SessionStatus.Cancelled;
+            session.CompletionReason = MatchCompletionReason.CancelledDueToAbandonment;
+            session.WinnerSide = null;
+            session.EndReason = "The match has been cancelled due to player abandonment.";
+            session.EndTime = utcNow;
+            session.IsPaused = false;
+            session.PausedAtUtc = null;
+            session.AbandonmentDeadlineUtc = null;
+            session.UpdatedAt = utcNow;
+
+            await _debateRepository.UpdateSessionAsync(session, cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+
+            if (_realtimeNotifier != null)
+            {
+                var payload = new
+                {
+                    DebateSessionId = sessionId,
+                    MatchStatus = SessionStatus.Cancelled.ToString(),
+                    CompletionReason = MatchCompletionReason.CancelledDueToAbandonment.ToString(),
+                    AbandonmentType = eval.ConditionType.ToString(),
+                    ServerTimeUtc = utcNow,
+                    Reason = session.EndReason
+                };
+                _ = _realtimeNotifier.NotifyMatchCancelledAsync(sessionId, payload, CancellationToken.None);
+                _ = _realtimeNotifier.NotifySessionStatusChangedAsync(sessionId, "Cancelled", session.EndReason, CancellationToken.None);
+            }
+            return true;
         }
 
         public const string LeftCompetitionMatchMessage = "Bạn đã rời trận đấu khi đang thi đấu nên bị xử thua.";
@@ -1475,6 +1925,8 @@ namespace SystemService.BLL.Services.Debate.Implementations
             if (currentRound == null)
             {
                 session.Status = SessionStatus.Completed;
+                if (session.CompletionReason == MatchCompletionReason.None)
+                    session.CompletionReason = MatchCompletionReason.NormalCompletion;
                 session.EndTime = DateTime.UtcNow;
                 ClearTeamTurnHandedOffSpeakers(sessionId);
                 await _debateRepository.UpdateSessionAsync(session, cancellationToken);
@@ -1568,6 +2020,8 @@ namespace SystemService.BLL.Services.Debate.Implementations
                 {
                     var completedAt = DateTime.UtcNow;
                     session.Status = SessionStatus.Completed;
+                    if (session.CompletionReason == MatchCompletionReason.None)
+                        session.CompletionReason = MatchCompletionReason.NormalCompletion;
                     session.EndTime = completedAt;
                     ClearTeamTurnHandedOffSpeakers(sessionId);
                     await _debateRepository.UpdateLinkedMatchStatusOnSessionCompleteAsync(sessionId, completedAt, cancellationToken);
@@ -2207,6 +2661,8 @@ namespace SystemService.BLL.Services.Debate.Implementations
             else
             {
                 session.Status = SessionStatus.Completed;
+                if (session.CompletionReason == MatchCompletionReason.None)
+                    session.CompletionReason = MatchCompletionReason.NormalCompletion;
                 session.EndTime = now;
                 await _debateRepository.UpdateLinkedMatchStatusOnSessionCompleteAsync(session.DebateSessionId, now, cancellationToken);
                 await _debateRepository.UpdateSessionAsync(session, cancellationToken);
@@ -2327,7 +2783,10 @@ namespace SystemService.BLL.Services.Debate.Implementations
             }
 
             var now = DateTime.UtcNow;
-            bool isPreparing = DebatePreparation.IsPreparing(session, now);
+            var effectiveClock = session.IsPaused && session.PausedAtUtc.HasValue
+                ? DebatePreparation.AsUtc(session.PausedAtUtc)!.Value
+                : now;
+            bool isPreparing = DebatePreparation.IsPreparing(session, effectiveClock);
             var debateType = InferDebateType(session);
             int maxArgsPerRound = GetMaxArgsPerRound(session);
             int roundDurationSeconds = RoundDurationOf(session);
@@ -2369,7 +2828,17 @@ namespace SystemService.BLL.Services.Debate.Implementations
                 CreatedByUserId = session.CreatedBy,
                 CreatedAt = session.CreatedAt,
                 StartedAt = DebatePreparation.AsUtc(session.StartTime),
-                EndedAt = session.EndTime,
+                EndedAt = DebatePreparation.AsUtc(session.EndTime),
+                IsPaused = session.IsPaused,
+                PausedAtUtc = DebatePreparation.AsUtc(session.PausedAtUtc),
+                AbandonmentType = session.AbandonmentType.ToString(),
+                AbandonmentDeadlineUtc = DebatePreparation.AsUtc(session.AbandonmentDeadlineUtc),
+                AbandonmentTargetSide = session.AbandonmentTargetSide?.ToString(),
+                CompletionReason = session.CompletionReason.ToString(),
+                WinnerSide = session.WinnerSide?.ToString(),
+                EndReason = session.EndReason,
+                CanRejoin = session.Status == SessionStatus.InProgress
+                    && session.Participants.Any(p => p.UserId == currentUserId && DebateAbandonmentEvaluator.IsAbsent(p)),
                 PreparationSeconds = PreparationSecondsOf(session),
                 PreparationEndsAt = DebatePreparation.EndsAt(session),
                 IsPreparing = isPreparing,
@@ -2384,7 +2853,11 @@ namespace SystemService.BLL.Services.Debate.Implementations
                     SpeakerName = p.ParticipantType == ParticipantType.AI ? "AI Opponent" : (p.User?.FullName ?? "Unknown User"),
                     IsAI = p.ParticipantType == ParticipantType.AI,
                     Side = p.Side,
-                    JoinedAt = p.JoinedAt
+                    JoinedAt = p.JoinedAt,
+                    AvatarUrl = p.ParticipantType == ParticipantType.AI ? null : p.User?.AvatarUrl,
+                    ConnectionStatus = p.ConnectionStatus.ToString(),
+                    DisconnectReason = p.DisconnectReason.ToString(),
+                    AbsentSinceUtc = DebatePreparation.AsUtc(p.AbsentSinceUtc)
                 }).ToList(),
                 CurrentTurn = currentRound == null ? null : new TurnDto
                 {
@@ -3176,6 +3649,16 @@ namespace SystemService.BLL.Services.Debate.Implementations
                 return ApiResponse<DebateEvaluationResponse>.FailureResponse("Debate session not found.");
             }
 
+            if (session.Status == SessionStatus.Cancelled
+                || session.CompletionReason == MatchCompletionReason.CancelledDueToAbandonment
+                || session.CompletionReason == MatchCompletionReason.Forfeit)
+            {
+                return ApiResponse<DebateEvaluationResponse>.FailureResponse(
+                    session.CompletionReason == MatchCompletionReason.Forfeit
+                        ? "Trận đấu đã kết thúc do xử thua (Forfeit), không chấm điểm AI cho các lượt chưa diễn ra."
+                        : "Trận đấu đã bị hủy do bỏ trận, không tiến hành chấm điểm AI.");
+            }
+
             if (await IsCompetitionResultHiddenAsync(sessionId, userId, cancellationToken))
                 return CompetitionResultHidden<DebateEvaluationResponse>();
 
@@ -3257,6 +3740,16 @@ namespace SystemService.BLL.Services.Debate.Implementations
             if (session == null)
             {
                 return ApiResponse<DebateEvaluationResponse>.FailureResponse("Debate session not found.");
+            }
+
+            if (session.Status == SessionStatus.Cancelled
+                || session.CompletionReason == MatchCompletionReason.CancelledDueToAbandonment
+                || session.CompletionReason == MatchCompletionReason.Forfeit)
+            {
+                return ApiResponse<DebateEvaluationResponse>.FailureResponse(
+                    session.CompletionReason == MatchCompletionReason.Forfeit
+                        ? "Trận đấu đã kết thúc do xử thua (Forfeit), không chấm điểm AI cho các lượt chưa diễn ra."
+                        : "Trận đấu đã bị hủy do bỏ trận, không tiến hành chấm điểm AI.");
             }
 
             if (await IsCompetitionResultHiddenAsync(sessionId, userId, cancellationToken))

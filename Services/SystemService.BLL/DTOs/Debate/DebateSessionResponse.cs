@@ -32,6 +32,17 @@ namespace SystemService.BLL.DTOs.Debate
         public DateTime? StartedAt { get; set; }
         public DateTime? EndedAt { get; set; }
 
+        // Pause / abandonment state for P2P 1v1 & 2v2 matches
+        public bool IsPaused { get; set; }
+        public DateTime? PausedAtUtc { get; set; }
+        public string AbandonmentType { get; set; } = "None";
+        public DateTime? AbandonmentDeadlineUtc { get; set; }
+        public string? AbandonmentTargetSide { get; set; }
+        public string CompletionReason { get; set; } = "None";
+        public string? WinnerSide { get; set; }
+        public string? EndReason { get; set; }
+        public bool CanRejoin { get; set; }
+
         // Preparation minute before each round (see DebatePreparation): the current round (CurrentTurn.TurnOrder) starts
         // at PreparationEndsAt (UTC), no argument is accepted before. Compare it with ServerTime (UTC, when this response
         // was made), not with the browser clock. Past PreparationEndsAt = the current round is under way since then.
@@ -63,6 +74,10 @@ namespace SystemService.BLL.DTOs.Debate
         public bool IsAI { get; set; }
         public DebateSide Side { get; set; }
         public DateTime JoinedAt { get; set; }
+        public string? AvatarUrl { get; set; }
+        public string ConnectionStatus { get; set; } = "Connected";
+        public string DisconnectReason { get; set; } = "None";
+        public DateTime? AbsentSinceUtc { get; set; }
     }
 
     public class TurnDto

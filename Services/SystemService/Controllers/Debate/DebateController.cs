@@ -373,6 +373,23 @@ namespace SystemService.Controllers.Debate
             return Ok(result);
         }
 
+        [HttpPost("{sessionId:int}/rejoin")]
+        public async Task<IActionResult> RejoinSession(int sessionId, CancellationToken cancellationToken)
+        {
+            var userId = GetCurrentUserId();
+            if (userId == null)
+            {
+                return Unauthorized(ApiResponse<object>.FailureResponse("Unauthorized access."));
+            }
+
+            var result = await _debateService.RejoinSessionAsync(userId.Value, sessionId, cancellationToken);
+            if (!result.Success)
+            {
+                return MapTurnFailure(result);
+            }
+            return Ok(result);
+        }
+
         [HttpPost("{sessionId:int}/kick")]
         public async Task<IActionResult> KickParticipant(
             int sessionId,
@@ -502,6 +519,8 @@ namespace SystemService.Controllers.Debate
                 DebateErrorCodes.TurnOutOfOrder
                     or DebateErrorCodes.SessionNotInProgress
                     or DebateErrorCodes.SessionCompleted
+                    or DebateErrorCodes.SessionCancelled
+                    or DebateErrorCodes.SessionPaused
                     or DebateErrorCodes.ConcurrentSubmission
                     or DebateErrorCodes.PreparationInProgress => Conflict(result),
                 _ => BadRequest(result)

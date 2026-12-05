@@ -43,17 +43,20 @@ namespace SystemService.Tests.Debate
         }
 
         [Fact]
-        public async Task P2p_OnePlayerLeaving_CancelsItForBoth()
+        public async Task P2p_OnePlayerLeaving_PausesMatchAndStartsAbandonmentCountdown()
         {
             int sessionId = await _harness.StartP2pSessionAsync(DebateSide.PRO);
             ApiResponseAssert.Succeeds(await _harness.UserSubmitsAsync(UserA, sessionId));
 
             ApiResponseAssert.Succeeds(await LeaveAsync(UserB, sessionId));
 
-            // Non-host leaving an in-progress P2P room removes the guest and returns the host to Waiting lobby.
-            Assert.Equal(SessionStatus.Waiting, _harness.LoadSession(sessionId).Status);
-            ApiResponseAssert.FailsWith(await _harness.UserSubmitsAsync(UserA, sessionId), DebateErrorCodes.SessionNotInProgress);
-            Assert.Equal(SessionStatus.Waiting, await HistoryStatusAsync(UserA, sessionId));
+            // Leaving an in-progress P2P room pauses the match and starts the 60s abandonment countdown instead of resetting/cancelling immediately.
+            var stored = _harness.LoadSession(sessionId);
+            Assert.Equal(SessionStatus.InProgress, stored.Status);
+            Assert.True(stored.IsPaused);
+            Assert.Equal(AbandonmentConditionType.OnePlayerAbsent, stored.AbandonmentType);
+            ApiResponseAssert.FailsWith(await _harness.UserSubmitsAsync(UserA, sessionId), DebateErrorCodes.SessionPaused);
+            Assert.Equal(SessionStatus.InProgress, await HistoryStatusAsync(UserA, sessionId));
         }
 
         [Theory]

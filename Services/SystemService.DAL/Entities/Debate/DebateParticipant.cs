@@ -13,6 +13,9 @@ namespace SystemService.DAL.Entities.Debate
         public ParticipantType ParticipantType { get; set; }
         public DebateSide Side { get; set; }
         public DateTime JoinedAt { get; set; } = DateTime.UtcNow;
+        public PlayerConnectionStatus ConnectionStatus { get; set; } = PlayerConnectionStatus.Connected;
+        public PlayerDisconnectReason DisconnectReason { get; set; } = PlayerDisconnectReason.None;
+        public DateTime? AbsentSinceUtc { get; set; }
 
         public DebateSession DebateSession { get; set; } = null!;
         public User? User { get; set; }

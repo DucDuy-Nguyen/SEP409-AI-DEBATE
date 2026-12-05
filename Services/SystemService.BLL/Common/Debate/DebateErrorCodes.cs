@@ -15,6 +15,8 @@ namespace SystemService.BLL.Common.Debate
         public const string TurnOutOfOrder = "TURN_OUT_OF_ORDER";
         public const string SessionNotInProgress = "SESSION_NOT_IN_PROGRESS";
         public const string SessionCompleted = "SESSION_COMPLETED";
+        public const string SessionCancelled = "SESSION_CANCELLED";
+        public const string SessionPaused = "SESSION_PAUSED";
         public const string ConcurrentSubmission = "CONCURRENT_SUBMISSION";
         public const string PreparationInProgress = "PREPARATION_IN_PROGRESS";
         // Team call (2v2): the caller has no human teammate / the preparation minute (the only time to call) is over

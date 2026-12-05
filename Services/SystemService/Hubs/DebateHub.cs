@@ -123,6 +123,21 @@ namespace SystemService.Hubs
                 JoinedAt = DateTime.UtcNow
             });
             await NotifyCompetitionPresenceAsync(sessionId);
+
+            // If this debater was marked Disconnected or LeftMatch during an active P2P match, restore them automatically.
+            if (isDebater && userId.HasValue)
+            {
+                try
+                {
+                    using var scope = _scopeFactory.CreateScope();
+                    var debateService = scope.ServiceProvider.GetRequiredService<IDebateService>();
+                    await debateService.HandlePlayerReconnectedAsync(sessionId, userId.Value);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "Failed to handle player reconnect for session {SessionId}, user {UserId}", sessionId, userId);
+                }
+            }
         }
 
         public async Task LeaveRoom(int sessionId)
@@ -673,14 +688,35 @@ namespace SystemService.Hubs
 
             if (_connectionRooms.TryRemove(Context.ConnectionId, out var roomInfo))
             {
-                var groupName = GetGroupName(roomInfo.SessionId);
-                await Clients.OthersInGroup(groupName).SendAsync("UserLeftRoom", new
+                // Multi-tab / multi-connection check: only treat as disconnected when the user has NO other active connection in this room.
+                bool stillConnectedInRoom = roomInfo.UserId.HasValue
+                    && _connectionRooms.Values.Any(v => v.SessionId == roomInfo.SessionId && v.UserId == roomInfo.UserId);
+
+                if (!stillConnectedInRoom)
                 {
-                    SessionId = roomInfo.SessionId,
-                    UserId = roomInfo.UserId,
-                    FullName = roomInfo.FullName,
-                    Timestamp = DateTime.UtcNow
-                });
+                    var groupName = GetGroupName(roomInfo.SessionId);
+                    await Clients.OthersInGroup(groupName).SendAsync("UserLeftRoom", new
+                    {
+                        SessionId = roomInfo.SessionId,
+                        UserId = roomInfo.UserId,
+                        FullName = roomInfo.FullName,
+                        Timestamp = DateTime.UtcNow
+                    });
+
+                    if (roomInfo.UserId.HasValue)
+                    {
+                        try
+                        {
+                            using var scope = _scopeFactory.CreateScope();
+                            var debateService = scope.ServiceProvider.GetRequiredService<IDebateService>();
+                            await debateService.HandlePlayerDisconnectedAsync(roomInfo.SessionId, roomInfo.UserId.Value);
+                        }
+                        catch (Exception ex)
+                        {
+                            _logger.LogWarning(ex, "Failed to handle unexpected disconnect for session {SessionId}, user {UserId}", roomInfo.SessionId, roomInfo.UserId);
+                        }
+                    }
+                }
                 await NotifyCompetitionPresenceAsync(roomInfo.SessionId);
             }
 
