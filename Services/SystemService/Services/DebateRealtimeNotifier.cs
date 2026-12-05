@@ -231,6 +231,45 @@ namespace SystemService.Services
                 }
             }
         }
+
+        private async Task SendToRoomAsync(int sessionId, string eventName, object payload, CancellationToken cancellationToken)
+        {
+            try
+            {
+                await _hubContext.Clients.Group(DebateHub.GetGroupName(sessionId)).SendAsync(eventName, payload, cancellationToken);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Failed to broadcast {EventName} for session {SessionId}", eventName, sessionId);
+            }
+        }
+
+        public Task NotifyPlayerDisconnectedAsync(int sessionId, object payload, CancellationToken cancellationToken = default)
+            => SendToRoomAsync(sessionId, "PlayerDisconnected", payload, cancellationToken);
+
+        public Task NotifyPlayerReconnectedAsync(int sessionId, object payload, CancellationToken cancellationToken = default)
+            => SendToRoomAsync(sessionId, "PlayerReconnected", payload, cancellationToken);
+
+        public Task NotifyPlayerLeftMatchAsync(int sessionId, object payload, CancellationToken cancellationToken = default)
+            => SendToRoomAsync(sessionId, "PlayerLeft", payload, cancellationToken);
+
+        public Task NotifyRoomHostChangedAsync(int sessionId, object payload, CancellationToken cancellationToken = default)
+            => SendToRoomAsync(sessionId, "RoomHostChanged", payload, cancellationToken);
+
+        public Task NotifyAbandonmentCountdownUpdatedAsync(int sessionId, object payload, CancellationToken cancellationToken = default)
+            => SendToRoomAsync(sessionId, "AbandonmentCountdownUpdated", payload, cancellationToken);
+
+        public Task NotifyMatchPausedAsync(int sessionId, object payload, CancellationToken cancellationToken = default)
+            => SendToRoomAsync(sessionId, "MatchPaused", payload, cancellationToken);
+
+        public Task NotifyMatchResumedAsync(int sessionId, object payload, CancellationToken cancellationToken = default)
+            => SendToRoomAsync(sessionId, "MatchResumed", payload, cancellationToken);
+
+        public Task NotifyMatchForfeitedAsync(int sessionId, object payload, CancellationToken cancellationToken = default)
+            => SendToRoomAsync(sessionId, "MatchForfeited", payload, cancellationToken);
+
+        public Task NotifyMatchCancelledAsync(int sessionId, object payload, CancellationToken cancellationToken = default)
+            => SendToRoomAsync(sessionId, "MatchCancelled", payload, cancellationToken);
     }
 }
 

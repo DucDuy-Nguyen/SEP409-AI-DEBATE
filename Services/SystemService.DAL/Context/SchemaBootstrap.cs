@@ -191,9 +191,7 @@ END",
             @"IF COL_LENGTH('dbo.Competitions', 'ImageUpdatedAt') IS NULL
     ALTER TABLE dbo.Competitions ADD ImageUpdatedAt DATETIME2 NULL;",
             @"IF COL_LENGTH('dbo.Competitions', 'ImageStorageKey') IS NOT NULL
-    UPDATE dbo.Competitions
-    SET ImageKey = ImageStorageKey
-    WHERE ImageKey IS NULL AND ImageStorageKey IS NOT NULL;",
+    EXEC(N'UPDATE dbo.Competitions SET ImageKey = ImageStorageKey WHERE ImageKey IS NULL AND ImageStorageKey IS NOT NULL;');",
         };
 
         /// <summary>Scripts/SQL/20261204_CompetitionCriteriaWeights.sql.</summary>
@@ -386,6 +384,35 @@ END",
     CREATE INDEX [IX_OrganizerVerificationDocuments_RequestId] ON [dbo].[OrganizerVerificationDocuments] ([RequestId]);",
         };
 
+        /// <summary>Scripts/SQL/20261206_DebateLeaveReconnectAbandonment.sql.</summary>
+        private static readonly string[] DebateAbandonmentTracking =
+        {
+            @"IF COL_LENGTH('dbo.DebateSessions', 'IsPaused') IS NULL
+    ALTER TABLE dbo.DebateSessions ADD IsPaused BIT NOT NULL CONSTRAINT DF_DebateSessions_IsPaused DEFAULT (0);",
+            @"IF COL_LENGTH('dbo.DebateSessions', 'PausedAtUtc') IS NULL
+    ALTER TABLE dbo.DebateSessions ADD PausedAtUtc DATETIME2 NULL;",
+            @"IF COL_LENGTH('dbo.DebateSessions', 'AbandonmentType') IS NULL
+    ALTER TABLE dbo.DebateSessions ADD AbandonmentType NVARCHAR(40) NOT NULL CONSTRAINT DF_DebateSessions_AbandonmentType DEFAULT (N'None');",
+            @"IF COL_LENGTH('dbo.DebateSessions', 'AbandonmentDeadlineUtc') IS NULL
+    ALTER TABLE dbo.DebateSessions ADD AbandonmentDeadlineUtc DATETIME2 NULL;",
+            @"IF COL_LENGTH('dbo.DebateSessions', 'AbandonmentTargetSide') IS NULL
+    ALTER TABLE dbo.DebateSessions ADD AbandonmentTargetSide NVARCHAR(10) NULL;",
+            @"IF COL_LENGTH('dbo.DebateSessions', 'CompletionReason') IS NULL
+    ALTER TABLE dbo.DebateSessions ADD CompletionReason NVARCHAR(40) NOT NULL CONSTRAINT DF_DebateSessions_CompletionReason DEFAULT (N'None');",
+            @"IF COL_LENGTH('dbo.DebateSessions', 'WinnerSide') IS NULL
+    ALTER TABLE dbo.DebateSessions ADD WinnerSide NVARCHAR(10) NULL;",
+            @"IF COL_LENGTH('dbo.DebateSessions', 'EndReason') IS NULL
+    ALTER TABLE dbo.DebateSessions ADD EndReason NVARCHAR(500) NULL;",
+            @"IF COL_LENGTH('dbo.DebateParticipants', 'ConnectionStatus') IS NULL
+    ALTER TABLE dbo.DebateParticipants ADD ConnectionStatus NVARCHAR(20) NOT NULL CONSTRAINT DF_DebateParticipants_ConnectionStatus DEFAULT (N'Connected');",
+            @"IF COL_LENGTH('dbo.DebateParticipants', 'DisconnectReason') IS NULL
+    ALTER TABLE dbo.DebateParticipants ADD DisconnectReason NVARCHAR(30) NOT NULL CONSTRAINT DF_DebateParticipants_DisconnectReason DEFAULT (N'None');",
+            @"IF COL_LENGTH('dbo.DebateParticipants', 'AbsentSinceUtc') IS NULL
+    ALTER TABLE dbo.DebateParticipants ADD AbsentSinceUtc DATETIME2 NULL;",
+            @"IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_DebateSessions_AbandonmentDeadlineUtc' AND object_id = OBJECT_ID(N'dbo.DebateSessions'))
+    CREATE INDEX [IX_DebateSessions_AbandonmentDeadlineUtc] ON [dbo].[DebateSessions] ([Status], [AbandonmentDeadlineUtc]) WHERE [AbandonmentDeadlineUtc] IS NOT NULL;",
+        };
+
         public static async Task EnsureAsync(SystemDbContext db, CancellationToken ct = default)
         {
             if (!db.Database.IsSqlServer()) return;
@@ -412,6 +439,8 @@ END",
             foreach (var sql in SingleRolePerUser)
                 await db.Database.ExecuteSqlRawAsync(sql, ct);
             foreach (var sql in OrganizerVerification)
+                await db.Database.ExecuteSqlRawAsync(sql, ct);
+            foreach (var sql in DebateAbandonmentTracking)
                 await db.Database.ExecuteSqlRawAsync(sql, ct);
         }
     }

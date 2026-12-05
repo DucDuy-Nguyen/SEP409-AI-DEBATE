@@ -1,0 +1,264 @@
+<?xml version="1.0" encoding="utf-8"?>
+<mxfile host="app.diagrams.net" modified="2026-12-03T16:52:00.000Z" agent="Antigravity" version="24.7.17" type="device">
+  <diagram id="use-case-diagram-adpp" name="Use Case Diagram (UML 2.5)">
+    <mxGraphModel dx="1600" dy="1200" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1760" pageHeight="1480" math="0" shadow="0">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+        <mxCell id="sys_boundary" value="AI Debate Practice Platform (ADPP)" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.6;verticalAlign=top;align=center;fontFamily=Arial;fontSize=15;fontStyle=1;spacingTop=10;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="250" y="30" width="1220" height="1410" as="geometry"/>
+        </mxCell>
+        <mxCell id="act_debater" value="Debater&lt;br&gt;(User)" style="shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top;html=1;outlineConnect=0;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.4;fontFamily=Arial;fontSize=12.5;fontStyle=1;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="85" y="290" width="42" height="82" as="geometry"/>
+        </mxCell>
+        <mxCell id="act_organizer" value="Organizer" style="shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top;html=1;outlineConnect=0;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.4;fontFamily=Arial;fontSize=12.5;fontStyle=1;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="85" y="760" width="42" height="82" as="geometry"/>
+        </mxCell>
+        <mxCell id="act_judge" value="Judge" style="shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top;html=1;outlineConnect=0;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.4;fontFamily=Arial;fontSize=12.5;fontStyle=1;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="85" y="1005" width="42" height="82" as="geometry"/>
+        </mxCell>
+        <mxCell id="act_admin" value="Administrator" style="shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top;html=1;outlineConnect=0;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.4;fontFamily=Arial;fontSize=12.5;fontStyle=1;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="85" y="1225" width="42" height="82" as="geometry"/>
+        </mxCell>
+        <mxCell id="sec_speech" value="Speech Services&lt;br&gt;(Deepgram &amp;amp; Azure)" style="shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top;html=1;outlineConnect=0;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.4;fontFamily=Arial;fontSize=12.5;fontStyle=1;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="1585" y="105" width="42" height="82" as="geometry"/>
+        </mxCell>
+        <mxCell id="sec_llm" value="Groq LLM" style="shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top;html=1;outlineConnect=0;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.4;fontFamily=Arial;fontSize=12.5;fontStyle=1;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="1585" y="315" width="42" height="82" as="geometry"/>
+        </mxCell>
+        <mxCell id="sec_payos" value="PayOS" style="shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top;html=1;outlineConnect=0;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.4;fontFamily=Arial;fontSize=12.5;fontStyle=1;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="1585" y="520" width="42" height="82" as="geometry"/>
+        </mxCell>
+        <mxCell id="sec_auth" value="Google OAuth &amp;amp;&lt;br&gt;Email (SMTP)" style="shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top;html=1;outlineConnect=0;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.4;fontFamily=Arial;fontSize=12.5;fontStyle=1;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="1585" y="680" width="42" height="82" as="geometry"/>
+        </mxCell>
+        <mxCell id="uc_explore_topics" value="Explore Debate Topics" style="ellipse;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.2;fontFamily=Arial;fontSize=11.5;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="310" y="80" width="215" height="48" as="geometry"/>
+        </mxCell>
+        <mxCell id="uc_evidence" value="Search &amp;amp; Save Evidence" style="ellipse;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.2;fontFamily=Arial;fontSize=11.5;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="310" y="145" width="215" height="48" as="geometry"/>
+        </mxCell>
+        <mxCell id="uc_practice" value="Practice Debate" style="ellipse;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.2;fontFamily=Arial;fontSize=11.5;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="325" y="235" width="185" height="54" as="geometry"/>
+        </mxCell>
+        <mxCell id="uc_history" value="View History, Transcripts&lt;br&gt;&amp;amp; Certificates" style="ellipse;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.2;fontFamily=Arial;fontSize=11.5;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="300" y="345" width="235" height="54" as="geometry"/>
+        </mxCell>
+        <mxCell id="uc_join_comp" value="Join Competition &amp;amp;&lt;br&gt;Manage Team" style="ellipse;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.2;fontFamily=Arial;fontSize=11.5;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="310" y="418" width="215" height="52" as="geometry"/>
+        </mxCell>
+        <mxCell id="uc_buy_pkg" value="Purchase Packages /&lt;br&gt;Top-Up Credits" style="ellipse;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.2;fontFamily=Arial;fontSize=11.5;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="310" y="488" width="215" height="52" as="geometry"/>
+        </mxCell>
+        <mxCell id="uc_rewards" value="Claim Daily Rewards &amp;amp;&lt;br&gt;View Wallet" style="ellipse;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.2;fontFamily=Arial;fontSize=11.5;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="310" y="558" width="215" height="52" as="geometry"/>
+        </mxCell>
+        <mxCell id="uc_auth" value="Authenticate&lt;br&gt;(Login / Register / OTP)" style="ellipse;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.2;fontFamily=Arial;fontSize=11.5;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="690" y="625" width="225" height="54" as="geometry"/>
+        </mxCell>
+        <mxCell id="uc_profile" value="Manage Profile &amp;amp;&lt;br&gt;Notifications" style="ellipse;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.2;fontFamily=Arial;fontSize=11.5;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="410" y="635" width="200" height="50" as="geometry"/>
+        </mxCell>
+        <mxCell id="uc_voice" value="Use Voice Interaction&lt;br&gt;(STT / TTS)" style="ellipse;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.2;fontFamily=Arial;fontSize=11.5;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="955" y="85" width="225" height="54" as="geometry"/>
+        </mxCell>
+        <mxCell id="uc_debate_ai" value="Debate vs AI" style="ellipse;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.2;fontFamily=Arial;fontSize=11.5;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="665" y="190" width="175" height="48" as="geometry"/>
+        </mxCell>
+        <mxCell id="uc_debate_p2p" value="Debate vs Member&lt;br&gt;(1v1 / 2v2)" style="ellipse;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.2;fontFamily=Arial;fontSize=11.5;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="655" y="315" width="195" height="52" as="geometry"/>
+        </mxCell>
+        <mxCell id="uc_challenge" value="Send / Respond to&lt;br&gt;Debate Challenges" style="ellipse;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.2;fontFamily=Arial;fontSize=11.5;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="650" y="420" width="205" height="52" as="geometry"/>
+        </mxCell>
+        <mxCell id="uc_ai_opp" value="Generate AI Opponent&lt;br&gt;Rebuttal" style="ellipse;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.2;fontFamily=Arial;fontSize=11.5;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="1070" y="185" width="230" height="54" as="geometry"/>
+        </mxCell>
+        <mxCell id="uc_hint" value="Request Argument&lt;br&gt;Hint" style="ellipse;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.2;fontFamily=Arial;fontSize=11.5;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="1070" y="275" width="210" height="50" as="geometry"/>
+        </mxCell>
+        <mxCell id="uc_eval" value="Evaluate &amp;amp; Generate&lt;br&gt;Debate Feedback (RAG)" style="ellipse;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.2;fontFamily=Arial;fontSize=11.5;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="1060" y="365" width="245" height="56" as="geometry"/>
+        </mxCell>
+        <mxCell id="uc_payment" value="Process Payment" style="ellipse;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.2;fontFamily=Arial;fontSize=11.5;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="1080" y="500" width="195" height="50" as="geometry"/>
+        </mxCell>
+        <mxCell id="uc_org_comp" value="Manage Competitions &amp;amp;&lt;br&gt;Review Documents" style="ellipse;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.2;fontFamily=Arial;fontSize=11.5;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="360" y="725" width="240" height="52" as="geometry"/>
+        </mxCell>
+        <mxCell id="uc_org_reg" value="Manage Competition Topics&lt;br&gt;&amp;amp; Registrations" style="ellipse;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.2;fontFamily=Arial;fontSize=11.5;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="355" y="792" width="250" height="52" as="geometry"/>
+        </mxCell>
+        <mxCell id="uc_org_bracket" value="Manage Tournament Bracket,&lt;br&gt;Schedule &amp;amp; Judges" style="ellipse;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.2;fontFamily=Arial;fontSize=11.5;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="660" y="755" width="265" height="54" as="geometry"/>
+        </mxCell>
+        <mxCell id="uc_org_cert" value="Issue Certificates" style="ellipse;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.2;fontFamily=Arial;fontSize=11.5;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="695" y="830" width="195" height="48" as="geometry"/>
+        </mxCell>
+        <mxCell id="uc_org_kb" value="Upload &amp;amp; Manage&lt;br&gt;Knowledge Sources" style="ellipse;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.2;fontFamily=Arial;fontSize=11.5;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="365" y="862" width="230" height="52" as="geometry"/>
+        </mxCell>
+        <mxCell id="uc_judge_review" value="Review Assigned Matches&lt;br&gt;&amp;amp; Recordings" style="ellipse;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.2;fontFamily=Arial;fontSize=11.5;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="365" y="965" width="240" height="52" as="geometry"/>
+        </mxCell>
+        <mxCell id="uc_judge_score" value="Score &amp;amp; Finalize&lt;br&gt;Match Results" style="ellipse;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.2;fontFamily=Arial;fontSize=11.5;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="375" y="1035" width="220" height="52" as="geometry"/>
+        </mxCell>
+        <mxCell id="uc_admin_dash" value="View Dashboard, Audit Logs&lt;br&gt;&amp;amp; AI Monitoring" style="ellipse;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.2;fontFamily=Arial;fontSize=11.5;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="360" y="1135" width="255" height="54" as="geometry"/>
+        </mxCell>
+        <mxCell id="uc_admin_users" value="Manage Users &amp;amp; Roles&lt;br&gt;(RBAC)" style="ellipse;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.2;fontFamily=Arial;fontSize=11.5;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="375" y="1205" width="225" height="50" as="geometry"/>
+        </mxCell>
+        <mxCell id="uc_admin_comp" value="Review &amp;amp; Moderate&lt;br&gt;Competitions / Topics" style="ellipse;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.2;fontFamily=Arial;fontSize=11.5;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="365" y="1270" width="245" height="52" as="geometry"/>
+        </mxCell>
+        <mxCell id="uc_admin_kb" value="Moderate Knowledge Base&lt;br&gt;Facts" style="ellipse;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.2;fontFamily=Arial;fontSize=11.5;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="700" y="1165" width="245" height="52" as="geometry"/>
+        </mxCell>
+        <mxCell id="uc_admin_pkg" value="Manage Credit Packages &amp;amp;&lt;br&gt;Entitlement Grants" style="ellipse;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.2;fontFamily=Arial;fontSize=11.5;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="700" y="1235" width="255" height="54" as="geometry"/>
+        </mxCell>
+        <mxCell id="uc_admin_cert" value="Manage &amp;amp; Revoke&lt;br&gt;Certificates" style="ellipse;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.2;fontFamily=Arial;fontSize=11.5;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="715" y="1310" width="225" height="50" as="geometry"/>
+        </mxCell>
+        <mxCell id="a_deb_0" value="" style="endArrow=none;html=1;rounded=0;strokeColor=#000000;strokeWidth=1.1;" edge="1" parent="1" source="act_debater" target="uc_explore_topics">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="a_deb_1" value="" style="endArrow=none;html=1;rounded=0;strokeColor=#000000;strokeWidth=1.1;" edge="1" parent="1" source="act_debater" target="uc_evidence">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="a_deb_2" value="" style="endArrow=none;html=1;rounded=0;strokeColor=#000000;strokeWidth=1.1;" edge="1" parent="1" source="act_debater" target="uc_practice">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="a_deb_3" value="" style="endArrow=none;html=1;rounded=0;strokeColor=#000000;strokeWidth=1.1;" edge="1" parent="1" source="act_debater" target="uc_history">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="a_deb_4" value="" style="endArrow=none;html=1;rounded=0;strokeColor=#000000;strokeWidth=1.1;" edge="1" parent="1" source="act_debater" target="uc_join_comp">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="a_deb_5" value="" style="endArrow=none;html=1;rounded=0;strokeColor=#000000;strokeWidth=1.1;" edge="1" parent="1" source="act_debater" target="uc_buy_pkg">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="a_deb_6" value="" style="endArrow=none;html=1;rounded=0;strokeColor=#000000;strokeWidth=1.1;" edge="1" parent="1" source="act_debater" target="uc_rewards">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="a_deb_7" value="" style="endArrow=none;html=1;rounded=0;strokeColor=#000000;strokeWidth=1.1;" edge="1" parent="1" source="act_debater" target="uc_profile">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="a_deb_8" value="" style="endArrow=none;html=1;rounded=0;strokeColor=#000000;strokeWidth=1.1;" edge="1" parent="1" source="act_debater" target="uc_auth">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="a_org_0" value="" style="endArrow=none;html=1;rounded=0;strokeColor=#000000;strokeWidth=1.1;" edge="1" parent="1" source="act_organizer" target="uc_auth">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="a_org_1" value="" style="endArrow=none;html=1;rounded=0;strokeColor=#000000;strokeWidth=1.1;" edge="1" parent="1" source="act_organizer" target="uc_profile">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="a_org_2" value="" style="endArrow=none;html=1;rounded=0;strokeColor=#000000;strokeWidth=1.1;" edge="1" parent="1" source="act_organizer" target="uc_org_comp">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="a_org_3" value="" style="endArrow=none;html=1;rounded=0;strokeColor=#000000;strokeWidth=1.1;" edge="1" parent="1" source="act_organizer" target="uc_org_reg">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="a_org_4" value="" style="endArrow=none;html=1;rounded=0;strokeColor=#000000;strokeWidth=1.1;" edge="1" parent="1" source="act_organizer" target="uc_org_bracket">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="a_org_5" value="" style="endArrow=none;html=1;rounded=0;strokeColor=#000000;strokeWidth=1.1;" edge="1" parent="1" source="act_organizer" target="uc_org_cert">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="a_org_6" value="" style="endArrow=none;html=1;rounded=0;strokeColor=#000000;strokeWidth=1.1;" edge="1" parent="1" source="act_organizer" target="uc_org_kb">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="a_jdg_0" value="" style="endArrow=none;html=1;rounded=0;strokeColor=#000000;strokeWidth=1.1;" edge="1" parent="1" source="act_judge" target="uc_auth">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="a_jdg_1" value="" style="endArrow=none;html=1;rounded=0;strokeColor=#000000;strokeWidth=1.1;" edge="1" parent="1" source="act_judge" target="uc_profile">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="a_jdg_2" value="" style="endArrow=none;html=1;rounded=0;strokeColor=#000000;strokeWidth=1.1;" edge="1" parent="1" source="act_judge" target="uc_judge_review">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="a_jdg_3" value="" style="endArrow=none;html=1;rounded=0;strokeColor=#000000;strokeWidth=1.1;" edge="1" parent="1" source="act_judge" target="uc_judge_score">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="a_adm_0" value="" style="endArrow=none;html=1;rounded=0;strokeColor=#000000;strokeWidth=1.1;" edge="1" parent="1" source="act_admin" target="uc_auth">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="a_adm_1" value="" style="endArrow=none;html=1;rounded=0;strokeColor=#000000;strokeWidth=1.1;" edge="1" parent="1" source="act_admin" target="uc_admin_dash">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="a_adm_2" value="" style="endArrow=none;html=1;rounded=0;strokeColor=#000000;strokeWidth=1.1;" edge="1" parent="1" source="act_admin" target="uc_admin_users">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="a_adm_3" value="" style="endArrow=none;html=1;rounded=0;strokeColor=#000000;strokeWidth=1.1;" edge="1" parent="1" source="act_admin" target="uc_admin_comp">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="a_adm_4" value="" style="endArrow=none;html=1;rounded=0;strokeColor=#000000;strokeWidth=1.1;" edge="1" parent="1" source="act_admin" target="uc_admin_kb">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="a_adm_5" value="" style="endArrow=none;html=1;rounded=0;strokeColor=#000000;strokeWidth=1.1;" edge="1" parent="1" source="act_admin" target="uc_admin_pkg">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="a_adm_6" value="" style="endArrow=none;html=1;rounded=0;strokeColor=#000000;strokeWidth=1.1;" edge="1" parent="1" source="act_admin" target="uc_admin_cert">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="gen_ai" value="" style="endArrow=block;endFill=0;endSize=10;html=1;rounded=0;strokeColor=#000000;strokeWidth=1.2;" edge="1" parent="1" source="uc_debate_ai" target="uc_practice">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="gen_p2p" value="" style="endArrow=block;endFill=0;endSize=10;html=1;rounded=0;strokeColor=#000000;strokeWidth=1.2;" edge="1" parent="1" source="uc_debate_p2p" target="uc_practice">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="inc_ai_opp" value="«include»" style="endArrow=open;endSize=9;dashed=1;dashPattern=6 4;html=1;rounded=0;strokeColor=#000000;strokeWidth=1.1;fontFamily=Arial;fontSize=10.5;labelBackgroundColor=#FFFFFF;fontColor=#000000;" edge="1" parent="1" source="uc_debate_ai" target="uc_ai_opp">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="inc_eval" value="«include»" style="endArrow=open;endSize=9;dashed=1;dashPattern=6 4;html=1;rounded=0;strokeColor=#000000;strokeWidth=1.1;fontFamily=Arial;fontSize=10.5;labelBackgroundColor=#FFFFFF;fontColor=#000000;" edge="1" parent="1" source="uc_practice" target="uc_eval">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="580" y="290"/>
+              <mxPoint x="920" y="393"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="inc_pay" value="«include»" style="endArrow=open;endSize=9;dashed=1;dashPattern=6 4;html=1;rounded=0;strokeColor=#000000;strokeWidth=1.1;fontFamily=Arial;fontSize=10.5;labelBackgroundColor=#FFFFFF;fontColor=#000000;" edge="1" parent="1" source="uc_buy_pkg" target="uc_payment">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="ext_voice" value="«extend»" style="endArrow=open;endSize=9;dashed=1;dashPattern=6 4;html=1;rounded=0;strokeColor=#000000;strokeWidth=1.1;fontFamily=Arial;fontSize=10.5;labelBackgroundColor=#FFFFFF;fontColor=#000000;" edge="1" parent="1" source="uc_voice" target="uc_practice">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="575" y="112"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="ext_hint" value="«extend»" style="endArrow=open;endSize=9;dashed=1;dashPattern=6 4;html=1;rounded=0;strokeColor=#000000;strokeWidth=1.1;fontFamily=Arial;fontSize=10.5;labelBackgroundColor=#FFFFFF;fontColor=#000000;" edge="1" parent="1" source="uc_hint" target="uc_practice">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="920" y="270"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="ext_chal" value="«extend»" style="endArrow=open;endSize=9;dashed=1;dashPattern=6 4;html=1;rounded=0;strokeColor=#000000;strokeWidth=1.1;fontFamily=Arial;fontSize=10.5;labelBackgroundColor=#FFFFFF;fontColor=#000000;" edge="1" parent="1" source="uc_challenge" target="uc_debate_p2p">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="s_speech" value="" style="endArrow=none;html=1;rounded=0;strokeColor=#000000;strokeWidth=1.1;" edge="1" parent="1" source="uc_voice" target="sec_speech">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="s_llm_opp" value="" style="endArrow=none;html=1;rounded=0;strokeColor=#000000;strokeWidth=1.1;" edge="1" parent="1" source="uc_ai_opp" target="sec_llm">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="s_llm_hint" value="" style="endArrow=none;html=1;rounded=0;strokeColor=#000000;strokeWidth=1.1;" edge="1" parent="1" source="uc_hint" target="sec_llm">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="s_llm_eval" value="" style="endArrow=none;html=1;rounded=0;strokeColor=#000000;strokeWidth=1.1;" edge="1" parent="1" source="uc_eval" target="sec_llm">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="s_payos" value="" style="endArrow=none;html=1;rounded=0;strokeColor=#000000;strokeWidth=1.1;" edge="1" parent="1" source="uc_payment" target="sec_payos">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="s_auth" value="" style="endArrow=none;html=1;rounded=0;strokeColor=#000000;strokeWidth=1.1;" edge="1" parent="1" source="uc_auth" target="sec_auth">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

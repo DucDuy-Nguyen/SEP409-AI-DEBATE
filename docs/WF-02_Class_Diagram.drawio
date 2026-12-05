@@ -1,0 +1,799 @@
+<?xml version="1.0" encoding="utf-8"?>
+<mxfile host="app.diagrams.net" modified="2026-12-04T01:58:00.000Z" agent="Antigravity" version="24.7.17" type="device">
+  <diagram id="wf02class" name="WF-02 Class Diagram">
+    <mxGraphModel dx="2200" dy="1300" grid="0" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="2780" pageHeight="1400" math="0" shadow="0">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+        <mxCell id="title" parent="1" style="text;html=1;align=left;verticalAlign=middle;fontStyle=1;fontFamily=Helvetica;fontSize=15;fontColor=#000000;strokeColor=none;" value="WF-02 · Organize a Debate Competition — Class Diagram (Verified Against SystemService .NET 8)" vertex="1">
+          <mxGeometry x="20" y="6" width="1200" height="30" as="geometry"/>
+        </mxCell>
+        <mxCell id="pSS" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=none;verticalAlign=top;align=left;spacingLeft=8;spacingTop=4;fontStyle=1;fontFamily=Helvetica;fontSize=12;fontColor=#000000;strokeColor=#000000;" value="SystemService (.NET 8)" vertex="1">
+          <mxGeometry x="20" y="44" width="2740" height="1335" as="geometry"/>
+        </mxCell>
+        <mxCell id="CompetitionsController" parent="1" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;fillColor=#FFFFFF;fontFamily=Helvetica;fontSize=10.5;fontColor=#000000;strokeColor=#000000;strokeWidth=1.1;" value="&lt;div style=&quot;text-align:center&quot;&gt;&lt;i&gt;«controller  /api/competitions»&lt;/i&gt;&lt;br&gt;&lt;b&gt;CompetitionsController&lt;/b&gt;&lt;/div&gt;&lt;hr&gt;+Create(request)  POST /&lt;br&gt;+Patch(id, request)  PATCH /{id}&lt;br&gt;+GetList(query)  GET /&lt;br&gt;+OpenRegistration(id)  POST /{id}/open-registration&lt;br&gt;+CloseRegistration(id)  POST /{id}/close-registration&lt;br&gt;+Start(id)  POST /{id}/start&lt;br&gt;+Complete(id)  POST /{id}/complete&lt;br&gt;+Cancel(id)  POST /{id}/cancel&lt;br&gt;+PrepareMatchDebate(matchId)  POST /matches/{id}/prepare-debate" vertex="1">
+          <mxGeometry x="40" y="78" width="325" height="185" as="geometry"/>
+        </mxCell>
+        <mxCell id="CompetitionReviewController" parent="1" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;fillColor=#FFFFFF;fontFamily=Helvetica;fontSize=10.5;fontColor=#000000;strokeColor=#000000;strokeWidth=1.1;" value="&lt;div style=&quot;text-align:center&quot;&gt;&lt;i&gt;«controller  /api/competitions/{id} &amp;amp; /api/admin/competition-reviews»&lt;/i&gt;&lt;br&gt;&lt;b&gt;CompetitionReviewController&lt;/b&gt;&lt;/div&gt;&lt;hr&gt;+GetReview(id)  GET /review&lt;br&gt;+Upload(id, form)  POST /documents&lt;br&gt;+Delete(id, docId)  DELETE /documents/{docId}&lt;br&gt;+Submit(id, req)  POST /submit-review&lt;br&gt;+Withdraw(id)  POST /withdraw-review&lt;br&gt;+List(status, kw)  GET /admin/competition-reviews&lt;br&gt;+Approve(id, req)  POST /{id}/approve&lt;br&gt;+Reject(id, req)  POST /{id}/reject" vertex="1">
+          <mxGeometry x="385" y="78" width="325" height="178" as="geometry"/>
+        </mxCell>
+        <mxCell id="CompetitionTopicsController" parent="1" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;fillColor=#FFFFFF;fontFamily=Helvetica;fontSize=10.5;fontColor=#000000;strokeColor=#000000;strokeWidth=1.1;" value="&lt;div style=&quot;text-align:center&quot;&gt;&lt;i&gt;«controller  /api/competitions/{id}/topics»&lt;/i&gt;&lt;br&gt;&lt;b&gt;CompetitionTopicsController&lt;/b&gt;&lt;/div&gt;&lt;hr&gt;+List(id)  GET /&lt;br&gt;+Create(id, req)  POST /&lt;br&gt;+Update(id, topicId, req)  PUT /{topicId}&lt;br&gt;+Delete(id, topicId)  DELETE /{topicId}&lt;br&gt;+Block(id, topicId, req)  POST /{topicId}/block&lt;br&gt;+Unblock(id, topicId)  POST /{topicId}/unblock" vertex="1">
+          <mxGeometry x="730" y="78" width="315" height="145" as="geometry"/>
+        </mxCell>
+        <mxCell id="TermsController" parent="1" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;fillColor=#FFFFFF;fontFamily=Helvetica;fontSize=10.5;fontColor=#000000;strokeColor=#000000;strokeWidth=1.1;" value="&lt;div style=&quot;text-align:center&quot;&gt;&lt;i&gt;«controller  /api/terms»&lt;/i&gt;&lt;br&gt;&lt;b&gt;TermsController&lt;/b&gt;&lt;/div&gt;&lt;hr&gt;+Get(type)  GET /{type}&lt;br&gt;+Mine()  GET /me&lt;br&gt;+Accept(type, req)  POST /{type}/accept" vertex="1">
+          <mxGeometry x="1065" y="78" width="325" height="105" as="geometry"/>
+        </mxCell>
+        <mxCell id="CompetitionRegistrationsController" parent="1" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;fillColor=#FFFFFF;fontFamily=Helvetica;fontSize=10.5;fontColor=#000000;strokeColor=#000000;strokeWidth=1.1;" value="&lt;div style=&quot;text-align:center&quot;&gt;&lt;i&gt;«controller  /api/competitions/{id}/registrations»&lt;/i&gt;&lt;br&gt;&lt;b&gt;CompetitionRegistrationsController&lt;/b&gt;&lt;/div&gt;&lt;hr&gt;+Register(id)  POST /&lt;br&gt;+GetList(id, status)  GET /&lt;br&gt;+Approve(id, regId)  PUT /{regId}/approve&lt;br&gt;+Reject(id, regId, req)  PUT /{regId}/reject&lt;br&gt;+CancelMyRegistration(id)  DELETE /me&lt;br&gt;+RemoveParticipant(id, regId)  PUT /{regId}/status" vertex="1">
+          <mxGeometry x="1410" y="78" width="325" height="145" as="geometry"/>
+        </mxCell>
+        <mxCell id="CompetitionTeamsController" parent="1" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;fillColor=#FFFFFF;fontFamily=Helvetica;fontSize=10.5;fontColor=#000000;strokeColor=#000000;strokeWidth=1.1;" value="&lt;div style=&quot;text-align:center&quot;&gt;&lt;i&gt;«controller  /api/competitions/{id}/teams»&lt;/i&gt;&lt;br&gt;&lt;b&gt;CompetitionTeamsController&lt;/b&gt;&lt;/div&gt;&lt;hr&gt;+CreateTeam(id, req)  POST /&lt;br&gt;+SubmitRegistration(id, teamId)  POST /{teamId}/submit&lt;br&gt;+ApproveTeam(id, teamId)  PUT /{teamId}/approve&lt;br&gt;+RejectTeam(id, teamId)  PUT /{teamId}/reject&lt;br&gt;+LeaveTeam(id, teamId)  DELETE /{teamId}/members/me&lt;br&gt;+RemoveMember(id, teamId, uid)  DELETE .../members/{uid}&lt;br&gt;+WithdrawTeam(id, teamId)  POST /{teamId}/withdraw" vertex="1">
+          <mxGeometry x="1755" y="78" width="315" height="160" as="geometry"/>
+        </mxCell>
+        <mxCell id="CompetitionTeamRequestsController" parent="1" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;fillColor=#FFFFFF;fontFamily=Helvetica;fontSize=10.5;fontColor=#000000;strokeColor=#000000;strokeWidth=1.1;" value="&lt;div style=&quot;text-align:center&quot;&gt;&lt;i&gt;«controller  /api/competitions/{id}/teams»&lt;/i&gt;&lt;br&gt;&lt;b&gt;CompetitionTeamRequestsController&lt;/b&gt;&lt;/div&gt;&lt;hr&gt;+SendInvitation(id, teamId, req)  POST /{tid}/invitations&lt;br&gt;+SearchInvitationCandidates(id, tid, q)  GET ...&lt;br&gt;+CancelInvitation(id, tid, rid)  POST .../cancel&lt;br&gt;+GetMyInvitations(id)  GET /invitations/me&lt;br&gt;+AcceptInvitation(id, rid)  POST /invitations/{rid}/accept&lt;br&gt;+RejectInvitation(id, rid, req)  POST /invitations/{rid}/reject" vertex="1">
+          <mxGeometry x="2090" y="78" width="315" height="150" as="geometry"/>
+        </mxCell>
+        <mxCell id="CompetitionTournamentController" parent="1" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;fillColor=#FFFFFF;fontFamily=Helvetica;fontSize=10.5;fontColor=#000000;strokeColor=#000000;strokeWidth=1.1;" value="&lt;div style=&quot;text-align:center&quot;&gt;&lt;i&gt;«controller  /api/competitions/{competitionId}»&lt;/i&gt;&lt;br&gt;&lt;b&gt;CompetitionTournamentController&lt;/b&gt;&lt;/div&gt;&lt;hr&gt;+GenerateBracket(id)  POST /bracket&lt;br&gt;+GetBracket(id)  GET /bracket&lt;br&gt;+DeleteBracket(id)  DELETE /bracket&lt;br&gt;+AssignJudge(id, mid, req)  PUT /matches/{mid}/judge&lt;br&gt;+CheckIn(id, mid)  POST /matches/{mid}/check-in&lt;br&gt;+Forfeit(id, mid, req)  POST /matches/{mid}/forfeit&lt;br&gt;+Finalize(id, mid, req)  POST /matches/{mid}/finalize" vertex="1">
+          <mxGeometry x="2425" y="78" width="315" height="160" as="geometry"/>
+        </mxCell>
+        <mxCell id="ICompetitionService" parent="1" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;fillColor=#FFFFFF;fontFamily=Helvetica;fontSize=10.5;fontColor=#000000;strokeColor=#000000;strokeWidth=1.1;" value="&lt;div style=&quot;text-align:center&quot;&gt;&lt;i&gt;«interface»&lt;/i&gt;&lt;br&gt;&lt;b&gt;ICompetitionService&lt;/b&gt;&lt;/div&gt;&lt;hr&gt;+CreateAsync(userId, request)&lt;br&gt;+PatchAsync(id, request)&lt;br&gt;+OpenRegistrationAsync(id)&lt;br&gt;+CloseRegistrationAsync(id)&lt;br&gt;+StartAsync(id)&lt;br&gt;+CompleteAsync(id)&lt;br&gt;+CancelAsync(id)" vertex="1">
+          <mxGeometry x="40" y="305" width="325" height="145" as="geometry"/>
+        </mxCell>
+        <mxCell id="ICompetitionReviewService" parent="1" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;fillColor=#FFFFFF;fontFamily=Helvetica;fontSize=10.5;fontColor=#000000;strokeColor=#000000;strokeWidth=1.1;" value="&lt;div style=&quot;text-align:center&quot;&gt;&lt;i&gt;«interface»&lt;/i&gt;&lt;br&gt;&lt;b&gt;ICompetitionReviewService&lt;/b&gt;&lt;/div&gt;&lt;hr&gt;+GetReviewAsync(uid, isAdmin, compId)&lt;br&gt;+UploadDocumentAsync(uid, compId, ...)&lt;br&gt;+DeleteDocumentAsync(uid, compId, docId)&lt;br&gt;+SubmitAsync(uid, compId, req)&lt;br&gt;+WithdrawAsync(uid, compId)&lt;br&gt;+ListForAdminAsync(status, kw, page, size)&lt;br&gt;+ApproveAsync(adminId, compId, req)&lt;br&gt;+RejectAsync(adminId, compId, req)" vertex="1">
+          <mxGeometry x="385" y="305" width="325" height="160" as="geometry"/>
+        </mxCell>
+        <mxCell id="ICompetitionTopicService" parent="1" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;fillColor=#FFFFFF;fontFamily=Helvetica;fontSize=10.5;fontColor=#000000;strokeColor=#000000;strokeWidth=1.1;" value="&lt;div style=&quot;text-align:center&quot;&gt;&lt;i&gt;«interface»&lt;/i&gt;&lt;br&gt;&lt;b&gt;ICompetitionTopicService&lt;/b&gt;&lt;/div&gt;&lt;hr&gt;+ListAsync(uid, isAdmin, compId)&lt;br&gt;+CreateAsync(uid, compId, req)&lt;br&gt;+UpdateAsync(uid, compId, topicId, req)&lt;br&gt;+DeleteAsync(uid, compId, topicId)&lt;br&gt;+BlockAsync(adminId, compId, topicId, reason)&lt;br&gt;+UnblockAsync(adminId, compId, topicId)" vertex="1">
+          <mxGeometry x="730" y="305" width="315" height="130" as="geometry"/>
+        </mxCell>
+        <mxCell id="ITermsService" parent="1" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;fillColor=#FFFFFF;fontFamily=Helvetica;fontSize=10.5;fontColor=#000000;strokeColor=#000000;strokeWidth=1.1;" value="&lt;div style=&quot;text-align:center&quot;&gt;&lt;i&gt;«interface»&lt;/i&gt;&lt;br&gt;&lt;b&gt;ITermsService&lt;/b&gt;&lt;/div&gt;&lt;hr&gt;+Get(type)&lt;br&gt;+GetMyStatusAsync(userId)&lt;br&gt;+AcceptAsync(userId, type, req)&lt;br&gt;+HasAcceptedAsync(userId, type, compId?)" vertex="1">
+          <mxGeometry x="1065" y="305" width="325" height="105" as="geometry"/>
+        </mxCell>
+        <mxCell id="ICompetitionRegistrationService" parent="1" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;fillColor=#FFFFFF;fontFamily=Helvetica;fontSize=10.5;fontColor=#000000;strokeColor=#000000;strokeWidth=1.1;" value="&lt;div style=&quot;text-align:center&quot;&gt;&lt;i&gt;«interface»&lt;/i&gt;&lt;br&gt;&lt;b&gt;ICompetitionRegistrationService&lt;/b&gt;&lt;/div&gt;&lt;hr&gt;+RegisterAsync(compId, userId)&lt;br&gt;+GetListAsync(compId, status)&lt;br&gt;+ApproveAsync(compId, regId)&lt;br&gt;+RejectAsync(compId, regId, req)&lt;br&gt;+CancelMyRegistrationAsync(compId, userId)" vertex="1">
+          <mxGeometry x="1410" y="305" width="325" height="120" as="geometry"/>
+        </mxCell>
+        <mxCell id="ICompetitionTeamService" parent="1" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;fillColor=#FFFFFF;fontFamily=Helvetica;fontSize=10.5;fontColor=#000000;strokeColor=#000000;strokeWidth=1.1;" value="&lt;div style=&quot;text-align:center&quot;&gt;&lt;i&gt;«interface»&lt;/i&gt;&lt;br&gt;&lt;b&gt;ICompetitionTeamService&lt;/b&gt;&lt;/div&gt;&lt;hr&gt;+CreateTeamAsync(compId, userId, req)&lt;br&gt;+SubmitRegistrationAsync(compId, teamId)&lt;br&gt;+ApproveTeamAsync(compId, teamId)&lt;br&gt;+RejectTeamAsync(compId, teamId)&lt;br&gt;+LeaveTeamAsync(compId, teamId, userId)&lt;br&gt;+WithdrawTeamAsync(compId, teamId)" vertex="1">
+          <mxGeometry x="1755" y="305" width="315" height="130" as="geometry"/>
+        </mxCell>
+        <mxCell id="ICompetitionTeamRequestService" parent="1" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;fillColor=#FFFFFF;fontFamily=Helvetica;fontSize=10.5;fontColor=#000000;strokeColor=#000000;strokeWidth=1.1;" value="&lt;div style=&quot;text-align:center&quot;&gt;&lt;i&gt;«interface»&lt;/i&gt;&lt;br&gt;&lt;b&gt;ICompetitionTeamRequestService&lt;/b&gt;&lt;/div&gt;&lt;hr&gt;+SendInvitationAsync(compId, teamId, capId, req)&lt;br&gt;+SearchInvitationCandidatesAsync(...)&lt;br&gt;+CancelInvitationAsync(compId, teamId, reqId)&lt;br&gt;+GetMyInvitationsAsync(compId, userId)&lt;br&gt;+AcceptInvitationAsync(compId, reqId, userId)&lt;br&gt;+RejectInvitationAsync(compId, reqId, userId)" vertex="1">
+          <mxGeometry x="2090" y="305" width="315" height="130" as="geometry"/>
+        </mxCell>
+        <mxCell id="ICompetitionTournamentService" parent="1" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;fillColor=#FFFFFF;fontFamily=Helvetica;fontSize=10.5;fontColor=#000000;strokeColor=#000000;strokeWidth=1.1;" value="&lt;div style=&quot;text-align:center&quot;&gt;&lt;i&gt;«interface»&lt;/i&gt;&lt;br&gt;&lt;b&gt;ICompetitionTournamentService&lt;/b&gt;&lt;/div&gt;&lt;hr&gt;+GenerateBracketAsync(compId, actor)&lt;br&gt;+GetBracketAsync(compId)&lt;br&gt;+DeleteBracketAsync(compId, actor)&lt;br&gt;+AssignJudgeAsync(compId, mid, actor, judgeId)&lt;br&gt;+CheckInAsync(compId, mid, userId)&lt;br&gt;+ForfeitAsync(compId, mid, req)&lt;br&gt;+FinalizeAsync(compId, mid, req)" vertex="1">
+          <mxGeometry x="2425" y="305" width="315" height="145" as="geometry"/>
+        </mxCell>
+        <mxCell id="CompetitionService" parent="1" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;fillColor=#FFFFFF;fontFamily=Helvetica;fontSize=10.5;fontColor=#000000;strokeColor=#000000;strokeWidth=1.1;" value="&lt;div style=&quot;text-align:center&quot;&gt;&lt;i&gt;«service»&lt;/i&gt;&lt;br&gt;&lt;b&gt;CompetitionService&lt;/b&gt;&lt;/div&gt;" vertex="1">
+          <mxGeometry x="105" y="515" width="195" height="42" as="geometry"/>
+        </mxCell>
+        <mxCell id="CompetitionReviewService" parent="1" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;fillColor=#FFFFFF;fontFamily=Helvetica;fontSize=10.5;fontColor=#000000;strokeColor=#000000;strokeWidth=1.1;" value="&lt;div style=&quot;text-align:center&quot;&gt;&lt;i&gt;«service»&lt;/i&gt;&lt;br&gt;&lt;b&gt;CompetitionReviewService&lt;/b&gt;&lt;/div&gt;" vertex="1">
+          <mxGeometry x="440" y="515" width="215" height="42" as="geometry"/>
+        </mxCell>
+        <mxCell id="CompetitionTopicService" parent="1" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;fillColor=#FFFFFF;fontFamily=Helvetica;fontSize=10.5;fontColor=#000000;strokeColor=#000000;strokeWidth=1.1;" value="&lt;div style=&quot;text-align:center&quot;&gt;&lt;i&gt;«service»&lt;/i&gt;&lt;br&gt;&lt;b&gt;CompetitionTopicService&lt;/b&gt;&lt;/div&gt;" vertex="1">
+          <mxGeometry x="785" y="515" width="205" height="42" as="geometry"/>
+        </mxCell>
+        <mxCell id="TermsService" parent="1" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;fillColor=#FFFFFF;fontFamily=Helvetica;fontSize=10.5;fontColor=#000000;strokeColor=#000000;strokeWidth=1.1;" value="&lt;div style=&quot;text-align:center&quot;&gt;&lt;i&gt;«service»&lt;/i&gt;&lt;br&gt;&lt;b&gt;TermsService&lt;/b&gt;&lt;/div&gt;" vertex="1">
+          <mxGeometry x="1150" y="515" width="155" height="42" as="geometry"/>
+        </mxCell>
+        <mxCell id="CompetitionRegistrationService" parent="1" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;fillColor=#FFFFFF;fontFamily=Helvetica;fontSize=10.5;fontColor=#000000;strokeColor=#000000;strokeWidth=1.1;" value="&lt;div style=&quot;text-align:center&quot;&gt;&lt;i&gt;«service»&lt;/i&gt;&lt;br&gt;&lt;b&gt;CompetitionRegistrationService&lt;/b&gt;&lt;/div&gt;" vertex="1">
+          <mxGeometry x="1455" y="515" width="235" height="42" as="geometry"/>
+        </mxCell>
+        <mxCell id="CompetitionTeamService" parent="1" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;fillColor=#FFFFFF;fontFamily=Helvetica;fontSize=10.5;fontColor=#000000;strokeColor=#000000;strokeWidth=1.1;" value="&lt;div style=&quot;text-align:center&quot;&gt;&lt;i&gt;«service»&lt;/i&gt;&lt;br&gt;&lt;b&gt;CompetitionTeamService&lt;/b&gt;&lt;/div&gt;" vertex="1">
+          <mxGeometry x="1810" y="515" width="205" height="42" as="geometry"/>
+        </mxCell>
+        <mxCell id="CompetitionTeamRequestService" parent="1" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;fillColor=#FFFFFF;fontFamily=Helvetica;fontSize=10.5;fontColor=#000000;strokeColor=#000000;strokeWidth=1.1;" value="&lt;div style=&quot;text-align:center&quot;&gt;&lt;i&gt;«service»&lt;/i&gt;&lt;br&gt;&lt;b&gt;CompetitionTeamRequestService&lt;/b&gt;&lt;/div&gt;" vertex="1">
+          <mxGeometry x="2125" y="515" width="245" height="42" as="geometry"/>
+        </mxCell>
+        <mxCell id="CompetitionTournamentService" parent="1" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;fillColor=#FFFFFF;fontFamily=Helvetica;fontSize=10.5;fontColor=#000000;strokeColor=#000000;strokeWidth=1.1;" value="&lt;div style=&quot;text-align:center&quot;&gt;&lt;i&gt;«service»&lt;/i&gt;&lt;br&gt;&lt;b&gt;CompetitionTournamentService&lt;/b&gt;&lt;/div&gt;" vertex="1">
+          <mxGeometry x="2470" y="515" width="225" height="42" as="geometry"/>
+        </mxCell>
+        <mxCell id="ICompetitionRepository" parent="1" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;fillColor=#FFFFFF;fontFamily=Helvetica;fontSize=10.5;fontColor=#000000;strokeColor=#000000;strokeWidth=1.1;" value="&lt;div style=&quot;text-align:center&quot;&gt;&lt;i&gt;«interface»&lt;/i&gt;&lt;br&gt;&lt;b&gt;ICompetitionRepository&lt;/b&gt;&lt;/div&gt;&lt;hr&gt;+GetDetailByIdAsync(id)&lt;br&gt;+GetRoundsWithMatchesAsync(id)&lt;br&gt;+StartWithReadyMatchesAsync(id)" vertex="1">
+          <mxGeometry x="40" y="615" width="325" height="92" as="geometry"/>
+        </mxCell>
+        <mxCell id="IMediaStorage" parent="1" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;fillColor=#FFFFFF;fontFamily=Helvetica;fontSize=10.5;fontColor=#000000;strokeColor=#000000;strokeWidth=1.1;" value="&lt;div style=&quot;text-align:center&quot;&gt;&lt;i&gt;«interface»&lt;/i&gt;&lt;br&gt;&lt;b&gt;IMediaStorage&lt;/b&gt;&lt;/div&gt;&lt;hr&gt;+SaveAsync(stream)&lt;br&gt;+OpenReadAsync(key)&lt;br&gt;+DeleteAsync(key)" vertex="1">
+          <mxGeometry x="385" y="615" width="325" height="92" as="geometry"/>
+        </mxCell>
+        <mxCell id="ITopicRepository" parent="1" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;fillColor=#FFFFFF;fontFamily=Helvetica;fontSize=10.5;fontColor=#000000;strokeColor=#000000;strokeWidth=1.1;" value="&lt;div style=&quot;text-align:center&quot;&gt;&lt;i&gt;«interface»&lt;/i&gt;&lt;br&gt;&lt;b&gt;ITopicRepository&lt;/b&gt;&lt;/div&gt;&lt;hr&gt;+GetByCompetitionIdAsync(id)&lt;br&gt;+AddAsync(topic)&lt;br&gt;+UpdateAsync(topic)" vertex="1">
+          <mxGeometry x="730" y="615" width="315" height="92" as="geometry"/>
+        </mxCell>
+        <mxCell id="ITermsRepository" parent="1" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;fillColor=#FFFFFF;fontFamily=Helvetica;fontSize=10.5;fontColor=#000000;strokeColor=#000000;strokeWidth=1.1;" value="&lt;div style=&quot;text-align:center&quot;&gt;&lt;i&gt;«interface»&lt;/i&gt;&lt;br&gt;&lt;b&gt;ITermsRepository&lt;/b&gt;&lt;/div&gt;&lt;hr&gt;+GetByUserAsync(userId)&lt;br&gt;+AddAcceptanceAsync(entity)" vertex="1">
+          <mxGeometry x="1065" y="615" width="325" height="76" as="geometry"/>
+        </mxCell>
+        <mxCell id="ICompetitionRegistrationRepository" parent="1" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;fillColor=#FFFFFF;fontFamily=Helvetica;fontSize=10.5;fontColor=#000000;strokeColor=#000000;strokeWidth=1.1;" value="&lt;div style=&quot;text-align:center&quot;&gt;&lt;i&gt;«interface»&lt;/i&gt;&lt;br&gt;&lt;b&gt;ICompetitionRegistrationRepository&lt;/b&gt;&lt;/div&gt;" vertex="1">
+          <mxGeometry x="1410" y="615" width="325" height="44" as="geometry"/>
+        </mxCell>
+        <mxCell id="ICompetitionTeamRepository" parent="1" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;fillColor=#FFFFFF;fontFamily=Helvetica;fontSize=10.5;fontColor=#000000;strokeColor=#000000;strokeWidth=1.1;" value="&lt;div style=&quot;text-align:center&quot;&gt;&lt;i&gt;«interface»&lt;/i&gt;&lt;br&gt;&lt;b&gt;ICompetitionTeamRepository&lt;/b&gt;&lt;/div&gt;" vertex="1">
+          <mxGeometry x="1755" y="615" width="315" height="44" as="geometry"/>
+        </mxCell>
+        <mxCell id="ICompetitionTeamRequestRepository" parent="1" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;fillColor=#FFFFFF;fontFamily=Helvetica;fontSize=10.5;fontColor=#000000;strokeColor=#000000;strokeWidth=1.1;" value="&lt;div style=&quot;text-align:center&quot;&gt;&lt;i&gt;«interface»&lt;/i&gt;&lt;br&gt;&lt;b&gt;ICompetitionTeamRequestRepository&lt;/b&gt;&lt;/div&gt;" vertex="1">
+          <mxGeometry x="2090" y="615" width="315" height="44" as="geometry"/>
+        </mxCell>
+        <mxCell id="ICompetitionJudgeRepository" parent="1" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;fillColor=#FFFFFF;fontFamily=Helvetica;fontSize=10.5;fontColor=#000000;strokeColor=#000000;strokeWidth=1.1;" value="&lt;div style=&quot;text-align:center&quot;&gt;&lt;i&gt;«interface»&lt;/i&gt;&lt;br&gt;&lt;b&gt;ICompetitionJudgeRepository&lt;/b&gt;&lt;/div&gt;" vertex="1">
+          <mxGeometry x="2425" y="615" width="315" height="44" as="geometry"/>
+        </mxCell>
+        <mxCell id="Competition" parent="1" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;fillColor=#FFFFFF;fontFamily=Helvetica;fontSize=10.5;fontColor=#000000;strokeColor=#000000;strokeWidth=1.1;" value="&lt;div style=&quot;text-align:center&quot;&gt;&lt;i&gt;«entity»&lt;/i&gt;&lt;br&gt;&lt;b&gt;Competition&lt;/b&gt;&lt;/div&gt;&lt;hr&gt;+CompetitionId : int&lt;br&gt;+Title : string&lt;br&gt;+CompetitionType : string&lt;br&gt;+FormatId : int?&lt;br&gt;+MaxParticipants : int?&lt;br&gt;+RegistrationStart / End : DateTime&lt;br&gt;+StartDate : DateTime&lt;br&gt;+Status : string&lt;br&gt;+ApprovalStatus : string&lt;br&gt;+SubmittedForReviewAt : DateTime?&lt;br&gt;+ReviewedBy : int? / ReviewedAt : DateTime?&lt;br&gt;+ReviewNote : string?&lt;br&gt;+IsHidden : bool / IsBlocked : bool" vertex="1">
+          <mxGeometry x="40" y="775" width="290" height="240" as="geometry"/>
+        </mxCell>
+        <mxCell id="CompetitionDocument" parent="1" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;fillColor=#FFFFFF;fontFamily=Helvetica;fontSize=10.5;fontColor=#000000;strokeColor=#000000;strokeWidth=1.1;" value="&lt;div style=&quot;text-align:center&quot;&gt;&lt;i&gt;«entity»&lt;/i&gt;&lt;br&gt;&lt;b&gt;CompetitionDocument&lt;/b&gt;&lt;/div&gt;&lt;hr&gt;+CompetitionDocumentId : long&lt;br&gt;+CompetitionId : int&lt;br&gt;+UploadedBy : int&lt;br&gt;+DocumentType : string&lt;br&gt;+FileName : string&lt;br&gt;+ContentType : string&lt;br&gt;+SizeBytes : long&lt;br&gt;+StorageKey : string&lt;br&gt;+UploadedAt : DateTime" vertex="1">
+          <mxGeometry x="385" y="775" width="245" height="180" as="geometry"/>
+        </mxCell>
+        <mxCell id="Topic" parent="1" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;fillColor=#FFFFFF;fontFamily=Helvetica;fontSize=10.5;fontColor=#000000;strokeColor=#000000;strokeWidth=1.1;" value="&lt;div style=&quot;text-align:center&quot;&gt;&lt;i&gt;«entity»&lt;/i&gt;&lt;br&gt;&lt;b&gt;Topic (CompetitionTopic)&lt;/b&gt;&lt;/div&gt;&lt;hr&gt;+TopicId : int&lt;br&gt;+Title : string&lt;br&gt;+CompetitionId : int?&lt;br&gt;+RoundNumber : int?&lt;br&gt;+Difficulty : string&lt;br&gt;+PolicyAcceptedAt : DateTime?&lt;br&gt;+PolicyAcceptedBy : int?&lt;br&gt;+IsBlockedByAdmin : bool&lt;br&gt;+AdminBlockReason : string?" vertex="1">
+          <mxGeometry x="695" y="775" width="245" height="180" as="geometry"/>
+        </mxCell>
+        <mxCell id="TermsAcceptance" parent="1" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;fillColor=#FFFFFF;fontFamily=Helvetica;fontSize=10.5;fontColor=#000000;strokeColor=#000000;strokeWidth=1.1;" value="&lt;div style=&quot;text-align:center&quot;&gt;&lt;i&gt;«entity»&lt;/i&gt;&lt;br&gt;&lt;b&gt;TermsAcceptance&lt;/b&gt;&lt;/div&gt;&lt;hr&gt;+TermsAcceptanceId : long&lt;br&gt;+UserId : int&lt;br&gt;+TermsType : string&lt;br&gt;+Version : string&lt;br&gt;+CompetitionId : int?&lt;br&gt;+AcceptedAt : DateTime" vertex="1">
+          <mxGeometry x="1030" y="775" width="240" height="140" as="geometry"/>
+        </mxCell>
+        <mxCell id="CompetitionRegistration" parent="1" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;fillColor=#FFFFFF;fontFamily=Helvetica;fontSize=10.5;fontColor=#000000;strokeColor=#000000;strokeWidth=1.1;" value="&lt;div style=&quot;text-align:center&quot;&gt;&lt;i&gt;«entity»&lt;/i&gt;&lt;br&gt;&lt;b&gt;CompetitionRegistration&lt;/b&gt;&lt;/div&gt;&lt;hr&gt;+RegistrationId : long&lt;br&gt;+CompetitionId : int&lt;br&gt;+UserId : int&lt;br&gt;+Status : string&lt;br&gt;+Note : string?&lt;br&gt;+RegisteredAt : DateTime&lt;br&gt;+ReviewedBy : int? / ReviewedAt : DateTime?" vertex="1">
+          <mxGeometry x="1360" y="775" width="275" height="155" as="geometry"/>
+        </mxCell>
+        <mxCell id="CompetitionTeam" parent="1" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;fillColor=#FFFFFF;fontFamily=Helvetica;fontSize=10.5;fontColor=#000000;strokeColor=#000000;strokeWidth=1.1;" value="&lt;div style=&quot;text-align:center&quot;&gt;&lt;i&gt;«entity»&lt;/i&gt;&lt;br&gt;&lt;b&gt;CompetitionTeam&lt;/b&gt;&lt;/div&gt;&lt;hr&gt;+TeamId : int&lt;br&gt;+CompetitionId : int&lt;br&gt;+TeamName : string&lt;br&gt;+CaptainUserId : int&lt;br&gt;+Status : string" vertex="1">
+          <mxGeometry x="1710" y="775" width="215" height="125" as="geometry"/>
+        </mxCell>
+        <mxCell id="CompetitionTeamMember" parent="1" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;fillColor=#FFFFFF;fontFamily=Helvetica;fontSize=10.5;fontColor=#000000;strokeColor=#000000;strokeWidth=1.1;" value="&lt;div style=&quot;text-align:center&quot;&gt;&lt;i&gt;«entity»&lt;/i&gt;&lt;br&gt;&lt;b&gt;CompetitionTeamMember&lt;/b&gt;&lt;/div&gt;&lt;hr&gt;+TeamMemberId : long&lt;br&gt;+TeamId : int&lt;br&gt;+UserId : int&lt;br&gt;+JoinedAt : DateTime" vertex="1">
+          <mxGeometry x="1985" y="775" width="210" height="110" as="geometry"/>
+        </mxCell>
+        <mxCell id="CompetitionTeamRequest" parent="1" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;fillColor=#FFFFFF;fontFamily=Helvetica;fontSize=10.5;fontColor=#000000;strokeColor=#000000;strokeWidth=1.1;" value="&lt;div style=&quot;text-align:center&quot;&gt;&lt;i&gt;«entity»&lt;/i&gt;&lt;br&gt;&lt;b&gt;CompetitionTeamRequest&lt;/b&gt;&lt;/div&gt;&lt;hr&gt;+RequestId : long&lt;br&gt;+TeamId : int&lt;br&gt;+UserId : int&lt;br&gt;+CreatedByUserId : int&lt;br&gt;+RequestType : string&lt;br&gt;+Status : string&lt;br&gt;+RespondedAt : DateTime?&lt;br&gt;+RespondedByUserId : int?" vertex="1">
+          <mxGeometry x="2245" y="775" width="245" height="170" as="geometry"/>
+        </mxCell>
+        <mxCell id="CompetitionJudge" parent="1" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;fillColor=#FFFFFF;fontFamily=Helvetica;fontSize=10.5;fontColor=#000000;strokeColor=#000000;strokeWidth=1.1;" value="&lt;div style=&quot;text-align:center&quot;&gt;&lt;i&gt;«entity»&lt;/i&gt;&lt;br&gt;&lt;b&gt;CompetitionJudge&lt;/b&gt;&lt;/div&gt;&lt;hr&gt;+CompetitionJudgeId : int&lt;br&gt;+CompetitionId : int&lt;br&gt;+UserId : int&lt;br&gt;+AssignedAt : DateTime" vertex="1">
+          <mxGeometry x="2535" y="775" width="205" height="110" as="geometry"/>
+        </mxCell>
+        <mxCell id="CompetitionRound" parent="1" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;fillColor=#FFFFFF;fontFamily=Helvetica;fontSize=10.5;fontColor=#000000;strokeColor=#000000;strokeWidth=1.1;" value="&lt;div style=&quot;text-align:center&quot;&gt;&lt;i&gt;«entity»&lt;/i&gt;&lt;br&gt;&lt;b&gt;CompetitionRound&lt;/b&gt;&lt;/div&gt;&lt;hr&gt;+CompetitionRoundId : int&lt;br&gt;+CompetitionId : int&lt;br&gt;+RoundNumber : int&lt;br&gt;+RoundName : string&lt;br&gt;+Status : string" vertex="1">
+          <mxGeometry x="40" y="1105" width="230" height="125" as="geometry"/>
+        </mxCell>
+        <mxCell id="CompetitionMatch" parent="1" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;fillColor=#FFFFFF;fontFamily=Helvetica;fontSize=10.5;fontColor=#000000;strokeColor=#000000;strokeWidth=1.1;" value="&lt;div style=&quot;text-align:center&quot;&gt;&lt;i&gt;«entity»&lt;/i&gt;&lt;br&gt;&lt;b&gt;CompetitionMatch&lt;/b&gt;&lt;/div&gt;&lt;hr&gt;+CompetitionMatchId : int&lt;br&gt;+CompetitionRoundId : int&lt;br&gt;+DebateSessionId : int?&lt;br&gt;+MatchNumber : int&lt;br&gt;+BracketPosition : int&lt;br&gt;+NextMatchId : int?&lt;br&gt;+AssignedJudgeUserId : int?&lt;br&gt;+Status : string&lt;br&gt;+WinnerUserId : int? / WinnerTeamId : int?" vertex="1">
+          <mxGeometry x="355" y="1085" width="280" height="185" as="geometry"/>
+        </mxCell>
+        <mxCell id="MatchParticipant" parent="1" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;fillColor=#FFFFFF;fontFamily=Helvetica;fontSize=10.5;fontColor=#000000;strokeColor=#000000;strokeWidth=1.1;" value="&lt;div style=&quot;text-align:center&quot;&gt;&lt;i&gt;«entity»&lt;/i&gt;&lt;br&gt;&lt;b&gt;MatchParticipant&lt;/b&gt;&lt;/div&gt;&lt;hr&gt;+MatchParticipantId : long&lt;br&gt;+CompetitionMatchId : int&lt;br&gt;+UserId : int? / TeamId : int?&lt;br&gt;+Side : string&lt;br&gt;+IsWinner : bool" vertex="1">
+          <mxGeometry x="720" y="1110" width="240" height="130" as="geometry"/>
+        </mxCell>
+        <mxCell id="DebateFormat" parent="1" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;fillColor=#FFFFFF;fontFamily=Helvetica;fontSize=10.5;fontColor=#000000;strokeColor=#000000;strokeWidth=1.1;" value="&lt;div style=&quot;text-align:center&quot;&gt;&lt;i&gt;«entity»&lt;/i&gt;&lt;br&gt;&lt;b&gt;DebateFormat&lt;/b&gt;&lt;/div&gt;&lt;hr&gt;+FormatId : int&lt;br&gt;+FormatName : string&lt;br&gt;+TotalRounds : int" vertex="1">
+          <mxGeometry x="1060" y="1130" width="200" height="95" as="geometry"/>
+        </mxCell>
+        <mxCell id="c2i_0" edge="1" parent="1" source="CompetitionsController" target="ICompetitionService" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;fontColor=#000000;fontSize=10;labelBackgroundColor=#FFFFFF;endArrow=open;endFill=0;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" value="">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="s2i_0" edge="1" parent="1" source="CompetitionService" target="ICompetitionService" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;fontColor=#000000;fontSize=10;labelBackgroundColor=#FFFFFF;endArrow=block;endFill=0;dashed=1;endSize=11;exitX=0.5;exitY=0;exitDx=0;exitDy=0;entryX=0.5;entryY=1;entryDx=0;entryDy=0;" value="">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="s2r_0" edge="1" parent="1" source="CompetitionService" target="ICompetitionRepository" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;fontColor=#000000;fontSize=10;labelBackgroundColor=#FFFFFF;endArrow=open;endFill=0;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" value="">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="r2e_0" edge="1" parent="1" source="ICompetitionRepository" target="Competition" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;fontColor=#000000;fontSize=10;labelBackgroundColor=#FFFFFF;endArrow=open;endFill=0;dashed=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" value="">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="c2i_1" edge="1" parent="1" source="CompetitionReviewController" target="ICompetitionReviewService" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;fontColor=#000000;fontSize=10;labelBackgroundColor=#FFFFFF;endArrow=open;endFill=0;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" value="">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="s2i_1" edge="1" parent="1" source="CompetitionReviewService" target="ICompetitionReviewService" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;fontColor=#000000;fontSize=10;labelBackgroundColor=#FFFFFF;endArrow=block;endFill=0;dashed=1;endSize=11;exitX=0.5;exitY=0;exitDx=0;exitDy=0;entryX=0.5;entryY=1;entryDx=0;entryDy=0;" value="">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="s2r_1" edge="1" parent="1" source="CompetitionReviewService" target="IMediaStorage" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;fontColor=#000000;fontSize=10;labelBackgroundColor=#FFFFFF;endArrow=open;endFill=0;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" value="">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="r2e_1" edge="1" parent="1" source="IMediaStorage" target="CompetitionDocument" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;fontColor=#000000;fontSize=10;labelBackgroundColor=#FFFFFF;endArrow=open;endFill=0;dashed=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" value="">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="c2i_2" edge="1" parent="1" source="CompetitionTopicsController" target="ICompetitionTopicService" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;fontColor=#000000;fontSize=10;labelBackgroundColor=#FFFFFF;endArrow=open;endFill=0;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" value="">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="s2i_2" edge="1" parent="1" source="CompetitionTopicService" target="ICompetitionTopicService" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;fontColor=#000000;fontSize=10;labelBackgroundColor=#FFFFFF;endArrow=block;endFill=0;dashed=1;endSize=11;exitX=0.5;exitY=0;exitDx=0;exitDy=0;entryX=0.5;entryY=1;entryDx=0;entryDy=0;" value="">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="s2r_2" edge="1" parent="1" source="CompetitionTopicService" target="ITopicRepository" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;fontColor=#000000;fontSize=10;labelBackgroundColor=#FFFFFF;endArrow=open;endFill=0;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" value="">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="r2e_2" edge="1" parent="1" source="ITopicRepository" target="Topic" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;fontColor=#000000;fontSize=10;labelBackgroundColor=#FFFFFF;endArrow=open;endFill=0;dashed=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" value="">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="c2i_3" edge="1" parent="1" source="TermsController" target="ITermsService" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;fontColor=#000000;fontSize=10;labelBackgroundColor=#FFFFFF;endArrow=open;endFill=0;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" value="">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="s2i_3" edge="1" parent="1" source="TermsService" target="ITermsService" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;fontColor=#000000;fontSize=10;labelBackgroundColor=#FFFFFF;endArrow=block;endFill=0;dashed=1;endSize=11;exitX=0.5;exitY=0;exitDx=0;exitDy=0;entryX=0.5;entryY=1;entryDx=0;entryDy=0;" value="">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="s2r_3" edge="1" parent="1" source="TermsService" target="ITermsRepository" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;fontColor=#000000;fontSize=10;labelBackgroundColor=#FFFFFF;endArrow=open;endFill=0;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" value="">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="r2e_3" edge="1" parent="1" source="ITermsRepository" target="TermsAcceptance" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;fontColor=#000000;fontSize=10;labelBackgroundColor=#FFFFFF;endArrow=open;endFill=0;dashed=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" value="">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="c2i_4" edge="1" parent="1" source="CompetitionRegistrationsController" target="ICompetitionRegistrationService" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;fontColor=#000000;fontSize=10;labelBackgroundColor=#FFFFFF;endArrow=open;endFill=0;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" value="">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="s2i_4" edge="1" parent="1" source="CompetitionRegistrationService" target="ICompetitionRegistrationService" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;fontColor=#000000;fontSize=10;labelBackgroundColor=#FFFFFF;endArrow=block;endFill=0;dashed=1;endSize=11;exitX=0.5;exitY=0;exitDx=0;exitDy=0;entryX=0.5;entryY=1;entryDx=0;entryDy=0;" value="">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="s2r_4" edge="1" parent="1" source="CompetitionRegistrationService" target="ICompetitionRegistrationRepository" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;fontColor=#000000;fontSize=10;labelBackgroundColor=#FFFFFF;endArrow=open;endFill=0;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" value="">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="r2e_4" edge="1" parent="1" source="ICompetitionRegistrationRepository" target="CompetitionRegistration" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;fontColor=#000000;fontSize=10;labelBackgroundColor=#FFFFFF;endArrow=open;endFill=0;dashed=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" value="">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="c2i_5" edge="1" parent="1" source="CompetitionTeamsController" target="ICompetitionTeamService" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;fontColor=#000000;fontSize=10;labelBackgroundColor=#FFFFFF;endArrow=open;endFill=0;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" value="">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="s2i_5" edge="1" parent="1" source="CompetitionTeamService" target="ICompetitionTeamService" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;fontColor=#000000;fontSize=10;labelBackgroundColor=#FFFFFF;endArrow=block;endFill=0;dashed=1;endSize=11;exitX=0.5;exitY=0;exitDx=0;exitDy=0;entryX=0.5;entryY=1;entryDx=0;entryDy=0;" value="">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="s2r_5" edge="1" parent="1" source="CompetitionTeamService" target="ICompetitionTeamRepository" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;fontColor=#000000;fontSize=10;labelBackgroundColor=#FFFFFF;endArrow=open;endFill=0;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" value="">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="r2e_5" edge="1" parent="1" source="ICompetitionTeamRepository" target="CompetitionTeam" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;fontColor=#000000;fontSize=10;labelBackgroundColor=#FFFFFF;endArrow=open;endFill=0;dashed=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" value="">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="c2i_6" edge="1" parent="1" source="CompetitionTeamRequestsController" target="ICompetitionTeamRequestService" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;fontColor=#000000;fontSize=10;labelBackgroundColor=#FFFFFF;endArrow=open;endFill=0;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" value="">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="s2i_6" edge="1" parent="1" source="CompetitionTeamRequestService" target="ICompetitionTeamRequestService" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;fontColor=#000000;fontSize=10;labelBackgroundColor=#FFFFFF;endArrow=block;endFill=0;dashed=1;endSize=11;exitX=0.5;exitY=0;exitDx=0;exitDy=0;entryX=0.5;entryY=1;entryDx=0;entryDy=0;" value="">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="s2r_6" edge="1" parent="1" source="CompetitionTeamRequestService" target="ICompetitionTeamRequestRepository" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;fontColor=#000000;fontSize=10;labelBackgroundColor=#FFFFFF;endArrow=open;endFill=0;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" value="">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="r2e_6" edge="1" parent="1" source="ICompetitionTeamRequestRepository" target="CompetitionTeamRequest" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;fontColor=#000000;fontSize=10;labelBackgroundColor=#FFFFFF;endArrow=open;endFill=0;dashed=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" value="">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="c2i_7" edge="1" parent="1" source="CompetitionTournamentController" target="ICompetitionTournamentService" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;fontColor=#000000;fontSize=10;labelBackgroundColor=#FFFFFF;endArrow=open;endFill=0;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" value="">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="s2i_7" edge="1" parent="1" source="CompetitionTournamentService" target="ICompetitionTournamentService" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;fontColor=#000000;fontSize=10;labelBackgroundColor=#FFFFFF;endArrow=block;endFill=0;dashed=1;endSize=11;exitX=0.5;exitY=0;exitDx=0;exitDy=0;entryX=0.5;entryY=1;entryDx=0;entryDy=0;" value="">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="s2r_7" edge="1" parent="1" source="CompetitionTournamentService" target="ICompetitionJudgeRepository" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;fontColor=#000000;fontSize=10;labelBackgroundColor=#FFFFFF;endArrow=open;endFill=0;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" value="">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="r2e_7" edge="1" parent="1" source="ICompetitionJudgeRepository" target="CompetitionJudge" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;fontColor=#000000;fontSize=10;labelBackgroundColor=#FFFFFF;endArrow=open;endFill=0;dashed=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" value="">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="rev_repo" edge="1" parent="1" source="CompetitionReviewService" target="ICompetitionRepository" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;fontColor=#000000;fontSize=10;labelBackgroundColor=#FFFFFF;endArrow=open;endFill=0;exitX=0;exitY=0.5;exitDx=0;exitDy=0;entryX=1;entryY=0.4;entryDx=0;entryDy=0;" value="">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="380" y="536"/>
+              <mxPoint x="380" y="652"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="rev_terms" edge="1" parent="1" source="CompetitionReviewService" target="ITermsService" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;fontColor=#000000;fontSize=10;labelBackgroundColor=#FFFFFF;endArrow=open;endFill=0;dashed=1;exitX=1;exitY=0.25;exitDx=0;exitDy=0;entryX=0;entryY=0.8;entryDx=0;entryDy=0;" value="">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1035" y="525"/>
+              <mxPoint x="1035" y="389"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="comp_terms" edge="1" parent="1" source="CompetitionService" target="ITermsService" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;fontColor=#000000;fontSize=10;labelBackgroundColor=#FFFFFF;endArrow=open;endFill=0;dashed=1;exitX=1;exitY=0.2;exitDx=0;exitDy=0;entryX=0;entryY=0.6;entryDx=0;entryDy=0;" value="">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1020" y="523"/>
+              <mxPoint x="1020" y="368"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="reg_terms" edge="1" parent="1" source="CompetitionRegistrationService" target="ITermsService" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;fontColor=#000000;fontSize=10;labelBackgroundColor=#FFFFFF;endArrow=open;endFill=0;dashed=1;exitX=0;exitY=0.25;exitDx=0;exitDy=0;entryX=1;entryY=0.6;entryDx=0;entryDy=0;" value="">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1405" y="525"/>
+              <mxPoint x="1405" y="368"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="tourn_repo" edge="1" parent="1" source="CompetitionTournamentService" target="ICompetitionRepository" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;fontColor=#000000;fontSize=10;labelBackgroundColor=#FFFFFF;endArrow=open;endFill=0;exitX=0;exitY=0.5;exitDx=0;exitDy=0;entryX=1;entryY=0.8;entryDx=0;entryDy=0;" value="">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="2445" y="536"/>
+              <mxPoint x="2445" y="588"/>
+              <mxPoint x="370" y="588"/>
+              <mxPoint x="370" y="689"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_comp_doc" edge="1" parent="1" source="Competition" target="CompetitionDocument" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;fontColor=#000000;fontSize=10;labelBackgroundColor=#FFFFFF;startArrow=diamondThin;startFill=1;startSize=13;endArrow=none;exitX=1;exitY=0.25;exitDx=0;exitDy=0;entryX=0;entryY=0.35;entryDx=0;entryDy=0;" value="">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e_comp_docm0" connectable="0" parent="e_comp_doc" style="edgeLabel;html=1;resizable=0;fontSize=10;fontColor=#000000;labelBackgroundColor=#FFFFFF;align=left;verticalAlign=bottom;" value="1" vertex="1">
+          <mxGeometry relative="1" x="-0.8" as="geometry">
+            <mxPoint as="offset"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_comp_docm1" connectable="0" parent="e_comp_doc" style="edgeLabel;html=1;resizable=0;fontSize=10;fontColor=#000000;labelBackgroundColor=#FFFFFF;align=right;verticalAlign=bottom;" value="0..*" vertex="1">
+          <mxGeometry relative="1" x="0.8" as="geometry">
+            <mxPoint as="offset"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_comp_topic" edge="1" parent="1" source="Competition" target="Topic" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;fontColor=#000000;fontSize=10;labelBackgroundColor=#FFFFFF;endArrow=open;endFill=0;exitX=0.7;exitY=0;exitDx=0;exitDy=0;entryX=0.3;entryY=0;entryDx=0;entryDy=0;" value="">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="243" y="745"/>
+              <mxPoint x="768" y="745"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_comp_topicm0" connectable="0" parent="e_comp_topic" style="edgeLabel;html=1;resizable=0;fontSize=10;fontColor=#000000;labelBackgroundColor=#FFFFFF;align=left;verticalAlign=bottom;" value="0..1" vertex="1">
+          <mxGeometry relative="1" x="-0.8" as="geometry">
+            <mxPoint as="offset"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_comp_topicm1" connectable="0" parent="e_comp_topic" style="edgeLabel;html=1;resizable=0;fontSize=10;fontColor=#000000;labelBackgroundColor=#FFFFFF;align=right;verticalAlign=bottom;" value="0..*" vertex="1">
+          <mxGeometry relative="1" x="0.8" as="geometry">
+            <mxPoint as="offset"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_comp_terms" edge="1" parent="1" source="Competition" target="TermsAcceptance" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;fontColor=#000000;fontSize=10;labelBackgroundColor=#FFFFFF;endArrow=open;endFill=0;exitX=0.8;exitY=0;exitDx=0;exitDy=0;entryX=0.3;entryY=0;entryDx=0;entryDy=0;" value="">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="272" y="735"/>
+              <mxPoint x="1102" y="735"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_comp_termsm0" connectable="0" parent="e_comp_terms" style="edgeLabel;html=1;resizable=0;fontSize=10;fontColor=#000000;labelBackgroundColor=#FFFFFF;align=left;verticalAlign=bottom;" value="0..1" vertex="1">
+          <mxGeometry relative="1" x="-0.8" as="geometry">
+            <mxPoint as="offset"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_comp_termsm1" connectable="0" parent="e_comp_terms" style="edgeLabel;html=1;resizable=0;fontSize=10;fontColor=#000000;labelBackgroundColor=#FFFFFF;align=right;verticalAlign=bottom;" value="0..*" vertex="1">
+          <mxGeometry relative="1" x="0.8" as="geometry">
+            <mxPoint as="offset"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_comp_reg" edge="1" parent="1" source="Competition" target="CompetitionRegistration" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;fontColor=#000000;fontSize=10;labelBackgroundColor=#FFFFFF;endArrow=open;endFill=0;exitX=0.9;exitY=0;exitDx=0;exitDy=0;entryX=0.25;entryY=0;entryDx=0;entryDy=0;" value="">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="301" y="725"/>
+              <mxPoint x="1429" y="725"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_comp_regm0" connectable="0" parent="e_comp_reg" style="edgeLabel;html=1;resizable=0;fontSize=10;fontColor=#000000;labelBackgroundColor=#FFFFFF;align=left;verticalAlign=bottom;" value="1" vertex="1">
+          <mxGeometry relative="1" x="-0.8" as="geometry">
+            <mxPoint as="offset"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_comp_regm1" connectable="0" parent="e_comp_reg" style="edgeLabel;html=1;resizable=0;fontSize=10;fontColor=#000000;labelBackgroundColor=#FFFFFF;align=right;verticalAlign=bottom;" value="0..*" vertex="1">
+          <mxGeometry relative="1" x="0.8" as="geometry">
+            <mxPoint as="offset"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_comp_team" edge="1" parent="1" source="Competition" target="CompetitionTeam" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;fontColor=#000000;fontSize=10;labelBackgroundColor=#FFFFFF;endArrow=open;endFill=0;exitX=0.95;exitY=0;exitDx=0;exitDy=0;entryX=0.2;entryY=0;entryDx=0;entryDy=0;" value="">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="315" y="715"/>
+              <mxPoint x="1753" y="715"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_comp_teamm0" connectable="0" parent="e_comp_team" style="edgeLabel;html=1;resizable=0;fontSize=10;fontColor=#000000;labelBackgroundColor=#FFFFFF;align=left;verticalAlign=bottom;" value="1" vertex="1">
+          <mxGeometry relative="1" x="-0.8" as="geometry">
+            <mxPoint as="offset"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_comp_teamm1" connectable="0" parent="e_comp_team" style="edgeLabel;html=1;resizable=0;fontSize=10;fontColor=#000000;labelBackgroundColor=#FFFFFF;align=right;verticalAlign=bottom;" value="0..*" vertex="1">
+          <mxGeometry relative="1" x="0.8" as="geometry">
+            <mxPoint as="offset"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_comp_judge" edge="1" parent="1" source="Competition" target="CompetitionJudge" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;fontColor=#000000;fontSize=10;labelBackgroundColor=#FFFFFF;endArrow=open;endFill=0;exitX=1;exitY=0.05;exitDx=0;exitDy=0;entryX=0.25;entryY=0;entryDx=0;entryDy=0;" value="">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="345" y="787"/>
+              <mxPoint x="345" y="705"/>
+              <mxPoint x="2586" y="705"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_comp_judgem0" connectable="0" parent="e_comp_judge" style="edgeLabel;html=1;resizable=0;fontSize=10;fontColor=#000000;labelBackgroundColor=#FFFFFF;align=left;verticalAlign=bottom;" value="1" vertex="1">
+          <mxGeometry relative="1" x="-0.8" as="geometry">
+            <mxPoint as="offset"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_comp_judgem1" connectable="0" parent="e_comp_judge" style="edgeLabel;html=1;resizable=0;fontSize=10;fontColor=#000000;labelBackgroundColor=#FFFFFF;align=right;verticalAlign=bottom;" value="0..*" vertex="1">
+          <mxGeometry relative="1" x="0.8" as="geometry">
+            <mxPoint as="offset"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_team_mem" edge="1" parent="1" source="CompetitionTeam" target="CompetitionTeamMember" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;fontColor=#000000;fontSize=10;labelBackgroundColor=#FFFFFF;startArrow=diamondThin;startFill=1;startSize=13;endArrow=none;exitX=1;exitY=0.35;exitDx=0;exitDy=0;entryX=0;entryY=0.4;entryDx=0;entryDy=0;" value="">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e_team_memm0" connectable="0" parent="e_team_mem" style="edgeLabel;html=1;resizable=0;fontSize=10;fontColor=#000000;labelBackgroundColor=#FFFFFF;align=left;verticalAlign=bottom;" value="1" vertex="1">
+          <mxGeometry relative="1" x="-0.8" as="geometry">
+            <mxPoint as="offset"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_team_memm1" connectable="0" parent="e_team_mem" style="edgeLabel;html=1;resizable=0;fontSize=10;fontColor=#000000;labelBackgroundColor=#FFFFFF;align=right;verticalAlign=bottom;" value="1..2" vertex="1">
+          <mxGeometry relative="1" x="0.8" as="geometry">
+            <mxPoint as="offset"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_team_req" edge="1" parent="1" source="CompetitionTeam" target="CompetitionTeamRequest" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;fontColor=#000000;fontSize=10;labelBackgroundColor=#FFFFFF;endArrow=open;endFill=0;exitX=1;exitY=0.8;exitDx=0;exitDy=0;entryX=0;entryY=0.8;entryDx=0;entryDy=0;" value="">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1960" y="875"/>
+              <mxPoint x="1960" y="911"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_team_reqm0" connectable="0" parent="e_team_req" style="edgeLabel;html=1;resizable=0;fontSize=10;fontColor=#000000;labelBackgroundColor=#FFFFFF;align=left;verticalAlign=bottom;" value="1" vertex="1">
+          <mxGeometry relative="1" x="-0.8" as="geometry">
+            <mxPoint as="offset"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_team_reqm1" connectable="0" parent="e_team_req" style="edgeLabel;html=1;resizable=0;fontSize=10;fontColor=#000000;labelBackgroundColor=#FFFFFF;align=right;verticalAlign=bottom;" value="0..*" vertex="1">
+          <mxGeometry relative="1" x="0.8" as="geometry">
+            <mxPoint as="offset"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_comp_round" edge="1" parent="1" source="Competition" target="CompetitionRound" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;fontColor=#000000;fontSize=10;labelBackgroundColor=#FFFFFF;startArrow=diamondThin;startFill=1;startSize=13;endArrow=none;exitX=0.4;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" value="">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e_comp_roundm0" connectable="0" parent="e_comp_round" style="edgeLabel;html=1;resizable=0;fontSize=10;fontColor=#000000;labelBackgroundColor=#FFFFFF;align=left;verticalAlign=bottom;" value="1" vertex="1">
+          <mxGeometry relative="1" x="-0.8" as="geometry">
+            <mxPoint as="offset"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_comp_roundm1" connectable="0" parent="e_comp_round" style="edgeLabel;html=1;resizable=0;fontSize=10;fontColor=#000000;labelBackgroundColor=#FFFFFF;align=right;verticalAlign=bottom;" value="0..*" vertex="1">
+          <mxGeometry relative="1" x="0.8" as="geometry">
+            <mxPoint as="offset"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_round_match" edge="1" parent="1" source="CompetitionRound" target="CompetitionMatch" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;fontColor=#000000;fontSize=10;labelBackgroundColor=#FFFFFF;startArrow=diamondThin;startFill=1;startSize=13;endArrow=none;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" value="">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e_round_matchm0" connectable="0" parent="e_round_match" style="edgeLabel;html=1;resizable=0;fontSize=10;fontColor=#000000;labelBackgroundColor=#FFFFFF;align=left;verticalAlign=bottom;" value="1" vertex="1">
+          <mxGeometry relative="1" x="-0.8" as="geometry">
+            <mxPoint as="offset"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_round_matchm1" connectable="0" parent="e_round_match" style="edgeLabel;html=1;resizable=0;fontSize=10;fontColor=#000000;labelBackgroundColor=#FFFFFF;align=right;verticalAlign=bottom;" value="1..*" vertex="1">
+          <mxGeometry relative="1" x="0.8" as="geometry">
+            <mxPoint as="offset"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_match_mp" edge="1" parent="1" source="CompetitionMatch" target="MatchParticipant" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;fontColor=#000000;fontSize=10;labelBackgroundColor=#FFFFFF;startArrow=diamondThin;startFill=1;startSize=13;endArrow=none;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" value="">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e_match_mpm0" connectable="0" parent="e_match_mp" style="edgeLabel;html=1;resizable=0;fontSize=10;fontColor=#000000;labelBackgroundColor=#FFFFFF;align=left;verticalAlign=bottom;" value="1" vertex="1">
+          <mxGeometry relative="1" x="-0.8" as="geometry">
+            <mxPoint as="offset"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_match_mpm1" connectable="0" parent="e_match_mp" style="edgeLabel;html=1;resizable=0;fontSize=10;fontColor=#000000;labelBackgroundColor=#FFFFFF;align=right;verticalAlign=bottom;" value="1..2" vertex="1">
+          <mxGeometry relative="1" x="0.8" as="geometry">
+            <mxPoint as="offset"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_team_mp" edge="1" parent="1" source="CompetitionTeam" target="MatchParticipant" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;fontColor=#000000;fontSize=10;labelBackgroundColor=#FFFFFF;endArrow=open;endFill=0;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" value="">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1817" y="1045"/>
+              <mxPoint x="840" y="1045"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_team_mpm0" connectable="0" parent="e_team_mp" style="edgeLabel;html=1;resizable=0;fontSize=10;fontColor=#000000;labelBackgroundColor=#FFFFFF;align=left;verticalAlign=bottom;" value="0..1" vertex="1">
+          <mxGeometry relative="1" x="-0.8" as="geometry">
+            <mxPoint as="offset"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_team_mpm1" connectable="0" parent="e_team_mp" style="edgeLabel;html=1;resizable=0;fontSize=10;fontColor=#000000;labelBackgroundColor=#FFFFFF;align=right;verticalAlign=bottom;" value="0..*" vertex="1">
+          <mxGeometry relative="1" x="0.8" as="geometry">
+            <mxPoint as="offset"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_comp_fmt" edge="1" parent="1" source="Competition" target="DebateFormat" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;fontColor=#000000;fontSize=10;labelBackgroundColor=#FFFFFF;endArrow=open;endFill=0;exitX=1;exitY=0.9;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" value="">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1160" y="991"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_comp_fmtm0" connectable="0" parent="e_comp_fmt" style="edgeLabel;html=1;resizable=0;fontSize=10;fontColor=#000000;labelBackgroundColor=#FFFFFF;align=left;verticalAlign=bottom;" value="*" vertex="1">
+          <mxGeometry relative="1" x="-0.8" as="geometry">
+            <mxPoint as="offset"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_comp_fmtm1" connectable="0" parent="e_comp_fmt" style="edgeLabel;html=1;resizable=0;fontSize=10;fontColor=#000000;labelBackgroundColor=#FFFFFF;align=right;verticalAlign=bottom;" value="0..1" vertex="1">
+          <mxGeometry relative="1" x="0.8" as="geometry">
+            <mxPoint as="offset"/>
+          </mxGeometry>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="wf02class-compact" name="WF-02 Class Diagram (Compact)">
+    <mxGraphModel dx="1500" dy="950" grid="0" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1600" pageHeight="980" math="0" shadow="0">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+        <mxCell id="c_title" parent="1" style="text;html=1;align=left;verticalAlign=middle;fontStyle=1;fontFamily=Helvetica;fontSize=15;fontColor=#000000;strokeColor=none;" value="WF-02 · Organize a Debate Competition — Compact Class Diagram" vertex="1">
+          <mxGeometry x="20" y="8" width="900" height="28" as="geometry"/>
+        </mxCell>
+        <mxCell id="c_pkg" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=none;verticalAlign=top;align=left;spacingLeft=8;spacingTop=4;fontStyle=1;fontFamily=Helvetica;fontSize=12;fontColor=#000000;strokeColor=#000000;" value="SystemService (.NET 8) — Core Services &amp;amp; Domain Entities" vertex="1">
+          <mxGeometry x="20" y="42" width="1555" height="915" as="geometry"/>
+        </mxCell>
+        <mxCell id="c_svc_comp" parent="1" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;fillColor=#F8FAFC;fontFamily=Helvetica;fontSize=10.5;fontColor=#000000;strokeColor=#000000;strokeWidth=1.1;" value="&lt;div style=&quot;text-align:center&quot;&gt;&lt;i&gt;«service»&lt;/i&gt;&lt;br&gt;&lt;b&gt;CompetitionService&lt;/b&gt;&lt;/div&gt;&lt;hr&gt;+CreateAsync(userId, req)&lt;br&gt;+Open / CloseRegistrationAsync(id)&lt;br&gt;+Start / Complete / CancelAsync(id)" vertex="1">
+          <mxGeometry x="40" y="82" width="240" height="102" as="geometry"/>
+        </mxCell>
+        <mxCell id="c_svc_rev" parent="1" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;fillColor=#F8FAFC;fontFamily=Helvetica;fontSize=10.5;fontColor=#000000;strokeColor=#000000;strokeWidth=1.1;" value="&lt;div style=&quot;text-align:center&quot;&gt;&lt;i&gt;«service»&lt;/i&gt;&lt;br&gt;&lt;b&gt;CompetitionReviewService&lt;/b&gt;&lt;/div&gt;&lt;hr&gt;+UploadDocumentAsync(compId, file)&lt;br&gt;+Submit / WithdrawAsync(compId)&lt;br&gt;+Approve / RejectAsync(adminId, id)" vertex="1">
+          <mxGeometry x="300" y="82" width="240" height="102" as="geometry"/>
+        </mxCell>
+        <mxCell id="c_svc_top" parent="1" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;fillColor=#F8FAFC;fontFamily=Helvetica;fontSize=10.5;fontColor=#000000;strokeColor=#000000;strokeWidth=1.1;" value="&lt;div style=&quot;text-align:center&quot;&gt;&lt;i&gt;«service»&lt;/i&gt;&lt;br&gt;&lt;b&gt;CompetitionTopicService&lt;/b&gt;&lt;/div&gt;&lt;hr&gt;+Create / Update / DeleteAsync(id)&lt;br&gt;+Block / UnblockAsync(adminId, id)" vertex="1">
+          <mxGeometry x="560" y="82" width="230" height="88" as="geometry"/>
+        </mxCell>
+        <mxCell id="c_svc_terms" parent="1" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;fillColor=#F8FAFC;fontFamily=Helvetica;fontSize=10.5;fontColor=#000000;strokeColor=#000000;strokeWidth=1.1;" value="&lt;div style=&quot;text-align:center&quot;&gt;&lt;i&gt;«service»&lt;/i&gt;&lt;br&gt;&lt;b&gt;TermsService&lt;/b&gt;&lt;/div&gt;&lt;hr&gt;+Get(type)&lt;br&gt;+AcceptAsync(userId, type, compId?)&lt;br&gt;+HasAcceptedAsync(userId, type)" vertex="1">
+          <mxGeometry x="810" y="82" width="235" height="102" as="geometry"/>
+        </mxCell>
+        <mxCell id="c_svc_reg" parent="1" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;fillColor=#F8FAFC;fontFamily=Helvetica;fontSize=10.5;fontColor=#000000;strokeColor=#000000;strokeWidth=1.1;" value="&lt;div style=&quot;text-align:center&quot;&gt;&lt;i&gt;«service»&lt;/i&gt;&lt;br&gt;&lt;b&gt;Registration &amp;amp; TeamService&lt;/b&gt;&lt;/div&gt;&lt;hr&gt;+Register / Approve / RejectAsync()&lt;br&gt;+CreateTeam / SubmitTeamAsync()&lt;br&gt;+Send / Accept / RejectInvitationAsync()" vertex="1">
+          <mxGeometry x="1065" y="82" width="245" height="102" as="geometry"/>
+        </mxCell>
+        <mxCell id="c_svc_tourn" parent="1" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;fillColor=#F8FAFC;fontFamily=Helvetica;fontSize=10.5;fontColor=#000000;strokeColor=#000000;strokeWidth=1.1;" value="&lt;div style=&quot;text-align:center&quot;&gt;&lt;i&gt;«service»&lt;/i&gt;&lt;br&gt;&lt;b&gt;CompetitionTournamentService&lt;/b&gt;&lt;/div&gt;&lt;hr&gt;+Generate / DeleteBracketAsync(id)&lt;br&gt;+AssignJudgeAsync(matchId, judgeId)&lt;br&gt;+CheckIn / Forfeit / FinalizeAsync()" vertex="1">
+          <mxGeometry x="1330" y="82" width="225" height="102" as="geometry"/>
+        </mxCell>
+        <mxCell id="c_ent_comp" parent="1" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;fillColor=#FFFFFF;fontFamily=Helvetica;fontSize=10.5;fontColor=#000000;strokeColor=#000000;strokeWidth=1.1;" value="&lt;div style=&quot;text-align:center&quot;&gt;&lt;i&gt;«entity»&lt;/i&gt;&lt;br&gt;&lt;b&gt;Competition&lt;/b&gt;&lt;/div&gt;&lt;hr&gt;+CompetitionId : int&lt;br&gt;+Title : string&lt;br&gt;+CompetitionType : string&lt;br&gt;+Status : string&lt;br&gt;+ApprovalStatus : string&lt;br&gt;+ReviewedBy : int? / ReviewNote : string?&lt;br&gt;+IsHidden : bool / IsBlocked : bool" vertex="1">
+          <mxGeometry x="40" y="285" width="255" height="152" as="geometry"/>
+        </mxCell>
+        <mxCell id="c_ent_doc" parent="1" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;fillColor=#FFFFFF;fontFamily=Helvetica;fontSize=10.5;fontColor=#000000;strokeColor=#000000;strokeWidth=1.1;" value="&lt;div style=&quot;text-align:center&quot;&gt;&lt;i&gt;«entity»&lt;/i&gt;&lt;br&gt;&lt;b&gt;CompetitionDocument&lt;/b&gt;&lt;/div&gt;&lt;hr&gt;+CompetitionDocumentId : long&lt;br&gt;+CompetitionId : int&lt;br&gt;+DocumentType : string&lt;br&gt;+FileName / StorageKey : string" vertex="1">
+          <mxGeometry x="335" y="285" width="220" height="110" as="geometry"/>
+        </mxCell>
+        <mxCell id="c_ent_top" parent="1" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;fillColor=#FFFFFF;fontFamily=Helvetica;fontSize=10.5;fontColor=#000000;strokeColor=#000000;strokeWidth=1.1;" value="&lt;div style=&quot;text-align:center&quot;&gt;&lt;i&gt;«entity»&lt;/i&gt;&lt;br&gt;&lt;b&gt;Topic (CompetitionTopic)&lt;/b&gt;&lt;/div&gt;&lt;hr&gt;+TopicId : int&lt;br&gt;+CompetitionId : int?&lt;br&gt;+Title / RoundNumber&lt;br&gt;+PolicyAcceptedAt : DateTime?&lt;br&gt;+IsBlockedByAdmin : bool" vertex="1">
+          <mxGeometry x="595" y="285" width="215" height="125" as="geometry"/>
+        </mxCell>
+        <mxCell id="c_ent_terms" parent="1" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;fillColor=#FFFFFF;fontFamily=Helvetica;fontSize=10.5;fontColor=#000000;strokeColor=#000000;strokeWidth=1.1;" value="&lt;div style=&quot;text-align:center&quot;&gt;&lt;i&gt;«entity»&lt;/i&gt;&lt;br&gt;&lt;b&gt;TermsAcceptance&lt;/b&gt;&lt;/div&gt;&lt;hr&gt;+TermsAcceptanceId : long&lt;br&gt;+UserId : int&lt;br&gt;+TermsType / Version : string&lt;br&gt;+CompetitionId : int?&lt;br&gt;+AcceptedAt : DateTime" vertex="1">
+          <mxGeometry x="850" y="285" width="215" height="125" as="geometry"/>
+        </mxCell>
+        <mxCell id="c_ent_reg" parent="1" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;fillColor=#FFFFFF;fontFamily=Helvetica;fontSize=10.5;fontColor=#000000;strokeColor=#000000;strokeWidth=1.1;" value="&lt;div style=&quot;text-align:center&quot;&gt;&lt;i&gt;«entity»&lt;/i&gt;&lt;br&gt;&lt;b&gt;CompetitionRegistration&lt;/b&gt;&lt;/div&gt;&lt;hr&gt;+RegistrationId : long&lt;br&gt;+CompetitionId : int&lt;br&gt;+UserId : int&lt;br&gt;+Status : string" vertex="1">
+          <mxGeometry x="1105" y="285" width="200" height="110" as="geometry"/>
+        </mxCell>
+        <mxCell id="c_ent_team" parent="1" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;fillColor=#FFFFFF;fontFamily=Helvetica;fontSize=10.5;fontColor=#000000;strokeColor=#000000;strokeWidth=1.1;" value="&lt;div style=&quot;text-align:center&quot;&gt;&lt;i&gt;«entity»&lt;/i&gt;&lt;br&gt;&lt;b&gt;CompetitionTeam&lt;/b&gt;&lt;/div&gt;&lt;hr&gt;+TeamId : int&lt;br&gt;+CompetitionId : int&lt;br&gt;+TeamName : string&lt;br&gt;+CaptainUserId : int&lt;br&gt;+Status : string" vertex="1">
+          <mxGeometry x="1345" y="285" width="210" height="125" as="geometry"/>
+        </mxCell>
+        <mxCell id="c_ent_round" parent="1" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;fillColor=#FFFFFF;fontFamily=Helvetica;fontSize=10.5;fontColor=#000000;strokeColor=#000000;strokeWidth=1.1;" value="&lt;div style=&quot;text-align:center&quot;&gt;&lt;i&gt;«entity»&lt;/i&gt;&lt;br&gt;&lt;b&gt;CompetitionRound&lt;/b&gt;&lt;/div&gt;&lt;hr&gt;+CompetitionRoundId : int&lt;br&gt;+CompetitionId : int&lt;br&gt;+RoundNumber / RoundName&lt;br&gt;+Status : string" vertex="1">
+          <mxGeometry x="40" y="585" width="215" height="110" as="geometry"/>
+        </mxCell>
+        <mxCell id="c_ent_match" parent="1" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;fillColor=#FFFFFF;fontFamily=Helvetica;fontSize=10.5;fontColor=#000000;strokeColor=#000000;strokeWidth=1.1;" value="&lt;div style=&quot;text-align:center&quot;&gt;&lt;i&gt;«entity»&lt;/i&gt;&lt;br&gt;&lt;b&gt;CompetitionMatch&lt;/b&gt;&lt;/div&gt;&lt;hr&gt;+CompetitionMatchId : int&lt;br&gt;+CompetitionRoundId : int&lt;br&gt;+DebateSessionId : int?&lt;br&gt;+AssignedJudgeUserId : int?&lt;br&gt;+NextMatchId : int?&lt;br&gt;+Status / WinnerUserId / WinnerTeamId" vertex="1">
+          <mxGeometry x="320" y="565" width="250" height="145" as="geometry"/>
+        </mxCell>
+        <mxCell id="c_ent_mp" parent="1" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;fillColor=#FFFFFF;fontFamily=Helvetica;fontSize=10.5;fontColor=#000000;strokeColor=#000000;strokeWidth=1.1;" value="&lt;div style=&quot;text-align:center&quot;&gt;&lt;i&gt;«entity»&lt;/i&gt;&lt;br&gt;&lt;b&gt;MatchParticipant&lt;/b&gt;&lt;/div&gt;&lt;hr&gt;+MatchParticipantId : long&lt;br&gt;+CompetitionMatchId : int&lt;br&gt;+UserId : int? / TeamId : int?&lt;br&gt;+Side : string / IsWinner : bool" vertex="1">
+          <mxGeometry x="650" y="585" width="225" height="110" as="geometry"/>
+        </mxCell>
+        <mxCell id="c_ent_tmem" parent="1" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;fillColor=#FFFFFF;fontFamily=Helvetica;fontSize=10.5;fontColor=#000000;strokeColor=#000000;strokeWidth=1.1;" value="&lt;div style=&quot;text-align:center&quot;&gt;&lt;i&gt;«entity»&lt;/i&gt;&lt;br&gt;&lt;b&gt;CompetitionTeamMember&lt;/b&gt;&lt;/div&gt;&lt;hr&gt;+TeamMemberId : long&lt;br&gt;+TeamId : int / UserId : int&lt;br&gt;+JoinedAt : DateTime" vertex="1">
+          <mxGeometry x="1060" y="585" width="215" height="95" as="geometry"/>
+        </mxCell>
+        <mxCell id="c_ent_treq" parent="1" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;fillColor=#FFFFFF;fontFamily=Helvetica;fontSize=10.5;fontColor=#000000;strokeColor=#000000;strokeWidth=1.1;" value="&lt;div style=&quot;text-align:center&quot;&gt;&lt;i&gt;«entity»&lt;/i&gt;&lt;br&gt;&lt;b&gt;CompetitionTeamRequest&lt;/b&gt;&lt;/div&gt;&lt;hr&gt;+RequestId : long&lt;br&gt;+TeamId : int / UserId : int&lt;br&gt;+RequestType / Status : string" vertex="1">
+          <mxGeometry x="1335" y="585" width="220" height="95" as="geometry"/>
+        </mxCell>
+        <mxCell id="cd_1" edge="1" parent="1" source="c_svc_comp" target="c_ent_comp" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;fontColor=#000000;fontSize=10;labelBackgroundColor=#FFFFFF;endArrow=open;endFill=0;dashed=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" value="">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="cd_2" edge="1" parent="1" source="c_svc_rev" target="c_ent_doc" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;fontColor=#000000;fontSize=10;labelBackgroundColor=#FFFFFF;endArrow=open;endFill=0;dashed=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" value="">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="cd_2b" edge="1" parent="1" source="c_svc_rev" target="c_ent_comp" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;fontColor=#000000;fontSize=10;labelBackgroundColor=#FFFFFF;endArrow=open;endFill=0;dashed=1;exitX=0.2;exitY=1;exitDx=0;exitDy=0;entryX=0.75;entryY=0;entryDx=0;entryDy=0;" value="">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="348" y="225"/>
+              <mxPoint x="231" y="225"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="cd_3" edge="1" parent="1" source="c_svc_top" target="c_ent_top" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;fontColor=#000000;fontSize=10;labelBackgroundColor=#FFFFFF;endArrow=open;endFill=0;dashed=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" value="">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="cd_4" edge="1" parent="1" source="c_svc_terms" target="c_ent_terms" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;fontColor=#000000;fontSize=10;labelBackgroundColor=#FFFFFF;endArrow=open;endFill=0;dashed=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" value="">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="cd_5" edge="1" parent="1" source="c_svc_reg" target="c_ent_reg" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;fontColor=#000000;fontSize=10;labelBackgroundColor=#FFFFFF;endArrow=open;endFill=0;dashed=1;exitX=0.4;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" value="">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="cd_5b" edge="1" parent="1" source="c_svc_reg" target="c_ent_team" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;fontColor=#000000;fontSize=10;labelBackgroundColor=#FFFFFF;endArrow=open;endFill=0;dashed=1;exitX=0.8;exitY=1;exitDx=0;exitDy=0;entryX=0.35;entryY=0;entryDx=0;entryDy=0;" value="">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1261" y="225"/>
+              <mxPoint x="1418" y="225"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="cd_6" edge="1" parent="1" source="c_svc_tourn" target="c_ent_match" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;fontColor=#000000;fontSize=10;labelBackgroundColor=#FFFFFF;endArrow=open;endFill=0;dashed=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" value="">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1442" y="210"/>
+              <mxPoint x="1565" y="210"/>
+              <mxPoint x="1565" y="515"/>
+              <mxPoint x="445" y="515"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="cd_ct" edge="1" parent="1" source="c_svc_comp" target="c_svc_terms" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;fontColor=#000000;fontSize=10;labelBackgroundColor=#FFFFFF;endArrow=open;endFill=0;dashed=1;exitX=0.5;exitY=0;exitDx=0;exitDy=0;entryX=0.3;entryY=0;entryDx=0;entryDy=0;" value="">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="160" y="62"/>
+              <mxPoint x="880" y="62"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="cd_rt" edge="1" parent="1" source="c_svc_reg" target="c_svc_terms" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;fontColor=#000000;fontSize=10;labelBackgroundColor=#FFFFFF;endArrow=open;endFill=0;dashed=1;exitX=0.5;exitY=0;exitDx=0;exitDy=0;entryX=0.7;entryY=0;entryDx=0;entryDy=0;" value="">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1187" y="62"/>
+              <mxPoint x="974" y="62"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="ce_doc" edge="1" parent="1" source="c_ent_comp" target="c_ent_doc" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;fontColor=#000000;fontSize=10;labelBackgroundColor=#FFFFFF;startArrow=diamondThin;startFill=1;startSize=13;endArrow=none;exitX=1;exitY=0.35;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" value="">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="ce_docm0" connectable="0" parent="ce_doc" style="edgeLabel;html=1;resizable=0;fontSize=10;fontColor=#000000;labelBackgroundColor=#FFFFFF;align=left;verticalAlign=bottom;" value="1" vertex="1">
+          <mxGeometry relative="1" x="-0.8" as="geometry">
+            <mxPoint as="offset"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="ce_docm1" connectable="0" parent="ce_doc" style="edgeLabel;html=1;resizable=0;fontSize=10;fontColor=#000000;labelBackgroundColor=#FFFFFF;align=right;verticalAlign=bottom;" value="0..*" vertex="1">
+          <mxGeometry relative="1" x="0.8" as="geometry">
+            <mxPoint as="offset"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="ce_top" edge="1" parent="1" source="c_ent_comp" target="c_ent_top" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;fontColor=#000000;fontSize=10;labelBackgroundColor=#FFFFFF;endArrow=open;endFill=0;exitX=0.85;exitY=0;exitDx=0;exitDy=0;entryX=0.3;entryY=0;entryDx=0;entryDy=0;" value="">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="257" y="255"/>
+              <mxPoint x="660" y="255"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="ce_topm0" connectable="0" parent="ce_top" style="edgeLabel;html=1;resizable=0;fontSize=10;fontColor=#000000;labelBackgroundColor=#FFFFFF;align=left;verticalAlign=bottom;" value="0..1" vertex="1">
+          <mxGeometry relative="1" x="-0.8" as="geometry">
+            <mxPoint as="offset"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="ce_topm1" connectable="0" parent="ce_top" style="edgeLabel;html=1;resizable=0;fontSize=10;fontColor=#000000;labelBackgroundColor=#FFFFFF;align=right;verticalAlign=bottom;" value="0..*" vertex="1">
+          <mxGeometry relative="1" x="0.8" as="geometry">
+            <mxPoint as="offset"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="ce_trm" edge="1" parent="1" source="c_ent_comp" target="c_ent_terms" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;fontColor=#000000;fontSize=10;labelBackgroundColor=#FFFFFF;endArrow=open;endFill=0;exitX=0.9;exitY=0;exitDx=0;exitDy=0;entryX=0.3;entryY=0;entryDx=0;entryDy=0;" value="">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="270" y="245"/>
+              <mxPoint x="915" y="245"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="ce_trmm0" connectable="0" parent="ce_trm" style="edgeLabel;html=1;resizable=0;fontSize=10;fontColor=#000000;labelBackgroundColor=#FFFFFF;align=left;verticalAlign=bottom;" value="0..1" vertex="1">
+          <mxGeometry relative="1" x="-0.8" as="geometry">
+            <mxPoint as="offset"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="ce_trmm1" connectable="0" parent="ce_trm" style="edgeLabel;html=1;resizable=0;fontSize=10;fontColor=#000000;labelBackgroundColor=#FFFFFF;align=right;verticalAlign=bottom;" value="0..*" vertex="1">
+          <mxGeometry relative="1" x="0.8" as="geometry">
+            <mxPoint as="offset"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="ce_reg" edge="1" parent="1" source="c_ent_comp" target="c_ent_reg" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;fontColor=#000000;fontSize=10;labelBackgroundColor=#FFFFFF;endArrow=open;endFill=0;exitX=0.95;exitY=0;exitDx=0;exitDy=0;entryX=0.3;entryY=0;entryDx=0;entryDy=0;" value="">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="282" y="235"/>
+              <mxPoint x="1165" y="235"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="ce_regm0" connectable="0" parent="ce_reg" style="edgeLabel;html=1;resizable=0;fontSize=10;fontColor=#000000;labelBackgroundColor=#FFFFFF;align=left;verticalAlign=bottom;" value="1" vertex="1">
+          <mxGeometry relative="1" x="-0.8" as="geometry">
+            <mxPoint as="offset"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="ce_regm1" connectable="0" parent="ce_reg" style="edgeLabel;html=1;resizable=0;fontSize=10;fontColor=#000000;labelBackgroundColor=#FFFFFF;align=right;verticalAlign=bottom;" value="0..*" vertex="1">
+          <mxGeometry relative="1" x="0.8" as="geometry">
+            <mxPoint as="offset"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="ce_team" edge="1" parent="1" source="c_ent_comp" target="c_ent_team" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;fontColor=#000000;fontSize=10;labelBackgroundColor=#FFFFFF;endArrow=open;endFill=0;exitX=0.98;exitY=0;exitDx=0;exitDy=0;entryX=0.2;entryY=0;entryDx=0;entryDy=0;" value="">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="290" y="220"/>
+              <mxPoint x="1387" y="220"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="ce_teamm0" connectable="0" parent="ce_team" style="edgeLabel;html=1;resizable=0;fontSize=10;fontColor=#000000;labelBackgroundColor=#FFFFFF;align=left;verticalAlign=bottom;" value="1" vertex="1">
+          <mxGeometry relative="1" x="-0.8" as="geometry">
+            <mxPoint as="offset"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="ce_teamm1" connectable="0" parent="ce_team" style="edgeLabel;html=1;resizable=0;fontSize=10;fontColor=#000000;labelBackgroundColor=#FFFFFF;align=right;verticalAlign=bottom;" value="0..*" vertex="1">
+          <mxGeometry relative="1" x="0.8" as="geometry">
+            <mxPoint as="offset"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="ce_rnd" edge="1" parent="1" source="c_ent_comp" target="c_ent_round" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;fontColor=#000000;fontSize=10;labelBackgroundColor=#FFFFFF;startArrow=diamondThin;startFill=1;startSize=13;endArrow=none;exitX=0.4;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" value="">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="ce_rndm0" connectable="0" parent="ce_rnd" style="edgeLabel;html=1;resizable=0;fontSize=10;fontColor=#000000;labelBackgroundColor=#FFFFFF;align=left;verticalAlign=bottom;" value="1" vertex="1">
+          <mxGeometry relative="1" x="-0.8" as="geometry">
+            <mxPoint as="offset"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="ce_rndm1" connectable="0" parent="ce_rnd" style="edgeLabel;html=1;resizable=0;fontSize=10;fontColor=#000000;labelBackgroundColor=#FFFFFF;align=right;verticalAlign=bottom;" value="0..*" vertex="1">
+          <mxGeometry relative="1" x="0.8" as="geometry">
+            <mxPoint as="offset"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="ce_mch" edge="1" parent="1" source="c_ent_round" target="c_ent_match" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;fontColor=#000000;fontSize=10;labelBackgroundColor=#FFFFFF;startArrow=diamondThin;startFill=1;startSize=13;endArrow=none;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" value="">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="ce_mchm0" connectable="0" parent="ce_mch" style="edgeLabel;html=1;resizable=0;fontSize=10;fontColor=#000000;labelBackgroundColor=#FFFFFF;align=left;verticalAlign=bottom;" value="1" vertex="1">
+          <mxGeometry relative="1" x="-0.8" as="geometry">
+            <mxPoint as="offset"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="ce_mchm1" connectable="0" parent="ce_mch" style="edgeLabel;html=1;resizable=0;fontSize=10;fontColor=#000000;labelBackgroundColor=#FFFFFF;align=right;verticalAlign=bottom;" value="1..*" vertex="1">
+          <mxGeometry relative="1" x="0.8" as="geometry">
+            <mxPoint as="offset"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="ce_mp" edge="1" parent="1" source="c_ent_match" target="c_ent_mp" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;fontColor=#000000;fontSize=10;labelBackgroundColor=#FFFFFF;startArrow=diamondThin;startFill=1;startSize=13;endArrow=none;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" value="">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="ce_mpm0" connectable="0" parent="ce_mp" style="edgeLabel;html=1;resizable=0;fontSize=10;fontColor=#000000;labelBackgroundColor=#FFFFFF;align=left;verticalAlign=bottom;" value="1" vertex="1">
+          <mxGeometry relative="1" x="-0.8" as="geometry">
+            <mxPoint as="offset"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="ce_mpm1" connectable="0" parent="ce_mp" style="edgeLabel;html=1;resizable=0;fontSize=10;fontColor=#000000;labelBackgroundColor=#FFFFFF;align=right;verticalAlign=bottom;" value="1..2" vertex="1">
+          <mxGeometry relative="1" x="0.8" as="geometry">
+            <mxPoint as="offset"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="ce_tmp" edge="1" parent="1" source="c_ent_team" target="c_ent_mp" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;fontColor=#000000;fontSize=10;labelBackgroundColor=#FFFFFF;endArrow=open;endFill=0;exitX=0.15;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" value="">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1376" y="485"/>
+              <mxPoint x="762" y="485"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="ce_tmpm0" connectable="0" parent="ce_tmp" style="edgeLabel;html=1;resizable=0;fontSize=10;fontColor=#000000;labelBackgroundColor=#FFFFFF;align=left;verticalAlign=bottom;" value="0..1" vertex="1">
+          <mxGeometry relative="1" x="-0.8" as="geometry">
+            <mxPoint as="offset"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="ce_tmpm1" connectable="0" parent="ce_tmp" style="edgeLabel;html=1;resizable=0;fontSize=10;fontColor=#000000;labelBackgroundColor=#FFFFFF;align=right;verticalAlign=bottom;" value="0..*" vertex="1">
+          <mxGeometry relative="1" x="0.8" as="geometry">
+            <mxPoint as="offset"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="ce_tmem" edge="1" parent="1" source="c_ent_team" target="c_ent_tmem" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;fontColor=#000000;fontSize=10;labelBackgroundColor=#FFFFFF;startArrow=diamondThin;startFill=1;startSize=13;endArrow=none;exitX=0.4;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" value="">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1429" y="535"/>
+              <mxPoint x="1167" y="535"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="ce_tmemm0" connectable="0" parent="ce_tmem" style="edgeLabel;html=1;resizable=0;fontSize=10;fontColor=#000000;labelBackgroundColor=#FFFFFF;align=left;verticalAlign=bottom;" value="1" vertex="1">
+          <mxGeometry relative="1" x="-0.8" as="geometry">
+            <mxPoint as="offset"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="ce_tmemm1" connectable="0" parent="ce_tmem" style="edgeLabel;html=1;resizable=0;fontSize=10;fontColor=#000000;labelBackgroundColor=#FFFFFF;align=right;verticalAlign=bottom;" value="1..2" vertex="1">
+          <mxGeometry relative="1" x="0.8" as="geometry">
+            <mxPoint as="offset"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="ce_treq" edge="1" parent="1" source="c_ent_team" target="c_ent_treq" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;fontColor=#000000;fontSize=10;labelBackgroundColor=#FFFFFF;endArrow=open;endFill=0;exitX=0.7;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" value="">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1492" y="535"/>
+              <mxPoint x="1445" y="535"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="ce_treqm0" connectable="0" parent="ce_treq" style="edgeLabel;html=1;resizable=0;fontSize=10;fontColor=#000000;labelBackgroundColor=#FFFFFF;align=left;verticalAlign=bottom;" value="1" vertex="1">
+          <mxGeometry relative="1" x="-0.8" as="geometry">
+            <mxPoint as="offset"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="ce_treqm1" connectable="0" parent="ce_treq" style="edgeLabel;html=1;resizable=0;fontSize=10;fontColor=#000000;labelBackgroundColor=#FFFFFF;align=right;verticalAlign=bottom;" value="0..*" vertex="1">
+          <mxGeometry relative="1" x="0.8" as="geometry">
+            <mxPoint as="offset"/>
+          </mxGeometry>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

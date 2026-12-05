@@ -123,6 +123,21 @@ namespace SystemService.Hubs
                 JoinedAt = DateTime.UtcNow
             });
             await NotifyCompetitionPresenceAsync(sessionId);
+
+            // If this debater was marked Disconnected or LeftMatch during an active P2P match, restore them automatically.
+            if (isDebater && userId.HasValue)
+            {
+                try
+                {
+                    using var scope = _scopeFactory.CreateScope();
+                    var debateService = scope.ServiceProvider.GetRequiredService<IDebateService>();
+                    await debateService.HandlePlayerReconnectedAsync(sessionId, userId.Value);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "Failed to handle player reconnect for session {SessionId}, user {UserId}", sessionId, userId);
+                }
+            }
         }
 
         public async Task LeaveRoom(int sessionId)
@@ -169,6 +184,213 @@ namespace SystemService.Hubs
                 FullName = fullName,
                 IsSpeaking = isSpeaking
             });
+        }
+
+        /// <summary>Broadcasts live mic on/off state in 2v2 so a teammate is automatically muted while the other has mic open.</summary>
+        public async Task SendMicStatus(int sessionId, bool isMicOn)
+        {
+            if (!await IsDebaterInAsync(sessionId))
+            {
+                return;
+            }
+            var groupName = GetGroupName(sessionId);
+            var userId = GetUserId();
+            var fullName = GetUserFullName();
+
+            await Clients.OthersInGroup(groupName).SendAsync("UserMicStatusChanged", new
+            {
+                SessionId = sessionId,
+                UserId = userId,
+                FullName = fullName,
+                IsMicOn = isMicOn
+            });
+        }
+
+        /// <summary>
+        /// 2v2 active mic handoff ("Nhường mic cho đồng đội"): locks the caller out of the current turn
+        /// and makes their teammate the mandatory speaker for this turn (enforced on submit too).
+        /// </summary>
+        public async Task<object> PassMicToTeammate(int sessionId)
+        {
+            var userId = GetUserId();
+            if (!userId.HasValue)
+            {
+                return new { ok = false, message = "Unauthorized." };
+            }
+
+            var session = await _debateRepository.GetSessionWithDetailsAsync(sessionId);
+            if (session == null)
+            {
+                return new { ok = false, message = "Không tìm thấy phòng tranh biện." };
+            }
+
+            if (session.Status != SystemService.DAL.Entities.Debate.Enums.SessionStatus.InProgress)
+            {
+                return new { ok = false, message = "Trận đấu chưa bắt đầu hoặc đã kết thúc." };
+            }
+
+            var me = session.Participants.FirstOrDefault(p => p.UserId == userId.Value);
+            if (me == null)
+            {
+                return new { ok = false, message = "Bạn không phải thí sinh trong phòng này." };
+            }
+
+            var teammate = session.Participants.FirstOrDefault(p =>
+                p.Side == me.Side &&
+                p.ParticipantType != SystemService.DAL.Entities.Debate.Enums.ParticipantType.AI &&
+                p.UserId.HasValue &&
+                p.UserId.Value != userId.Value);
+
+            if (teammate == null || !teammate.UserId.HasValue)
+            {
+                return new { ok = false, message = "Không tìm thấy đồng đội cùng phe để nhường mic." };
+            }
+
+            const int teamArgsPerRound = 2;
+            var currentRound = session.DebateRounds
+                .OrderBy(r => r.RoundNumber)
+                .FirstOrDefault(r => r.Arguments.Count < teamArgsPerRound);
+
+            if (currentRound == null)
+            {
+                return new { ok = false, message = "Tất cả các vòng đã hoàn thành." };
+            }
+
+            // Active mic handoff is only available in Round 1 (Opening) and is strictly one-way (no passing back and forth).
+            if (currentRound.RoundNumber != 1)
+            {
+                return new { ok = false, message = "Chỉ được nhường mic cho đồng đội ở Vòng 1 (Mở đầu)." };
+            }
+
+            var expectedSide = SystemService.DAL.Entities.Debate.Enums.DebateSide.PRO;
+            if (currentRound.Arguments.Any())
+            {
+                var lastSide = currentRound.Arguments.Last().Participant.Side;
+                expectedSide = lastSide == SystemService.DAL.Entities.Debate.Enums.DebateSide.PRO
+                    ? SystemService.DAL.Entities.Debate.Enums.DebateSide.CON
+                    : SystemService.DAL.Entities.Debate.Enums.DebateSide.PRO;
+            }
+
+            if (me.Side != expectedSide)
+            {
+                return new { ok = false, message = "Hiện không phải lượt của phe bạn." };
+            }
+
+            // Strictly one-way: once handed off in Round 1, cannot be passed back and forth.
+            if (SystemService.BLL.Services.Debate.Implementations.DebateService
+                .TryGetTeamTurnHandedOffSpeaker(sessionId, currentRound.RoundNumber, expectedSide, out _))
+            {
+                return new { ok = false, message = "Lượt này đã nhường mic cho đồng đội rồi, không thể nhường qua lại." };
+            }
+
+            SystemService.BLL.Services.Debate.Implementations.DebateService
+                .SetTeamTurnHandedOffSpeaker(sessionId, currentRound.RoundNumber, expectedSide, teammate.UserId.Value);
+
+            var fromName = me.User?.FullName ?? GetUserFullName();
+            var toName = teammate.User?.FullName ?? "Đồng đội";
+
+            await Clients.Group(GetGroupName(sessionId)).SendAsync("TeamMicHandedOff", new
+            {
+                SessionId = sessionId,
+                RoundNumber = currentRound.RoundNumber,
+                Side = expectedSide.ToString(),
+                FromUserId = userId.Value,
+                FromName = fromName,
+                ToUserId = teammate.UserId.Value,
+                ToName = toName
+            });
+
+            return new
+            {
+                ok = true,
+                roundNumber = currentRound.RoundNumber,
+                toUserId = teammate.UserId.Value,
+                toName
+            };
+        }
+
+        /// <summary>
+        /// 2v2 Round 3 (Closing) speaker vote during the 1-minute preparation before Round 3.
+        /// Both teammates on a side discuss and vote; unanimous vote locks the speaker immediately.
+        /// If preparation ends without consensus, DebateService randomly selects 1 of the 2 teammates.
+        /// </summary>
+        public async Task<object> VoteRound3Speaker(int sessionId, int candidateUserId)
+        {
+            var userId = GetUserId();
+            if (!userId.HasValue)
+            {
+                return new { ok = false, message = "Unauthorized." };
+            }
+
+            var session = await _debateRepository.GetSessionWithDetailsAsync(sessionId);
+            if (session == null)
+            {
+                return new { ok = false, message = "Không tìm thấy phòng tranh biện." };
+            }
+
+            if (session.Status != SystemService.DAL.Entities.Debate.Enums.SessionStatus.InProgress)
+            {
+                return new { ok = false, message = "Trận đấu chưa bắt đầu hoặc đã kết thúc." };
+            }
+
+            var me = session.Participants.FirstOrDefault(p => p.UserId == userId.Value);
+            if (me == null)
+            {
+                return new { ok = false, message = "Bạn không phải thí sinh trong phòng này." };
+            }
+
+            const int teamArgsPerRound = 2;
+            var currentRound = session.DebateRounds
+                .OrderBy(r => r.RoundNumber)
+                .FirstOrDefault(r => r.Arguments.Count < teamArgsPerRound);
+
+            if (currentRound == null || currentRound.RoundNumber != 3)
+            {
+                return new { ok = false, message = "Chỉ có thể bỏ phiếu chọn người nói trong thời gian chuẩn bị Vòng 3 (Kết luận)." };
+            }
+
+            if (!DebatePreparation.IsPreparing(session, DateTime.UtcNow))
+            {
+                return new { ok = false, message = "Đã hết thời gian chuẩn bị Vòng 3, không thể đổi phiếu." };
+            }
+
+            var sideMembers = session.Participants
+                .Where(p => p.Side == me.Side &&
+                            p.ParticipantType != SystemService.DAL.Entities.Debate.Enums.ParticipantType.AI &&
+                            p.UserId.HasValue)
+                .ToList();
+
+            var candidate = sideMembers.FirstOrDefault(p => p.UserId == candidateUserId);
+            if (candidate == null)
+            {
+                return new { ok = false, message = "Ứng viên phải thuộc cùng phe với bạn." };
+            }
+
+            var (votes, selectedId, wasRandom) = SystemService.BLL.Services.Debate.Implementations.DebateService
+                .RecordRound3Vote(sessionId, me.Side, userId.Value, candidateUserId, sideMembers.Count);
+
+            var selectedName = selectedId.HasValue
+                ? sideMembers.FirstOrDefault(p => p.UserId == selectedId.Value)?.User?.FullName
+                : null;
+
+            await Clients.Group(GetGroupName(sessionId)).SendAsync("TeamRound3VoteUpdated", new
+            {
+                SessionId = sessionId,
+                Side = me.Side.ToString(),
+                Votes = votes,
+                SelectedSpeakerUserId = selectedId,
+                SelectedSpeakerName = selectedName,
+                WasRandom = wasRandom
+            });
+
+            return new
+            {
+                ok = true,
+                votes,
+                selectedSpeakerUserId = selectedId,
+                selectedSpeakerName = selectedName,
+                wasRandom
+            };
         }
 
         public async Task SendTypingStatus(int sessionId, bool isTyping)
@@ -346,10 +568,14 @@ namespace SystemService.Hubs
                 .ToList();
             int totalArgs = allArguments.Count;
 
+            bool isOneVsOne = session.Format?.MaxParticipants == 2 || humanParticipants.Count == 2;
+            bool is2v2Round3OpeningPrep = !isOneVsOne && currentRound.RoundNumber == 3 && currentRound.Arguments.Count == 0;
+            bool requiresAllPlayersReady = totalArgs == 0 || is2v2Round3OpeningPrep;
+
             List<int> requiredUserIds;
-            if (totalArgs == 0)
+            if (requiresAllPlayersReady)
             {
-                // Initial preparation before Round 1: both sides must click Ready
+                // Initial preparation before Round 1, or 2v2 preparation before Round 3 (Closing): all players must click Ready
                 requiredUserIds = humanParticipants
                     .Select(p => p.UserId!.Value)
                     .Distinct()
@@ -359,7 +585,6 @@ namespace SystemService.Hubs
             {
                 // Subsequent turn/round preparation: only the next speaking side needs to click Ready
                 SystemService.DAL.Entities.Debate.Enums.DebateSide? nextSide = null;
-                bool isOneVsOne = session.Format?.MaxParticipants == 2 || humanParticipants.Count == 2;
                 if (isOneVsOne)
                 {
                     nextSide = DebateTurnOrder.GetNextTurn(totalArgs)?.Side;
@@ -395,8 +620,7 @@ namespace SystemService.Hubs
 
             var readyUserIds = readySet.Keys.Where(id => requiredUserIds.Contains(id)).OrderBy(id => id).ToList();
             int totalCount = requiredUserIds.Count;
-            // After initial prep, a single click from the next speaker (or either teammate on the next side) starts immediately
-            bool allReady = totalArgs == 0
+            bool allReady = requiresAllPlayersReady
                 ? (totalCount > 0 && readyUserIds.Count >= totalCount)
                 : (readyUserIds.Count >= 1);
 
@@ -412,6 +636,28 @@ namespace SystemService.Hubs
             if (allReady)
             {
                 _preparationReadyUsers.TryRemove(key, out _);
+
+                // Before starting 2v2 Round 3, finalize (or randomly pick) Round 3 speakers for both PRO & CON
+                if (is2v2Round3OpeningPrep)
+                {
+                    var finalized = SystemService.BLL.Services.Debate.Implementations.DebateService
+                        .FinalizeRound3SpeakersForAllSides(session);
+                    foreach (var item in finalized)
+                    {
+                        var votes = SystemService.BLL.Services.Debate.Implementations.DebateService
+                            .GetRound3VotesSnapshot(sessionId, item.Side) ?? new Dictionary<int, int>();
+                        await Clients.Group(GetGroupName(sessionId)).SendAsync("TeamRound3VoteUpdated", new
+                        {
+                            SessionId = sessionId,
+                            Side = item.Side.ToString(),
+                            Votes = votes,
+                            SelectedSpeakerUserId = item.SpeakerUserId,
+                            SelectedSpeakerName = item.SpeakerName,
+                            WasRandom = item.WasRandom
+                        });
+                    }
+                }
+
                 using var scope = _scopeFactory.CreateScope();
                 var debateService = scope.ServiceProvider.GetRequiredService<IDebateService>();
                 await debateService.CompletePreparationEarlyAsync(sessionId);
@@ -442,14 +688,35 @@ namespace SystemService.Hubs
 
             if (_connectionRooms.TryRemove(Context.ConnectionId, out var roomInfo))
             {
-                var groupName = GetGroupName(roomInfo.SessionId);
-                await Clients.OthersInGroup(groupName).SendAsync("UserLeftRoom", new
+                // Multi-tab / multi-connection check: only treat as disconnected when the user has NO other active connection in this room.
+                bool stillConnectedInRoom = roomInfo.UserId.HasValue
+                    && _connectionRooms.Values.Any(v => v.SessionId == roomInfo.SessionId && v.UserId == roomInfo.UserId);
+
+                if (!stillConnectedInRoom)
                 {
-                    SessionId = roomInfo.SessionId,
-                    UserId = roomInfo.UserId,
-                    FullName = roomInfo.FullName,
-                    Timestamp = DateTime.UtcNow
-                });
+                    var groupName = GetGroupName(roomInfo.SessionId);
+                    await Clients.OthersInGroup(groupName).SendAsync("UserLeftRoom", new
+                    {
+                        SessionId = roomInfo.SessionId,
+                        UserId = roomInfo.UserId,
+                        FullName = roomInfo.FullName,
+                        Timestamp = DateTime.UtcNow
+                    });
+
+                    if (roomInfo.UserId.HasValue)
+                    {
+                        try
+                        {
+                            using var scope = _scopeFactory.CreateScope();
+                            var debateService = scope.ServiceProvider.GetRequiredService<IDebateService>();
+                            await debateService.HandlePlayerDisconnectedAsync(roomInfo.SessionId, roomInfo.UserId.Value);
+                        }
+                        catch (Exception ex)
+                        {
+                            _logger.LogWarning(ex, "Failed to handle unexpected disconnect for session {SessionId}, user {UserId}", roomInfo.SessionId, roomInfo.UserId);
+                        }
+                    }
+                }
                 await NotifyCompetitionPresenceAsync(roomInfo.SessionId);
             }
 

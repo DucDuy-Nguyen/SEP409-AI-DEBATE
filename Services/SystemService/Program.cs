@@ -152,6 +152,7 @@ builder.Services.AddScoped<IAdminCompetitionService, SystemService.BLL.Services.
 builder.Services.AddScoped<ICompetitionTopicService, SystemService.BLL.Services.Competition.Implementations.CompetitionTopicService>();
 builder.Services.AddScoped<SystemService.BLL.Services.Terms.ITermsService, SystemService.BLL.Services.Terms.TermsService>();
 builder.Services.AddHostedService<SystemService.HostedServices.CompetitionNoShowWorker>();
+builder.Services.AddHostedService<SystemService.HostedServices.DebateAbandonmentWorker>();
 
 builder.Services.Configure<SystemService.BLL.Services.Payment.Models.SePayOptions>(
     builder.Configuration.GetSection("SePay"));

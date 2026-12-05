@@ -26,6 +26,14 @@ namespace SystemService.DAL.Entities.Debate
         public int? TurnPrepSeconds { get; set; }
         public DateTime? StartTime { get; set; }
         public DateTime? EndTime { get; set; }
+        public bool IsPaused { get; set; }
+        public DateTime? PausedAtUtc { get; set; }
+        public AbandonmentConditionType AbandonmentType { get; set; } = AbandonmentConditionType.None;
+        public DateTime? AbandonmentDeadlineUtc { get; set; }
+        public DebateSide? AbandonmentTargetSide { get; set; }
+        public MatchCompletionReason CompletionReason { get; set; } = MatchCompletionReason.None;
+        public DebateSide? WinnerSide { get; set; }
+        public string? EndReason { get; set; }
         public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
         public DateTime? UpdatedAt { get; set; }
 

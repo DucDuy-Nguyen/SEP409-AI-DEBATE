@@ -99,6 +99,18 @@ namespace SystemService.DAL.Repositories.Debate.Implementations
                 .ToListAsync(cancellationToken);
         }
 
+        public async Task<List<int>> GetExpiredAbandonmentSessionIdsAsync(DateTime nowUtc, CancellationToken cancellationToken = default)
+        {
+            return await _context.DebateSessions
+                .AsNoTracking()
+                .Where(s => s.Status == SessionStatus.InProgress
+                    && s.AbandonmentType != AbandonmentConditionType.None
+                    && s.AbandonmentDeadlineUtc.HasValue
+                    && s.AbandonmentDeadlineUtc.Value <= nowUtc)
+                .Select(s => s.DebateSessionId)
+                .ToListAsync(cancellationToken);
+        }
+
         public async Task UpdateSessionAsync(DebateSession session, CancellationToken cancellationToken = default)
         {
             _context.DebateSessions.Update(session);

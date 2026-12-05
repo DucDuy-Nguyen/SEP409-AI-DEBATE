@@ -21,6 +21,16 @@ namespace SystemService.DAL.Configurations.Debate
                    .HasMaxLength(10)
                    .IsRequired();
 
+            builder.Property(e => e.ConnectionStatus)
+                   .HasConversion<string>()
+                   .HasMaxLength(20)
+                   .HasDefaultValue(SystemService.DAL.Entities.Debate.Enums.PlayerConnectionStatus.Connected);
+
+            builder.Property(e => e.DisconnectReason)
+                   .HasConversion<string>()
+                   .HasMaxLength(30)
+                   .HasDefaultValue(SystemService.DAL.Entities.Debate.Enums.PlayerDisconnectReason.None);
+
             builder.HasOne(e => e.DebateSession)
                    .WithMany(s => s.Participants)
                    .HasForeignKey(e => e.DebateSessionId)

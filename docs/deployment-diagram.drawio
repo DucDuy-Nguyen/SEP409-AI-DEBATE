@@ -1,0 +1,221 @@
+<?xml version="1.0" encoding="utf-8"?>
+<mxfile host="app.diagrams.net" modified="2026-12-04T01:00:00.000Z" agent="Antigravity" version="24.7.17" type="device">
+  <diagram id="deployment-diagram-adpp" name="Deployment Diagram (UML 2.5)">
+    <mxGraphModel dx="1700" dy="1100" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="2240" pageHeight="1320" math="0" shadow="0">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+        <mxCell id="title" value="AI DEBATE PRACTICE PLATFORM (ADPP) — DEPLOYMENT DIAGRAM (UML 2.5)" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;whiteSpace=wrap;rounded=0;fontFamily=Arial;fontSize=20;fontStyle=1;fontColor=#0F172A;" vertex="1" parent="1">
+          <mxGeometry x="570" y="18" width="1100" height="38" as="geometry"/>
+        </mxCell>
+        <mxCell id="node_user_pc" value="«device»&lt;br&gt;&lt;b&gt;User PC&lt;/b&gt;" style="shape=cube;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;darkOpacity=0.06;darkOpacity2=0.12;size=16;fillColor=#EFF6FF;strokeColor=#2563EB;strokeWidth=1.6;verticalAlign=top;align=center;spacingTop=8;fontFamily=Arial;fontSize=12.5;fontColor=#0F172A;" vertex="1" parent="1">
+          <mxGeometry x="40" y="240" width="290" height="290" as="geometry"/>
+        </mxCell>
+        <mxCell id="ee_browser" value="«execution environment»&lt;br&gt;&lt;b&gt;Web Browser&lt;/b&gt;" style="shape=cube;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;darkOpacity=0.06;darkOpacity2=0.12;size=12;fillColor=#DBEAFE;strokeColor=#2563EB;strokeWidth=1.6;verticalAlign=top;align=center;spacingTop=8;fontFamily=Arial;fontSize=11.5;fontColor=#0F172A;" vertex="1" parent="1">
+          <mxGeometry x="68" y="320" width="225" height="180" as="geometry"/>
+        </mxCell>
+        <mxCell id="art_spa" value="«artifact»&lt;br&gt;&lt;b&gt;ADPP React SPA&lt;/b&gt;&lt;br&gt;(Vite / TypeScript)" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#1D4ED8;strokeWidth=1.4;fontFamily=Arial;fontSize=11.5;fontColor=#0F172A;verticalAlign=middle;align=center;" vertex="1" parent="1">
+          <mxGeometry x="90" y="400" width="175" height="75" as="geometry"/>
+        </mxCell>
+        <mxCell id="node_app_srv" value="«device»&lt;br&gt;&lt;b&gt;Application Server&lt;/b&gt;" style="shape=cube;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;darkOpacity=0.06;darkOpacity2=0.12;size=16;fillColor=#F0FDFA;strokeColor=#0F766E;strokeWidth=1.6;verticalAlign=top;align=center;spacingTop=8;fontFamily=Arial;fontSize=12.5;fontColor=#0F172A;" vertex="1" parent="1">
+          <mxGeometry x="520" y="150" width="370" height="470" as="geometry"/>
+        </mxCell>
+        <mxCell id="ee_dotnet" value="«execution environment»&lt;br&gt;&lt;b&gt;.NET 8 Runtime (ASP.NET Core)&lt;/b&gt;" style="shape=cube;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;darkOpacity=0.06;darkOpacity2=0.12;size=12;fillColor=#CCFBF1;strokeColor=#0D9488;strokeWidth=1.6;verticalAlign=top;align=center;spacingTop=8;fontFamily=Arial;fontSize=11.5;fontColor=#0F172A;" vertex="1" parent="1">
+          <mxGeometry x="548" y="230" width="305" height="360" as="geometry"/>
+        </mxCell>
+        <mxCell id="art_gateway" value="«artifact»&lt;br&gt;&lt;b&gt;API Gateway (YARP)&lt;/b&gt;&lt;br&gt;Port :5000" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#0F766E;strokeWidth=1.4;fontFamily=Arial;fontSize=11.5;fontColor=#0F172A;verticalAlign=middle;align=center;" vertex="1" parent="1">
+          <mxGeometry x="580" y="310" width="235" height="85" as="geometry"/>
+        </mxCell>
+        <mxCell id="art_system" value="«artifact»&lt;br&gt;&lt;b&gt;SystemService&lt;/b&gt;&lt;br&gt;(REST API + SignalR Hub)&lt;br&gt;Port :5001" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#0F766E;strokeWidth=1.4;fontFamily=Arial;fontSize=11.5;fontColor=#0F172A;verticalAlign=middle;align=center;" vertex="1" parent="1">
+          <mxGeometry x="580" y="465" width="235" height="95" as="geometry"/>
+        </mxCell>
+        <mxCell id="ee_aca" value="«execution environment»&lt;br&gt;&lt;b&gt;Azure Container Apps&lt;/b&gt;" style="shape=cube;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;darkOpacity=0.06;darkOpacity2=0.12;size=16;fillColor=#F5F3FF;strokeColor=#7C3AED;strokeWidth=1.6;verticalAlign=top;align=center;spacingTop=8;fontFamily=Arial;fontSize=12.5;fontColor=#0F172A;" vertex="1" parent="1">
+          <mxGeometry x="1110" y="110" width="360" height="215" as="geometry"/>
+        </mxCell>
+        <mxCell id="art_ai_eval" value="«artifact»&lt;br&gt;&lt;b&gt;AI Evaluator Service&lt;/b&gt;&lt;br&gt;(FastAPI / RAG Pipeline)&lt;br&gt;&lt;i&gt;image: v2-rag&lt;/i&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#6D28D9;strokeWidth=1.4;fontFamily=Arial;fontSize=11.5;fontColor=#0F172A;verticalAlign=middle;align=center;" vertex="1" parent="1">
+          <mxGeometry x="1145" y="195" width="280" height="100" as="geometry"/>
+        </mxCell>
+        <mxCell id="node_ai_host" value="«device»&lt;br&gt;&lt;b&gt;AI Services Host&lt;/b&gt;" style="shape=cube;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;darkOpacity=0.06;darkOpacity2=0.12;size=16;fillColor=#F5F3FF;strokeColor=#7C3AED;strokeWidth=1.6;verticalAlign=top;align=center;spacingTop=8;fontFamily=Arial;fontSize=12.5;fontColor=#0F172A;" vertex="1" parent="1">
+          <mxGeometry x="1110" y="380" width="360" height="355" as="geometry"/>
+        </mxCell>
+        <mxCell id="ee_ai_runtime" value="«execution environment»&lt;br&gt;&lt;b&gt;Docker / Python Runtime (FastAPI)&lt;/b&gt;" style="shape=cube;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;darkOpacity=0.06;darkOpacity2=0.12;size=12;fillColor=#EDE9FE;strokeColor=#8B5CF6;strokeWidth=1.6;verticalAlign=top;align=center;spacingTop=8;fontFamily=Arial;fontSize=11.5;fontColor=#0F172A;" vertex="1" parent="1">
+          <mxGeometry x="1138" y="455" width="295" height="250" as="geometry"/>
+        </mxCell>
+        <mxCell id="art_ai_gen" value="«artifact»&lt;br&gt;&lt;b&gt;AI Generation / Opponent&lt;/b&gt;&lt;br&gt;Port :8002" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#6D28D9;strokeWidth=1.4;fontFamily=Arial;fontSize=11.5;fontColor=#0F172A;verticalAlign=middle;align=center;" vertex="1" parent="1">
+          <mxGeometry x="1165" y="520" width="235" height="72" as="geometry"/>
+        </mxCell>
+        <mxCell id="art_ai_multi" value="«artifact»&lt;br&gt;&lt;b&gt;AI Multimodal Service&lt;/b&gt;&lt;br&gt;(STT / TTS / Voice Analysis)&lt;br&gt;Port :8003" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#6D28D9;strokeWidth=1.4;fontFamily=Arial;fontSize=11.5;fontColor=#0F172A;verticalAlign=middle;align=center;" vertex="1" parent="1">
+          <mxGeometry x="1165" y="612" width="235" height="75" as="geometry"/>
+        </mxCell>
+        <mxCell id="ee_az_sql" value="«execution environment»&lt;br&gt;&lt;b&gt;Azure SQL Database&lt;/b&gt;" style="shape=cube;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;darkOpacity=0.06;darkOpacity2=0.12;size=14;fillColor=#FFFBEB;strokeColor=#D97706;strokeWidth=1.6;verticalAlign=top;align=center;spacingTop=8;fontFamily=Arial;fontSize=12;fontColor=#0F172A;" vertex="1" parent="1">
+          <mxGeometry x="490" y="855" width="335" height="175" as="geometry"/>
+        </mxCell>
+        <mxCell id="art_sql_db" value="«artifact»&lt;br&gt;&lt;b&gt;DebatePracticePlatformDB&lt;/b&gt;&lt;br&gt;(Users, Debates, Competitions, Payments)" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#B45309;strokeWidth=1.4;fontFamily=Arial;fontSize=11.5;fontColor=#0F172A;verticalAlign=middle;align=center;" vertex="1" parent="1">
+          <mxGeometry x="518" y="930" width="270" height="75" as="geometry"/>
+        </mxCell>
+        <mxCell id="ee_pg16" value="«execution environment»&lt;br&gt;&lt;b&gt;PostgreSQL 16&lt;/b&gt;&lt;br&gt;Port :5433" style="shape=cube;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;darkOpacity=0.06;darkOpacity2=0.12;size=14;fillColor=#FFFBEB;strokeColor=#D97706;strokeWidth=1.6;verticalAlign=top;align=center;spacingTop=8;fontFamily=Arial;fontSize=12;fontColor=#0F172A;" vertex="1" parent="1">
+          <mxGeometry x="905" y="855" width="310" height="175" as="geometry"/>
+        </mxCell>
+        <mxCell id="art_pg16_db" value="«artifact»&lt;br&gt;&lt;b&gt;AI Service Database&lt;/b&gt;&lt;br&gt;(Evaluation Logs &amp;amp; Session State)" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#B45309;strokeWidth=1.4;fontFamily=Arial;fontSize=11.5;fontColor=#0F172A;verticalAlign=middle;align=center;" vertex="1" parent="1">
+          <mxGeometry x="930" y="935" width="250" height="70" as="geometry"/>
+        </mxCell>
+        <mxCell id="ee_pgvec" value="«execution environment»&lt;br&gt;&lt;b&gt;PostgreSQL + pgvector&lt;/b&gt;&lt;br&gt;(Azure / Port :5434)" style="shape=cube;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;darkOpacity=0.06;darkOpacity2=0.12;size=14;fillColor=#FFFBEB;strokeColor=#D97706;strokeWidth=1.6;verticalAlign=top;align=center;spacingTop=8;fontFamily=Arial;fontSize=12;fontColor=#0F172A;" vertex="1" parent="1">
+          <mxGeometry x="1290" y="855" width="335" height="175" as="geometry"/>
+        </mxCell>
+        <mxCell id="art_pgvec_db" value="«artifact»&lt;br&gt;&lt;b&gt;RAG Knowledge Base DB&lt;/b&gt;&lt;br&gt;(KnowledgeSource, FactCard Vectors)" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#B45309;strokeWidth=1.4;fontFamily=Arial;fontSize=11.5;fontColor=#0F172A;verticalAlign=middle;align=center;" vertex="1" parent="1">
+          <mxGeometry x="1318" y="935" width="270" height="70" as="geometry"/>
+        </mxCell>
+        <mxCell id="ext_groq" value="«external service»&lt;br&gt;&lt;b&gt;Groq&lt;/b&gt;&lt;br&gt;(LLM Inference API)" style="shape=cube;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;darkOpacity=0.05;darkOpacity2=0.1;size=12;fillColor=#F8FAFC;strokeColor=#475569;strokeWidth=1.5;dashed=1;dashPattern=6 3;verticalAlign=middle;align=center;fontFamily=Arial;fontSize=12;fontColor=#0F172A;" vertex="1" parent="1">
+          <mxGeometry x="1820" y="160" width="265" height="105" as="geometry"/>
+        </mxCell>
+        <mxCell id="ext_payos" value="«external service»&lt;br&gt;&lt;b&gt;PayOS&lt;/b&gt;&lt;br&gt;(Payment Gateway)" style="shape=cube;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;darkOpacity=0.05;darkOpacity2=0.1;size=12;fillColor=#F8FAFC;strokeColor=#475569;strokeWidth=1.5;dashed=1;dashPattern=6 3;verticalAlign=middle;align=center;fontFamily=Arial;fontSize=12;fontColor=#0F172A;" vertex="1" parent="1">
+          <mxGeometry x="1820" y="355" width="265" height="105" as="geometry"/>
+        </mxCell>
+        <mxCell id="ext_azure_speech" value="«external service»&lt;br&gt;&lt;b&gt;Azure AI Speech&lt;/b&gt;&lt;br&gt;(Neural TTS)" style="shape=cube;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;darkOpacity=0.05;darkOpacity2=0.1;size=12;fillColor=#F8FAFC;strokeColor=#475569;strokeWidth=1.5;dashed=1;dashPattern=6 3;verticalAlign=middle;align=center;fontFamily=Arial;fontSize=12;fontColor=#0F172A;" vertex="1" parent="1">
+          <mxGeometry x="1820" y="545" width="265" height="105" as="geometry"/>
+        </mxCell>
+        <mxCell id="ext_deepgram" value="«external service»&lt;br&gt;&lt;b&gt;Deepgram&lt;/b&gt;&lt;br&gt;(Realtime STT)" style="shape=cube;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;darkOpacity=0.05;darkOpacity2=0.1;size=12;fillColor=#F8FAFC;strokeColor=#475569;strokeWidth=1.5;dashed=1;dashPattern=6 3;verticalAlign=middle;align=center;fontFamily=Arial;fontSize=12;fontColor=#0F172A;" vertex="1" parent="1">
+          <mxGeometry x="1820" y="715" width="265" height="105" as="geometry"/>
+        </mxCell>
+        <mxCell id="e_spa_gw" value="HTTPS + JWT&lt;br&gt;SignalR (WSS)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#2563EB;strokeWidth=1.3;endArrow=classic;endFill=1;fontFamily=Arial;fontSize=10.5;fontColor=#0F172A;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.4;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="art_spa" target="art_gateway">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="415" y="430"/>
+              <mxPoint x="415" y="352"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_spa_multi" value="HTTPS / WSS (Audio)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#2563EB;strokeWidth=1.3;endArrow=classic;endFill=1;fontFamily=Arial;fontSize=10.5;fontColor=#0F172A;labelBackgroundColor=#FFFFFF;dashed=1;dashPattern=6 4;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0;entryY=0.65;entryDx=0;entryDy=0;" edge="1" parent="1" source="art_spa" target="art_ai_multi">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="177" y="685"/>
+              <mxPoint x="1055" y="685"/>
+              <mxPoint x="1055" y="661"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_gw_sys" value="HTTP / SignalR&lt;br&gt;(Internal Proxy)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#0F766E;strokeWidth=1.3;endArrow=classic;endFill=1;fontFamily=Arial;fontSize=10.5;fontColor=#0F172A;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="art_gateway" target="art_system">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e_sys_eval" value="HTTPS / REST" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#7C3AED;strokeWidth=1.3;endArrow=classic;endFill=1;fontFamily=Arial;fontSize=10.5;fontColor=#0F172A;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.25;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="art_system" target="art_ai_eval">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="995" y="489"/>
+              <mxPoint x="995" y="245"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_sys_gen" value="HTTP / REST" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#7C3AED;strokeWidth=1.3;endArrow=classic;endFill=1;fontFamily=Arial;fontSize=10.5;fontColor=#0F172A;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.6;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="art_system" target="art_ai_gen">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1025" y="522"/>
+              <mxPoint x="1025" y="556"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_sys_sql" value="TDS (TLS / TCP 1433)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#D97706;strokeWidth=1.3;endArrow=classic;endFill=1;fontFamily=Arial;fontSize=10.5;fontColor=#0F172A;labelBackgroundColor=#FFFFFF;exitX=0.4;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="art_system" target="art_sql_db">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="674" y="760"/>
+              <mxPoint x="653" y="760"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_eval_pgvec" value="PostgreSQL Wire&lt;br&gt;(pgvector / TLS)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#D97706;strokeWidth=1.3;endArrow=classic;endFill=1;fontFamily=Arial;fontSize=10.5;fontColor=#0F172A;labelBackgroundColor=#FFFFFF;exitX=0.9;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="art_ai_eval" target="art_pgvec_db">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1397" y="350"/>
+              <mxPoint x="1535" y="350"/>
+              <mxPoint x="1535" y="815"/>
+              <mxPoint x="1453" y="815"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_eval_pg16" value="PostgreSQL Wire&lt;br&gt;(TCP :5433)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#D97706;strokeWidth=1.3;endArrow=classic;endFill=1;fontFamily=Arial;fontSize=10.5;fontColor=#0F172A;labelBackgroundColor=#FFFFFF;exitX=0.15;exitY=1;exitDx=0;exitDy=0;entryX=0.35;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="art_ai_eval" target="art_pg16_db">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1187" y="355"/>
+              <mxPoint x="1080" y="355"/>
+              <mxPoint x="1080" y="795"/>
+              <mxPoint x="1017" y="795"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_gen_pg16" value="PostgreSQL Wire&lt;br&gt;(TCP :5433)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#D97706;strokeWidth=1.3;endArrow=classic;endFill=1;fontFamily=Arial;fontSize=10.5;fontColor=#0F172A;labelBackgroundColor=#FFFFFF;exitX=0.2;exitY=1;exitDx=0;exitDy=0;entryX=0.65;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="art_ai_gen" target="art_pg16_db">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1212" y="765"/>
+              <mxPoint x="1092" y="765"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_eval_groq" value="HTTPS + API Key" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#475569;strokeWidth=1.3;endArrow=classic;endFill=1;fontFamily=Arial;fontSize=10.5;fontColor=#0F172A;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.4;exitDx=0;exitDy=0;entryX=0;entryY=0.35;entryDx=0;entryDy=0;" edge="1" parent="1" source="art_ai_eval" target="ext_groq">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1630" y="235"/>
+              <mxPoint x="1630" y="197"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_gen_groq" value="HTTPS + API Key" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#475569;strokeWidth=1.3;endArrow=classic;endFill=1;fontFamily=Arial;fontSize=10.5;fontColor=#0F172A;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.3;exitDx=0;exitDy=0;entryX=0;entryY=0.75;entryDx=0;entryDy=0;" edge="1" parent="1" source="art_ai_gen" target="ext_groq">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1645" y="542"/>
+              <mxPoint x="1645" y="239"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_sys_payos" value="HTTPS + API Key" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#0F766E;strokeWidth=1.3;endArrow=classic;endFill=1;fontFamily=Arial;fontSize=10.5;fontColor=#0F172A;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.1;exitDx=0;exitDy=0;entryX=0;entryY=0.35;entryDx=0;entryDy=0;" edge="1" parent="1" source="art_system" target="ext_payos">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="960" y="474"/>
+              <mxPoint x="960" y="80"/>
+              <mxPoint x="1695" y="80"/>
+              <mxPoint x="1695" y="392"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_payos_webhook" value="HTTPS Webhook&lt;br&gt;(HMAC Signed)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#DC2626;strokeWidth=1.3;endArrow=classic;endFill=1;fontFamily=Arial;fontSize=10.5;fontColor=#0F172A;labelBackgroundColor=#FFFFFF;dashed=1;dashPattern=6 4;exitX=0;exitY=0.65;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="ext_payos" target="art_gateway">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1670" y="423"/>
+              <mxPoint x="1670" y="58"/>
+              <mxPoint x="697" y="58"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_multi_tts" value="HTTPS + API Key&lt;br&gt;(TTS)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#475569;strokeWidth=1.3;endArrow=classic;endFill=1;fontFamily=Arial;fontSize=10.5;fontColor=#0F172A;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.3;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="art_ai_multi" target="ext_azure_speech">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1615" y="634"/>
+              <mxPoint x="1615" y="597"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_multi_stt" value="WSS + API Key&lt;br&gt;(Realtime STT)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#475569;strokeWidth=1.3;endArrow=classic;endFill=1;fontFamily=Arial;fontSize=10.5;fontColor=#0F172A;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.75;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="art_ai_multi" target="ext_deepgram">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1615" y="668"/>
+              <mxPoint x="1615" y="767"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="legend_box" value="LEGEND — UML 2.5 DEPLOYMENT NOTATION" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#F8FAFC;strokeColor=#94A3B8;strokeWidth=1.2;verticalAlign=top;align=left;spacingTop=10;spacingLeft=14;fontFamily=Arial;fontSize=12;fontStyle=1;fontColor=#0F172A;" vertex="1" parent="1">
+          <mxGeometry x="1710" y="895" width="480" height="295" as="geometry"/>
+        </mxCell>
+        <mxCell id="leg_dev" value="«device»&lt;br&gt;Physical / Virtual Host" style="shape=cube;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;darkOpacity=0.06;darkOpacity2=0.12;size=10;fillColor=#EFF6FF;strokeColor=#2563EB;strokeWidth=1.6;verticalAlign=top;align=center;spacingTop=8;fontFamily=Arial;fontSize=10.5;fontColor=#0F172A;" vertex="1" parent="1">
+          <mxGeometry x="1730" y="941" width="190" height="62" as="geometry"/>
+        </mxCell>
+        <mxCell id="leg_ee" value="«execution environment»&lt;br&gt;Runtime / Cloud / DBMS" style="shape=cube;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;darkOpacity=0.06;darkOpacity2=0.12;size=10;fillColor=#CCFBF1;strokeColor=#0D9488;strokeWidth=1.6;verticalAlign=top;align=center;spacingTop=8;fontFamily=Arial;fontSize=10.5;fontColor=#0F172A;" vertex="1" parent="1">
+          <mxGeometry x="1730" y="1019" width="190" height="62" as="geometry"/>
+        </mxCell>
+        <mxCell id="leg_art" value="«artifact»&lt;br&gt;Deployable Service / DB" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#475569;strokeWidth=1.4;fontFamily=Arial;fontSize=11.5;fontColor=#0F172A;verticalAlign=middle;align=center;" vertex="1" parent="1">
+          <mxGeometry x="1730" y="1099" width="190" height="56" as="geometry"/>
+        </mxCell>
+        <mxCell id="leg_proto" value="&lt;b&gt;Key Protocols:&lt;/b&gt;&lt;br&gt;&lt;br&gt;&amp;#8226; &lt;b&gt;HTTPS + JWT&lt;/b&gt;: Client ↔ API Gateway&lt;br&gt;&amp;#8226; &lt;b&gt;SignalR (WSS)&lt;/b&gt;: Realtime Debate Rooms&lt;br&gt;&amp;#8226; &lt;b&gt;TDS&lt;/b&gt;: SystemService ↔ Azure SQL&lt;br&gt;&amp;#8226; &lt;b&gt;PostgreSQL Wire&lt;/b&gt;: AI Services ↔ PG 16 / pgvector&lt;br&gt;&amp;#8226; &lt;b&gt;HTTPS Webhook (HMAC Signed)&lt;/b&gt;: PayOS → Gateway&lt;br&gt;&amp;#8226; &lt;b&gt;WSS / HTTPS&lt;/b&gt;: Speech STT (Deepgram) &amp;amp; TTS (Azure)" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=top;whiteSpace=wrap;rounded=0;fontFamily=Arial;fontSize=10.5;fontColor=#1E293B;" vertex="1" parent="1">
+          <mxGeometry x="1935" y="941" width="245" height="235" as="geometry"/>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

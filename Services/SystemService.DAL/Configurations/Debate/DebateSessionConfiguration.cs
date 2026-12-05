@@ -24,6 +24,23 @@ namespace SystemService.DAL.Configurations.Debate
             builder.Property(e => e.Difficulty).HasMaxLength(50);
             builder.Property(e => e.EnableRag).HasDefaultValue(true);
 
+            builder.Property(e => e.IsPaused).HasDefaultValue(false);
+            builder.Property(e => e.AbandonmentType)
+                   .HasConversion<string>()
+                   .HasMaxLength(40)
+                   .HasDefaultValue(SystemService.DAL.Entities.Debate.Enums.AbandonmentConditionType.None);
+            builder.Property(e => e.AbandonmentTargetSide)
+                   .HasConversion<string>()
+                   .HasMaxLength(10);
+            builder.Property(e => e.CompletionReason)
+                   .HasConversion<string>()
+                   .HasMaxLength(40)
+                   .HasDefaultValue(SystemService.DAL.Entities.Debate.Enums.MatchCompletionReason.None);
+            builder.Property(e => e.WinnerSide)
+                   .HasConversion<string>()
+                   .HasMaxLength(10);
+            builder.Property(e => e.EndReason).HasMaxLength(500);
+
             builder.Ignore(e => e.TurnTimeLimitSeconds);
 
             builder.HasOne(e => e.Topic)

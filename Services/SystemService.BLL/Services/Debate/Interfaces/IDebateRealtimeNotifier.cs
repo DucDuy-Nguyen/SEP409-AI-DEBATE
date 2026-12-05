@@ -27,6 +27,16 @@ namespace SystemService.BLL.Services.Debate.Interfaces
         /// so both teammates hang up together whatever their own clocks say.
         /// </summary>
         void ScheduleTeamCallEnd(int sessionId, int roundNumber, DateTime endsAtUtc);
+
+        Task NotifyPlayerDisconnectedAsync(int sessionId, object payload, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        Task NotifyPlayerReconnectedAsync(int sessionId, object payload, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        Task NotifyPlayerLeftMatchAsync(int sessionId, object payload, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        Task NotifyRoomHostChangedAsync(int sessionId, object payload, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        Task NotifyAbandonmentCountdownUpdatedAsync(int sessionId, object payload, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        Task NotifyMatchPausedAsync(int sessionId, object payload, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        Task NotifyMatchResumedAsync(int sessionId, object payload, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        Task NotifyMatchForfeitedAsync(int sessionId, object payload, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        Task NotifyMatchCancelledAsync(int sessionId, object payload, CancellationToken cancellationToken = default) => Task.CompletedTask;
     }
 }
 

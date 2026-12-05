@@ -1,0 +1,602 @@
+<?xml version="1.0" encoding="utf-8"?>
+<mxfile host="app.diagrams.net" modified="2026-12-04T01:20:00.000Z" agent="Antigravity" version="24.7.17" type="device">
+  <diagram id="sys-arch-standard" name="1. System Architecture (Standard)">
+    <mxGraphModel dx="1700" dy="1100" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="2240" pageHeight="1390" math="0" shadow="0">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+        <mxCell id="title" value="AI DEBATE PRACTICE PLATFORM (ADPP) — SYSTEM ARCHITECTURE" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;rounded=0;fontFamily=Arial;fontSize=21;fontStyle=1;fontColor=#0F172A;" vertex="1" parent="1">
+          <mxGeometry x="50" y="16" width="1500" height="36" as="geometry"/>
+        </mxCell>
+        <mxCell id="band_client" value="Client Layer" style="rounded=1;arcSize=3;whiteSpace=wrap;html=1;fillColor=#EFF6FF;strokeColor=#93C5FD;strokeWidth=1.2;verticalAlign=top;align=left;spacingTop=8;spacingLeft=14;fontFamily=Arial;fontSize=13;fontStyle=1;fontColor=#1E293B;" vertex="1" parent="1">
+          <mxGeometry x="50" y="68" width="2140" height="122" as="geometry"/>
+        </mxCell>
+        <mxCell id="band_gw" value="API Gateway Layer" style="rounded=1;arcSize=3;whiteSpace=wrap;html=1;fillColor=#F0FDF4;strokeColor=#86EFAC;strokeWidth=1.2;verticalAlign=top;align=left;spacingTop=8;spacingLeft=14;fontFamily=Arial;fontSize=13;fontStyle=1;fontColor=#1E293B;" vertex="1" parent="1">
+          <mxGeometry x="50" y="222" width="2140" height="118" as="geometry"/>
+        </mxCell>
+        <mxCell id="band_app" value="Application Services Layer" style="rounded=1;arcSize=3;whiteSpace=wrap;html=1;fillColor=#FFF7ED;strokeColor=#FDBA74;strokeWidth=1.2;verticalAlign=top;align=left;spacingTop=8;spacingLeft=14;fontFamily=Arial;fontSize=13;fontStyle=1;fontColor=#1E293B;" vertex="1" parent="1">
+          <mxGeometry x="50" y="385" width="2140" height="455" as="geometry"/>
+        </mxCell>
+        <mxCell id="band_data" value="Data Layer" style="rounded=1;arcSize=3;whiteSpace=wrap;html=1;fillColor=#F5F3FF;strokeColor=#C4B5FD;strokeWidth=1.2;verticalAlign=top;align=left;spacingTop=8;spacingLeft=14;fontFamily=Arial;fontSize=13;fontStyle=1;fontColor=#1E293B;" vertex="1" parent="1">
+          <mxGeometry x="50" y="890" width="2140" height="185" as="geometry"/>
+        </mxCell>
+        <mxCell id="band_ext" value="External Services Layer" style="rounded=1;arcSize=3;whiteSpace=wrap;html=1;fillColor=#F8FAFC;strokeColor=#CBD5E1;strokeWidth=1.2;verticalAlign=top;align=left;spacingTop=8;spacingLeft=14;fontFamily=Arial;fontSize=13;fontStyle=1;fontColor=#1E293B;" vertex="1" parent="1">
+          <mxGeometry x="50" y="1125" width="2140" height="175" as="geometry"/>
+        </mxCell>
+        <mxCell id="users" value="&lt;b&gt;Users&lt;/b&gt;&lt;br&gt;Debater · Organizer · Judge · Administrator" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#94A3B8;strokeWidth=1.5;fontFamily=Arial;fontSize=11.5;fontStyle=0;fontColor=#0F172A;verticalAlign=middle;align=center;" vertex="1" parent="1">
+          <mxGeometry x="100" y="108" width="350" height="62" as="geometry"/>
+        </mxCell>
+        <mxCell id="web_client" value="&lt;b&gt;Web Client (SPA)&lt;/b&gt;&lt;br&gt;React + Vite + TypeScript · SignalR &amp;amp; WebRTC Client" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#DBEAFE;strokeColor=#2563EB;strokeWidth=1.5;fontFamily=Arial;fontSize=12;fontStyle=0;fontColor=#0F172A;verticalAlign=middle;align=center;" vertex="1" parent="1">
+          <mxGeometry x="810" y="104" width="580" height="68" as="geometry"/>
+        </mxCell>
+        <mxCell id="client_note" value="&lt;i&gt;Runs in browser; communicates exclusively through API Gateway (HTTPS + JWT / WSS).&lt;/i&gt;" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;fontFamily=Arial;fontSize=11;fontColor=#475569;" vertex="1" parent="1">
+          <mxGeometry x="1440" y="112" width="680" height="52" as="geometry"/>
+        </mxCell>
+        <mxCell id="gateway" value="&lt;b&gt;API Gateway — YARP (ASP.NET Core 8 · Port :5000)&lt;/b&gt;&lt;br&gt;Reverse Proxy Routing · CORS · WebSocket / SignalR Pass-through · PayOS Webhook Entry" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#DCFCE7;strokeColor=#16A34A;strokeWidth=1.5;fontFamily=Arial;fontSize=12;fontStyle=0;fontColor=#0F172A;verticalAlign=middle;align=center;" vertex="1" parent="1">
+          <mxGeometry x="710" y="254" width="780" height="68" as="geometry"/>
+        </mxCell>
+        <mxCell id="sys_box" value="&lt;b&gt;SystemService (ASP.NET Core 8 · Port :5001)&lt;/b&gt; — Core Business Logic &amp;amp; Data Ownership" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#EA580C;strokeWidth=1.5;fontFamily=Arial;fontSize=12;fontStyle=0;fontColor=#0F172A;verticalAlign=top;align=center;spacingTop=10;" vertex="1" parent="1">
+          <mxGeometry x="85" y="425" width="790" height="390" as="geometry"/>
+        </mxCell>
+        <mxCell id="sys_auth" value="&lt;b&gt;Auth, Users &amp;amp; RBAC&lt;/b&gt;&lt;br&gt;JWT · Google OAuth · OTP" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#FFEDD5;strokeColor=#F97316;strokeWidth=1.5;fontFamily=Arial;fontSize=11;fontStyle=0;fontColor=#0F172A;verticalAlign=middle;align=center;" vertex="1" parent="1">
+          <mxGeometry x="110" y="475" width="235" height="68" as="geometry"/>
+        </mxCell>
+        <mxCell id="sys_debate" value="&lt;b&gt;Debate Sessions &amp;amp; Topics&lt;/b&gt;&lt;br&gt;AI · 1v1 P2P · 2v2 · Challenges" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#FFEDD5;strokeColor=#F97316;strokeWidth=1.5;fontFamily=Arial;fontSize=11;fontStyle=0;fontColor=#0F172A;verticalAlign=middle;align=center;" vertex="1" parent="1">
+          <mxGeometry x="362" y="475" width="235" height="68" as="geometry"/>
+        </mxCell>
+        <mxCell id="sys_comp" value="&lt;b&gt;Competition &amp;amp; Judging&lt;/b&gt;&lt;br&gt;Bracket · Matches · Certificates" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#FFEDD5;strokeColor=#F97316;strokeWidth=1.5;fontFamily=Arial;fontSize=11;fontStyle=0;fontColor=#0F172A;verticalAlign=middle;align=center;" vertex="1" parent="1">
+          <mxGeometry x="615" y="475" width="235" height="68" as="geometry"/>
+        </mxCell>
+        <mxCell id="sys_pkg" value="&lt;b&gt;Packages &amp;amp; PayOS&lt;/b&gt;&lt;br&gt;Service Packages · Entitlements" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#FFEDD5;strokeColor=#F97316;strokeWidth=1.5;fontFamily=Arial;fontSize=11;fontStyle=0;fontColor=#0F172A;verticalAlign=middle;align=center;" vertex="1" parent="1">
+          <mxGeometry x="110" y="563" width="235" height="68" as="geometry"/>
+        </mxCell>
+        <mxCell id="sys_admin" value="&lt;b&gt;Admin Review &amp;amp; Moderation&lt;/b&gt;&lt;br&gt;Approval · Hide/Block · Audit Logs" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#FFEDD5;strokeColor=#F97316;strokeWidth=1.5;fontFamily=Arial;fontSize=11;fontStyle=0;fontColor=#0F172A;verticalAlign=middle;align=center;" vertex="1" parent="1">
+          <mxGeometry x="362" y="563" width="235" height="68" as="geometry"/>
+        </mxCell>
+        <mxCell id="sys_terms" value="&lt;b&gt;Terms &amp;amp; Notifications&lt;/b&gt;&lt;br&gt;Terms Gate · Notification Center" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#FFEDD5;strokeColor=#F97316;strokeWidth=1.5;fontFamily=Arial;fontSize=11;fontStyle=0;fontColor=#0F172A;verticalAlign=middle;align=center;" vertex="1" parent="1">
+          <mxGeometry x="615" y="563" width="235" height="68" as="geometry"/>
+        </mxCell>
+        <mxCell id="sys_signalr" value="&lt;b&gt;SignalR Hub (DebateHub)&lt;/b&gt; — Real-time turns, timers, room sync &amp;amp; WebRTC signaling" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#FED7AA;strokeColor=#EA580C;strokeWidth=1.5;fontFamily=Arial;fontSize=11.5;fontStyle=0;fontColor=#0F172A;verticalAlign=middle;align=center;" vertex="1" parent="1">
+          <mxGeometry x="110" y="653" width="740" height="58" as="geometry"/>
+        </mxCell>
+        <mxCell id="sys_kb" value="&lt;b&gt;Evidence Bank &amp;amp; Knowledge Base Proxy&lt;/b&gt; — Saved evidence &amp;amp; FactBase orchestration" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#FFF7ED;strokeColor=#F97316;strokeWidth=1.5;fontFamily=Arial;fontSize=11;fontStyle=0;fontColor=#0F172A;verticalAlign=middle;align=center;" vertex="1" parent="1">
+          <mxGeometry x="110" y="731" width="740" height="58" as="geometry"/>
+        </mxCell>
+        <mxCell id="opp_box" value="&lt;b&gt;AI Opponent Service&lt;/b&gt;&lt;br&gt;Python · FastAPI · Port :8002" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#7C3AED;strokeWidth=1.5;fontFamily=Arial;fontSize=11.5;fontStyle=0;fontColor=#0F172A;verticalAlign=top;align=center;spacingTop=10;" vertex="1" parent="1">
+          <mxGeometry x="920" y="425" width="385" height="390" as="geometry"/>
+        </mxCell>
+        <mxCell id="opp_case" value="&lt;b&gt;Case Planning&lt;/b&gt;&lt;br&gt;Prep-time structured case outline" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#EDE9FE;strokeColor=#8B5CF6;strokeWidth=1.5;fontFamily=Arial;fontSize=11;fontStyle=0;fontColor=#0F172A;verticalAlign=middle;align=center;" vertex="1" parent="1">
+          <mxGeometry x="945" y="493" width="335" height="76" as="geometry"/>
+        </mxCell>
+        <mxCell id="opp_turn" value="&lt;b&gt;Turn Generation&lt;/b&gt;&lt;br&gt;Multi-speech rebuttal generation" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#EDE9FE;strokeColor=#8B5CF6;strokeWidth=1.5;fontFamily=Arial;fontSize=11;fontStyle=0;fontColor=#0F172A;verticalAlign=middle;align=center;" vertex="1" parent="1">
+          <mxGeometry x="945" y="593" width="335" height="76" as="geometry"/>
+        </mxCell>
+        <mxCell id="opp_stance" value="&lt;b&gt;Stance Reviewer&lt;/b&gt;&lt;br&gt;&lt;i&gt;gpt-oss-20b&lt;/i&gt; · enforces no side flip" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#EDE9FE;strokeColor=#8B5CF6;strokeWidth=1.5;fontFamily=Arial;fontSize=11;fontStyle=0;fontColor=#0F172A;verticalAlign=middle;align=center;" vertex="1" parent="1">
+          <mxGeometry x="945" y="693" width="335" height="76" as="geometry"/>
+        </mxCell>
+        <mxCell id="eval_box" value="&lt;b&gt;AI Evaluator Service&lt;/b&gt;&lt;br&gt;Python · FastAPI · Azure Container Apps (v2-rag)" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#7C3AED;strokeWidth=1.5;fontFamily=Arial;fontSize=11.5;fontStyle=0;fontColor=#0F172A;verticalAlign=top;align=center;spacingTop=10;" vertex="1" parent="1">
+          <mxGeometry x="1340" y="425" width="395" height="390" as="geometry"/>
+        </mxCell>
+        <mxCell id="eval_score" value="&lt;b&gt;Argument, Round &amp;amp; Session Scoring&lt;/b&gt;&lt;br&gt;5-criterion rubric · separated from generation" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#EDE9FE;strokeColor=#8B5CF6;strokeWidth=1.5;fontFamily=Arial;fontSize=11;fontStyle=0;fontColor=#0F172A;verticalAlign=middle;align=center;" vertex="1" parent="1">
+          <mxGeometry x="1365" y="493" width="345" height="76" as="geometry"/>
+        </mxCell>
+        <mxCell id="eval_hint" value="&lt;b&gt;Rebuttal Hints &amp;amp; Coaching&lt;/b&gt;&lt;br&gt;Live argument hints &amp;amp; improvement coaching" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#EDE9FE;strokeColor=#8B5CF6;strokeWidth=1.5;fontFamily=Arial;fontSize=11;fontStyle=0;fontColor=#0F172A;verticalAlign=middle;align=center;" vertex="1" parent="1">
+          <mxGeometry x="1365" y="593" width="345" height="76" as="geometry"/>
+        </mxCell>
+        <mxCell id="eval_rag" value="&lt;b&gt;RAG Fact-Checking Pipeline&lt;/b&gt;&lt;br&gt;Claim extraction · FactCard retrieval · Citation" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#EDE9FE;strokeColor=#8B5CF6;strokeWidth=1.5;fontFamily=Arial;fontSize=11;fontStyle=0;fontColor=#0F172A;verticalAlign=middle;align=center;" vertex="1" parent="1">
+          <mxGeometry x="1365" y="693" width="345" height="76" as="geometry"/>
+        </mxCell>
+        <mxCell id="mul_box" value="&lt;b&gt;AI Multimodal Service&lt;/b&gt;&lt;br&gt;Python · FastAPI · Port :8003" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#0D9488;strokeWidth=1.5;fontFamily=Arial;fontSize=11.5;fontStyle=0;fontColor=#0F172A;verticalAlign=top;align=center;spacingTop=10;" vertex="1" parent="1">
+          <mxGeometry x="1770" y="425" width="385" height="390" as="geometry"/>
+        </mxCell>
+        <mxCell id="mul_whisper" value="&lt;b&gt;Faster-Whisper STT&lt;/b&gt;&lt;br&gt;Vietnamese transcription · WPM &amp;amp; filler words" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#CCFBF1;strokeColor=#14B8A6;strokeWidth=1.5;fontFamily=Arial;fontSize=11;fontStyle=0;fontColor=#0F172A;verticalAlign=middle;align=center;" vertex="1" parent="1">
+          <mxGeometry x="1795" y="488" width="335" height="68" as="geometry"/>
+        </mxCell>
+        <mxCell id="mul_dg" value="&lt;b&gt;Deepgram Subtitles&lt;/b&gt;&lt;br&gt;Real-time WebSocket live captions" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#CCFBF1;strokeColor=#14B8A6;strokeWidth=1.5;fontFamily=Arial;fontSize=11;fontStyle=0;fontColor=#0F172A;verticalAlign=middle;align=center;" vertex="1" parent="1">
+          <mxGeometry x="1795" y="571" width="335" height="68" as="geometry"/>
+        </mxCell>
+        <mxCell id="mul_tts" value="&lt;b&gt;Azure AI Speech TTS&lt;/b&gt;&lt;br&gt;Neural Vietnamese voice for AI opponent" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#CCFBF1;strokeColor=#14B8A6;strokeWidth=1.5;fontFamily=Arial;fontSize=11;fontStyle=0;fontColor=#0F172A;verticalAlign=middle;align=center;" vertex="1" parent="1">
+          <mxGeometry x="1795" y="654" width="335" height="68" as="geometry"/>
+        </mxCell>
+        <mxCell id="mul_vision" value="&lt;b&gt;YuNet + DeepFace&lt;/b&gt;&lt;br&gt;Face detection &amp;amp; 7-emotion delivery analysis" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#CCFBF1;strokeColor=#14B8A6;strokeWidth=1.5;fontFamily=Arial;fontSize=11;fontStyle=0;fontColor=#0F172A;verticalAlign=middle;align=center;" vertex="1" parent="1">
+          <mxGeometry x="1795" y="737" width="335" height="64" as="geometry"/>
+        </mxCell>
+        <mxCell id="db_sql" value="&lt;b&gt;Azure SQL Server&lt;/b&gt;&lt;br&gt;DebatePracticePlatformDB&lt;br&gt;Users · Debates · Competitions · Packages" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=14;fillColor=#EDE9FE;strokeColor=#7C3AED;strokeWidth=1.5;fontFamily=Arial;fontSize=11.5;fontColor=#0F172A;" vertex="1" parent="1">
+          <mxGeometry x="310" y="930" width="340" height="120" as="geometry"/>
+        </mxCell>
+        <mxCell id="db_pg16" value="&lt;b&gt;PostgreSQL 16 (:5433)&lt;/b&gt;&lt;br&gt;AI Opponent &amp;amp; Eval DB&lt;br&gt;Case Plans · Turns · Eval Logs" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=14;fillColor=#EDE9FE;strokeColor=#7C3AED;strokeWidth=1.5;fontFamily=Arial;fontSize=11.5;fontColor=#0F172A;" vertex="1" parent="1">
+          <mxGeometry x="960" y="930" width="310" height="120" as="geometry"/>
+        </mxCell>
+        <mxCell id="db_pgvec" value="&lt;b&gt;PostgreSQL + pgvector&lt;/b&gt;&lt;br&gt;(Azure / :5434)&lt;br&gt;KnowledgeSource · FactCard Vectors" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=14;fillColor=#EDE9FE;strokeColor=#7C3AED;strokeWidth=1.5;fontFamily=Arial;fontSize=11.5;fontColor=#0F172A;" vertex="1" parent="1">
+          <mxGeometry x="1380" y="930" width="320" height="120" as="geometry"/>
+        </mxCell>
+        <mxCell id="ext_payos" value="&lt;b&gt;PayOS&lt;/b&gt;&lt;br&gt;Payment Links &amp;amp; HMAC Webhook" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#64748B;strokeWidth=1.5;fontFamily=Arial;fontSize=11.5;fontStyle=0;fontColor=#0F172A;verticalAlign=middle;align=center;" vertex="1" parent="1">
+          <mxGeometry x="110" y="1175" width="300" height="82" as="geometry"/>
+        </mxCell>
+        <mxCell id="ext_google" value="&lt;b&gt;Google OAuth &amp;amp; SMTP&lt;/b&gt;&lt;br&gt;OAuth Login · OTP Emails" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#64748B;strokeWidth=1.5;fontFamily=Arial;fontSize=11.5;fontStyle=0;fontColor=#0F172A;verticalAlign=middle;align=center;" vertex="1" parent="1">
+          <mxGeometry x="470" y="1175" width="300" height="82" as="geometry"/>
+        </mxCell>
+        <mxCell id="ext_groq" value="&lt;b&gt;Groq&lt;/b&gt;&lt;br&gt;LLM Inference API" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#64748B;strokeWidth=1.5;fontFamily=Arial;fontSize=11.5;fontStyle=0;fontColor=#0F172A;verticalAlign=middle;align=center;" vertex="1" parent="1">
+          <mxGeometry x="1080" y="1175" width="340" height="82" as="geometry"/>
+        </mxCell>
+        <mxCell id="ext_tts" value="&lt;b&gt;Azure AI Speech&lt;/b&gt;&lt;br&gt;Neural Text-to-Speech" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#64748B;strokeWidth=1.5;fontFamily=Arial;fontSize=11.5;fontStyle=0;fontColor=#0F172A;verticalAlign=middle;align=center;" vertex="1" parent="1">
+          <mxGeometry x="1560" y="1175" width="265" height="82" as="geometry"/>
+        </mxCell>
+        <mxCell id="ext_dg" value="&lt;b&gt;Deepgram&lt;/b&gt;&lt;br&gt;Realtime Speech-to-Text" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#64748B;strokeWidth=1.5;fontFamily=Arial;fontSize=11.5;fontStyle=0;fontColor=#0F172A;verticalAlign=middle;align=center;" vertex="1" parent="1">
+          <mxGeometry x="1875" y="1175" width="265" height="82" as="geometry"/>
+        </mxCell>
+        <mxCell id="e_u_web" value="Browser" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#2563EB;strokeWidth=1.25;endArrow=classic;endFill=1;fontFamily=Arial;fontSize=10;fontColor=#0F172A;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="users" target="web_client">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e_web_gw" value="HTTPS + JWT / SignalR (WSS)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#16A34A;strokeWidth=1.25;endArrow=classic;endFill=1;fontFamily=Arial;fontSize=10;fontColor=#0F172A;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="web_client" target="gateway">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e_gw_sys" value="HTTP / SignalR" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#EA580C;strokeWidth=1.25;endArrow=classic;endFill=1;fontFamily=Arial;fontSize=10;fontColor=#0F172A;labelBackgroundColor=#FFFFFF;exitX=0.15;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="gateway" target="sys_box">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="827" y="358"/>
+              <mxPoint x="480" y="358"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_gw_opp" value="HTTP (/api/opponent)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#7C3AED;strokeWidth=1.25;endArrow=classic;endFill=1;fontFamily=Arial;fontSize=10;fontColor=#0F172A;labelBackgroundColor=#FFFFFF;exitX=0.45;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="gateway" target="opp_box">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1061" y="358"/>
+              <mxPoint x="1112" y="358"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_gw_eval" value="HTTPS (/api/evaluate, /coaching)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#7C3AED;strokeWidth=1.25;endArrow=classic;endFill=1;fontFamily=Arial;fontSize=10;fontColor=#0F172A;labelBackgroundColor=#FFFFFF;exitX=0.7;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="gateway" target="eval_box">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1256" y="358"/>
+              <mxPoint x="1537" y="358"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_gw_mul" value="HTTP / WSS (/api/multimodal)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#0D9488;strokeWidth=1.25;endArrow=classic;endFill=1;fontFamily=Arial;fontSize=10;fontColor=#0F172A;labelBackgroundColor=#FFFFFF;exitX=0.92;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="gateway" target="mul_box">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1427" y="358"/>
+              <mxPoint x="1962" y="358"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_sys_opp" value="Internal HTTP" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#7C3AED;strokeWidth=1.25;endArrow=classic;endFill=1;fontFamily=Arial;fontSize=10;fontColor=#0F172A;labelBackgroundColor=#FFFFFF;dashed=1;dashPattern=5 3;exitX=1;exitY=0.15;exitDx=0;exitDy=0;entryX=0;entryY=0.15;entryDx=0;entryDy=0;" edge="1" parent="1" source="sys_box" target="opp_box">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e_sys_eval" value="Internal HTTPS (Scoring / RAG)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#7C3AED;strokeWidth=1.25;endArrow=classic;endFill=1;fontFamily=Arial;fontSize=10;fontColor=#0F172A;labelBackgroundColor=#FFFFFF;dashed=1;dashPattern=5 3;exitX=0.92;exitY=0;exitDx=0;exitDy=0;entryX=0.2;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="sys_box" target="eval_box">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="812" y="404"/>
+              <mxPoint x="1419" y="404"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_sys_sql" value="EF Core (TDS)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#7C3AED;strokeWidth=1.25;endArrow=classic;endFill=1;fontFamily=Arial;fontSize=10;fontColor=#0F172A;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="sys_box" target="db_sql">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e_opp_pg" value="SQLAlchemy" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#7C3AED;strokeWidth=1.25;endArrow=classic;endFill=1;fontFamily=Arial;fontSize=10;fontColor=#0F172A;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="opp_box" target="db_pg16">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e_eval_vec" value="pgvector" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#7C3AED;strokeWidth=1.25;endArrow=classic;endFill=1;fontFamily=Arial;fontSize=10;fontColor=#0F172A;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="eval_box" target="db_pgvec">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e_sys_payos" value="HTTPS Payment API" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#0F766E;strokeWidth=1.25;endArrow=classic;endFill=1;fontFamily=Arial;fontSize=10;fontColor=#0F172A;labelBackgroundColor=#FFFFFF;exitX=0.15;exitY=1;exitDx=0;exitDy=0;entryX=0.35;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="sys_box" target="ext_payos">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="203" y="1100"/>
+              <mxPoint x="215" y="1100"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_payos_gw" value="Signed Webhook (HMAC)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#DC2626;strokeWidth=1.25;endArrow=classic;endFill=1;fontFamily=Arial;fontSize=10;fontColor=#0F172A;labelBackgroundColor=#FFFFFF;dashed=1;dashPattern=5 3;exitX=0;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="ext_payos" target="gateway">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="28" y="1216"/>
+              <mxPoint x="28" y="288"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_sys_google" value="OAuth / SMTP" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#475569;strokeWidth=1.25;endArrow=classic;endFill=1;fontFamily=Arial;fontSize=10;fontColor=#0F172A;labelBackgroundColor=#FFFFFF;exitX=0.75;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="sys_box" target="ext_google">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="677" y="858"/>
+              <mxPoint x="710" y="858"/>
+              <mxPoint x="710" y="1100"/>
+              <mxPoint x="620" y="1100"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_opp_groq" value="HTTPS Prompts" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#475569;strokeWidth=1.25;endArrow=classic;endFill=1;fontFamily=Arial;fontSize=10;fontColor=#0F172A;labelBackgroundColor=#FFFFFF;exitX=0.85;exitY=1;exitDx=0;exitDy=0;entryX=0.3;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="opp_box" target="ext_groq">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1247" y="868"/>
+              <mxPoint x="1320" y="868"/>
+              <mxPoint x="1320" y="1100"/>
+              <mxPoint x="1182" y="1100"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_eval_groq" value="HTTPS Prompts" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#475569;strokeWidth=1.25;endArrow=classic;endFill=1;fontFamily=Arial;fontSize=10;fontColor=#0F172A;labelBackgroundColor=#FFFFFF;exitX=0.1;exitY=1;exitDx=0;exitDy=0;entryX=0.7;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="eval_box" target="ext_groq">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1379" y="868"/>
+              <mxPoint x="1345" y="868"/>
+              <mxPoint x="1345" y="1100"/>
+              <mxPoint x="1318" y="1100"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_mul_tts" value="HTTPS (TTS)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#0D9488;strokeWidth=1.25;endArrow=classic;endFill=1;fontFamily=Arial;fontSize=10;fontColor=#0F172A;labelBackgroundColor=#FFFFFF;exitX=0.25;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="mul_box" target="ext_tts">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1866" y="1100"/>
+              <mxPoint x="1692" y="1100"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_mul_dg" value="WSS (Live STT)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#0D9488;strokeWidth=1.25;endArrow=classic;endFill=1;fontFamily=Arial;fontSize=10;fontColor=#0F172A;labelBackgroundColor=#FFFFFF;exitX=0.75;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="mul_box" target="ext_dg">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="2058" y="1100"/>
+              <mxPoint x="2007" y="1100"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="sys-arch-req-res" name="2. System Architecture (Req &amp; Res Split)">
+    <mxGraphModel dx="1700" dy="1100" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="2240" pageHeight="1390" math="0" shadow="0">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+        <mxCell id="title" value="AI DEBATE PRACTICE PLATFORM (ADPP) — SYSTEM ARCHITECTURE — REQUEST &amp; RESPONSE FLOWS" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;rounded=0;fontFamily=Arial;fontSize=21;fontStyle=1;fontColor=#0F172A;" vertex="1" parent="1">
+          <mxGeometry x="50" y="16" width="1500" height="36" as="geometry"/>
+        </mxCell>
+        <mxCell id="band_client" value="Client Layer" style="rounded=1;arcSize=3;whiteSpace=wrap;html=1;fillColor=#EFF6FF;strokeColor=#93C5FD;strokeWidth=1.2;verticalAlign=top;align=left;spacingTop=8;spacingLeft=14;fontFamily=Arial;fontSize=13;fontStyle=1;fontColor=#1E293B;" vertex="1" parent="1">
+          <mxGeometry x="50" y="68" width="2140" height="122" as="geometry"/>
+        </mxCell>
+        <mxCell id="band_gw" value="API Gateway Layer" style="rounded=1;arcSize=3;whiteSpace=wrap;html=1;fillColor=#F0FDF4;strokeColor=#86EFAC;strokeWidth=1.2;verticalAlign=top;align=left;spacingTop=8;spacingLeft=14;fontFamily=Arial;fontSize=13;fontStyle=1;fontColor=#1E293B;" vertex="1" parent="1">
+          <mxGeometry x="50" y="222" width="2140" height="118" as="geometry"/>
+        </mxCell>
+        <mxCell id="band_app" value="Application Services Layer" style="rounded=1;arcSize=3;whiteSpace=wrap;html=1;fillColor=#FFF7ED;strokeColor=#FDBA74;strokeWidth=1.2;verticalAlign=top;align=left;spacingTop=8;spacingLeft=14;fontFamily=Arial;fontSize=13;fontStyle=1;fontColor=#1E293B;" vertex="1" parent="1">
+          <mxGeometry x="50" y="385" width="2140" height="455" as="geometry"/>
+        </mxCell>
+        <mxCell id="band_data" value="Data Layer" style="rounded=1;arcSize=3;whiteSpace=wrap;html=1;fillColor=#F5F3FF;strokeColor=#C4B5FD;strokeWidth=1.2;verticalAlign=top;align=left;spacingTop=8;spacingLeft=14;fontFamily=Arial;fontSize=13;fontStyle=1;fontColor=#1E293B;" vertex="1" parent="1">
+          <mxGeometry x="50" y="890" width="2140" height="185" as="geometry"/>
+        </mxCell>
+        <mxCell id="band_ext" value="External Services Layer" style="rounded=1;arcSize=3;whiteSpace=wrap;html=1;fillColor=#F8FAFC;strokeColor=#CBD5E1;strokeWidth=1.2;verticalAlign=top;align=left;spacingTop=8;spacingLeft=14;fontFamily=Arial;fontSize=13;fontStyle=1;fontColor=#1E293B;" vertex="1" parent="1">
+          <mxGeometry x="50" y="1125" width="2140" height="175" as="geometry"/>
+        </mxCell>
+        <mxCell id="users" value="&lt;b&gt;Users&lt;/b&gt;&lt;br&gt;Debater · Organizer · Judge · Administrator" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#94A3B8;strokeWidth=1.5;fontFamily=Arial;fontSize=11.5;fontStyle=0;fontColor=#0F172A;verticalAlign=middle;align=center;" vertex="1" parent="1">
+          <mxGeometry x="100" y="108" width="350" height="62" as="geometry"/>
+        </mxCell>
+        <mxCell id="web_client" value="&lt;b&gt;Web Client (SPA)&lt;/b&gt;&lt;br&gt;React + Vite + TypeScript · SignalR &amp;amp; WebRTC Client" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#DBEAFE;strokeColor=#2563EB;strokeWidth=1.5;fontFamily=Arial;fontSize=12;fontStyle=0;fontColor=#0F172A;verticalAlign=middle;align=center;" vertex="1" parent="1">
+          <mxGeometry x="810" y="104" width="580" height="68" as="geometry"/>
+        </mxCell>
+        <mxCell id="client_note" value="&lt;i&gt;Runs in browser; communicates exclusively through API Gateway (HTTPS + JWT / WSS).&lt;/i&gt;" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;fontFamily=Arial;fontSize=11;fontColor=#475569;" vertex="1" parent="1">
+          <mxGeometry x="1440" y="112" width="680" height="52" as="geometry"/>
+        </mxCell>
+        <mxCell id="gateway" value="&lt;b&gt;API Gateway — YARP (ASP.NET Core 8 · Port :5000)&lt;/b&gt;&lt;br&gt;Reverse Proxy Routing · CORS · WebSocket / SignalR Pass-through · PayOS Webhook Entry" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#DCFCE7;strokeColor=#16A34A;strokeWidth=1.5;fontFamily=Arial;fontSize=12;fontStyle=0;fontColor=#0F172A;verticalAlign=middle;align=center;" vertex="1" parent="1">
+          <mxGeometry x="710" y="254" width="780" height="68" as="geometry"/>
+        </mxCell>
+        <mxCell id="sys_box" value="&lt;b&gt;SystemService (ASP.NET Core 8 · Port :5001)&lt;/b&gt; — Core Business Logic &amp;amp; Data Ownership" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#EA580C;strokeWidth=1.5;fontFamily=Arial;fontSize=12;fontStyle=0;fontColor=#0F172A;verticalAlign=top;align=center;spacingTop=10;" vertex="1" parent="1">
+          <mxGeometry x="85" y="425" width="790" height="390" as="geometry"/>
+        </mxCell>
+        <mxCell id="sys_auth" value="&lt;b&gt;Auth, Users &amp;amp; RBAC&lt;/b&gt;&lt;br&gt;JWT · Google OAuth · OTP" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#FFEDD5;strokeColor=#F97316;strokeWidth=1.5;fontFamily=Arial;fontSize=11;fontStyle=0;fontColor=#0F172A;verticalAlign=middle;align=center;" vertex="1" parent="1">
+          <mxGeometry x="110" y="475" width="235" height="68" as="geometry"/>
+        </mxCell>
+        <mxCell id="sys_debate" value="&lt;b&gt;Debate Sessions &amp;amp; Topics&lt;/b&gt;&lt;br&gt;AI · 1v1 P2P · 2v2 · Challenges" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#FFEDD5;strokeColor=#F97316;strokeWidth=1.5;fontFamily=Arial;fontSize=11;fontStyle=0;fontColor=#0F172A;verticalAlign=middle;align=center;" vertex="1" parent="1">
+          <mxGeometry x="362" y="475" width="235" height="68" as="geometry"/>
+        </mxCell>
+        <mxCell id="sys_comp" value="&lt;b&gt;Competition &amp;amp; Judging&lt;/b&gt;&lt;br&gt;Bracket · Matches · Certificates" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#FFEDD5;strokeColor=#F97316;strokeWidth=1.5;fontFamily=Arial;fontSize=11;fontStyle=0;fontColor=#0F172A;verticalAlign=middle;align=center;" vertex="1" parent="1">
+          <mxGeometry x="615" y="475" width="235" height="68" as="geometry"/>
+        </mxCell>
+        <mxCell id="sys_pkg" value="&lt;b&gt;Packages &amp;amp; PayOS&lt;/b&gt;&lt;br&gt;Service Packages · Entitlements" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#FFEDD5;strokeColor=#F97316;strokeWidth=1.5;fontFamily=Arial;fontSize=11;fontStyle=0;fontColor=#0F172A;verticalAlign=middle;align=center;" vertex="1" parent="1">
+          <mxGeometry x="110" y="563" width="235" height="68" as="geometry"/>
+        </mxCell>
+        <mxCell id="sys_admin" value="&lt;b&gt;Admin Review &amp;amp; Moderation&lt;/b&gt;&lt;br&gt;Approval · Hide/Block · Audit Logs" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#FFEDD5;strokeColor=#F97316;strokeWidth=1.5;fontFamily=Arial;fontSize=11;fontStyle=0;fontColor=#0F172A;verticalAlign=middle;align=center;" vertex="1" parent="1">
+          <mxGeometry x="362" y="563" width="235" height="68" as="geometry"/>
+        </mxCell>
+        <mxCell id="sys_terms" value="&lt;b&gt;Terms &amp;amp; Notifications&lt;/b&gt;&lt;br&gt;Terms Gate · Notification Center" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#FFEDD5;strokeColor=#F97316;strokeWidth=1.5;fontFamily=Arial;fontSize=11;fontStyle=0;fontColor=#0F172A;verticalAlign=middle;align=center;" vertex="1" parent="1">
+          <mxGeometry x="615" y="563" width="235" height="68" as="geometry"/>
+        </mxCell>
+        <mxCell id="sys_signalr" value="&lt;b&gt;SignalR Hub (DebateHub)&lt;/b&gt; — Real-time turns, timers, room sync &amp;amp; WebRTC signaling" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#FED7AA;strokeColor=#EA580C;strokeWidth=1.5;fontFamily=Arial;fontSize=11.5;fontStyle=0;fontColor=#0F172A;verticalAlign=middle;align=center;" vertex="1" parent="1">
+          <mxGeometry x="110" y="653" width="740" height="58" as="geometry"/>
+        </mxCell>
+        <mxCell id="sys_kb" value="&lt;b&gt;Evidence Bank &amp;amp; Knowledge Base Proxy&lt;/b&gt; — Saved evidence &amp;amp; FactBase orchestration" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#FFF7ED;strokeColor=#F97316;strokeWidth=1.5;fontFamily=Arial;fontSize=11;fontStyle=0;fontColor=#0F172A;verticalAlign=middle;align=center;" vertex="1" parent="1">
+          <mxGeometry x="110" y="731" width="740" height="58" as="geometry"/>
+        </mxCell>
+        <mxCell id="opp_box" value="&lt;b&gt;AI Opponent Service&lt;/b&gt;&lt;br&gt;Python · FastAPI · Port :8002" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#7C3AED;strokeWidth=1.5;fontFamily=Arial;fontSize=11.5;fontStyle=0;fontColor=#0F172A;verticalAlign=top;align=center;spacingTop=10;" vertex="1" parent="1">
+          <mxGeometry x="920" y="425" width="385" height="390" as="geometry"/>
+        </mxCell>
+        <mxCell id="opp_case" value="&lt;b&gt;Case Planning&lt;/b&gt;&lt;br&gt;Prep-time structured case outline" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#EDE9FE;strokeColor=#8B5CF6;strokeWidth=1.5;fontFamily=Arial;fontSize=11;fontStyle=0;fontColor=#0F172A;verticalAlign=middle;align=center;" vertex="1" parent="1">
+          <mxGeometry x="945" y="493" width="335" height="76" as="geometry"/>
+        </mxCell>
+        <mxCell id="opp_turn" value="&lt;b&gt;Turn Generation&lt;/b&gt;&lt;br&gt;Multi-speech rebuttal generation" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#EDE9FE;strokeColor=#8B5CF6;strokeWidth=1.5;fontFamily=Arial;fontSize=11;fontStyle=0;fontColor=#0F172A;verticalAlign=middle;align=center;" vertex="1" parent="1">
+          <mxGeometry x="945" y="593" width="335" height="76" as="geometry"/>
+        </mxCell>
+        <mxCell id="opp_stance" value="&lt;b&gt;Stance Reviewer&lt;/b&gt;&lt;br&gt;&lt;i&gt;gpt-oss-20b&lt;/i&gt; · enforces no side flip" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#EDE9FE;strokeColor=#8B5CF6;strokeWidth=1.5;fontFamily=Arial;fontSize=11;fontStyle=0;fontColor=#0F172A;verticalAlign=middle;align=center;" vertex="1" parent="1">
+          <mxGeometry x="945" y="693" width="335" height="76" as="geometry"/>
+        </mxCell>
+        <mxCell id="eval_box" value="&lt;b&gt;AI Evaluator Service&lt;/b&gt;&lt;br&gt;Python · FastAPI · Azure Container Apps (v2-rag)" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#7C3AED;strokeWidth=1.5;fontFamily=Arial;fontSize=11.5;fontStyle=0;fontColor=#0F172A;verticalAlign=top;align=center;spacingTop=10;" vertex="1" parent="1">
+          <mxGeometry x="1340" y="425" width="395" height="390" as="geometry"/>
+        </mxCell>
+        <mxCell id="eval_score" value="&lt;b&gt;Argument, Round &amp;amp; Session Scoring&lt;/b&gt;&lt;br&gt;5-criterion rubric · separated from generation" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#EDE9FE;strokeColor=#8B5CF6;strokeWidth=1.5;fontFamily=Arial;fontSize=11;fontStyle=0;fontColor=#0F172A;verticalAlign=middle;align=center;" vertex="1" parent="1">
+          <mxGeometry x="1365" y="493" width="345" height="76" as="geometry"/>
+        </mxCell>
+        <mxCell id="eval_hint" value="&lt;b&gt;Rebuttal Hints &amp;amp; Coaching&lt;/b&gt;&lt;br&gt;Live argument hints &amp;amp; improvement coaching" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#EDE9FE;strokeColor=#8B5CF6;strokeWidth=1.5;fontFamily=Arial;fontSize=11;fontStyle=0;fontColor=#0F172A;verticalAlign=middle;align=center;" vertex="1" parent="1">
+          <mxGeometry x="1365" y="593" width="345" height="76" as="geometry"/>
+        </mxCell>
+        <mxCell id="eval_rag" value="&lt;b&gt;RAG Fact-Checking Pipeline&lt;/b&gt;&lt;br&gt;Claim extraction · FactCard retrieval · Citation" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#EDE9FE;strokeColor=#8B5CF6;strokeWidth=1.5;fontFamily=Arial;fontSize=11;fontStyle=0;fontColor=#0F172A;verticalAlign=middle;align=center;" vertex="1" parent="1">
+          <mxGeometry x="1365" y="693" width="345" height="76" as="geometry"/>
+        </mxCell>
+        <mxCell id="mul_box" value="&lt;b&gt;AI Multimodal Service&lt;/b&gt;&lt;br&gt;Python · FastAPI · Port :8003" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#0D9488;strokeWidth=1.5;fontFamily=Arial;fontSize=11.5;fontStyle=0;fontColor=#0F172A;verticalAlign=top;align=center;spacingTop=10;" vertex="1" parent="1">
+          <mxGeometry x="1770" y="425" width="385" height="390" as="geometry"/>
+        </mxCell>
+        <mxCell id="mul_whisper" value="&lt;b&gt;Faster-Whisper STT&lt;/b&gt;&lt;br&gt;Vietnamese transcription · WPM &amp;amp; filler words" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#CCFBF1;strokeColor=#14B8A6;strokeWidth=1.5;fontFamily=Arial;fontSize=11;fontStyle=0;fontColor=#0F172A;verticalAlign=middle;align=center;" vertex="1" parent="1">
+          <mxGeometry x="1795" y="488" width="335" height="68" as="geometry"/>
+        </mxCell>
+        <mxCell id="mul_dg" value="&lt;b&gt;Deepgram Subtitles&lt;/b&gt;&lt;br&gt;Real-time WebSocket live captions" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#CCFBF1;strokeColor=#14B8A6;strokeWidth=1.5;fontFamily=Arial;fontSize=11;fontStyle=0;fontColor=#0F172A;verticalAlign=middle;align=center;" vertex="1" parent="1">
+          <mxGeometry x="1795" y="571" width="335" height="68" as="geometry"/>
+        </mxCell>
+        <mxCell id="mul_tts" value="&lt;b&gt;Azure AI Speech TTS&lt;/b&gt;&lt;br&gt;Neural Vietnamese voice for AI opponent" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#CCFBF1;strokeColor=#14B8A6;strokeWidth=1.5;fontFamily=Arial;fontSize=11;fontStyle=0;fontColor=#0F172A;verticalAlign=middle;align=center;" vertex="1" parent="1">
+          <mxGeometry x="1795" y="654" width="335" height="68" as="geometry"/>
+        </mxCell>
+        <mxCell id="mul_vision" value="&lt;b&gt;YuNet + DeepFace&lt;/b&gt;&lt;br&gt;Face detection &amp;amp; 7-emotion delivery analysis" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#CCFBF1;strokeColor=#14B8A6;strokeWidth=1.5;fontFamily=Arial;fontSize=11;fontStyle=0;fontColor=#0F172A;verticalAlign=middle;align=center;" vertex="1" parent="1">
+          <mxGeometry x="1795" y="737" width="335" height="64" as="geometry"/>
+        </mxCell>
+        <mxCell id="db_sql" value="&lt;b&gt;Azure SQL Server&lt;/b&gt;&lt;br&gt;DebatePracticePlatformDB&lt;br&gt;Users · Debates · Competitions · Packages" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=14;fillColor=#EDE9FE;strokeColor=#7C3AED;strokeWidth=1.5;fontFamily=Arial;fontSize=11.5;fontColor=#0F172A;" vertex="1" parent="1">
+          <mxGeometry x="310" y="930" width="340" height="120" as="geometry"/>
+        </mxCell>
+        <mxCell id="db_pg16" value="&lt;b&gt;PostgreSQL 16 (:5433)&lt;/b&gt;&lt;br&gt;AI Opponent &amp;amp; Eval DB&lt;br&gt;Case Plans · Turns · Eval Logs" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=14;fillColor=#EDE9FE;strokeColor=#7C3AED;strokeWidth=1.5;fontFamily=Arial;fontSize=11.5;fontColor=#0F172A;" vertex="1" parent="1">
+          <mxGeometry x="960" y="930" width="310" height="120" as="geometry"/>
+        </mxCell>
+        <mxCell id="db_pgvec" value="&lt;b&gt;PostgreSQL + pgvector&lt;/b&gt;&lt;br&gt;(Azure / :5434)&lt;br&gt;KnowledgeSource · FactCard Vectors" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=14;fillColor=#EDE9FE;strokeColor=#7C3AED;strokeWidth=1.5;fontFamily=Arial;fontSize=11.5;fontColor=#0F172A;" vertex="1" parent="1">
+          <mxGeometry x="1380" y="930" width="320" height="120" as="geometry"/>
+        </mxCell>
+        <mxCell id="ext_payos" value="&lt;b&gt;PayOS&lt;/b&gt;&lt;br&gt;Payment Links &amp;amp; HMAC Webhook" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#64748B;strokeWidth=1.5;fontFamily=Arial;fontSize=11.5;fontStyle=0;fontColor=#0F172A;verticalAlign=middle;align=center;" vertex="1" parent="1">
+          <mxGeometry x="110" y="1175" width="300" height="82" as="geometry"/>
+        </mxCell>
+        <mxCell id="ext_google" value="&lt;b&gt;Google OAuth &amp;amp; SMTP&lt;/b&gt;&lt;br&gt;OAuth Login · OTP Emails" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#64748B;strokeWidth=1.5;fontFamily=Arial;fontSize=11.5;fontStyle=0;fontColor=#0F172A;verticalAlign=middle;align=center;" vertex="1" parent="1">
+          <mxGeometry x="470" y="1175" width="300" height="82" as="geometry"/>
+        </mxCell>
+        <mxCell id="ext_groq" value="&lt;b&gt;Groq&lt;/b&gt;&lt;br&gt;LLM Inference API" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#64748B;strokeWidth=1.5;fontFamily=Arial;fontSize=11.5;fontStyle=0;fontColor=#0F172A;verticalAlign=middle;align=center;" vertex="1" parent="1">
+          <mxGeometry x="1080" y="1175" width="340" height="82" as="geometry"/>
+        </mxCell>
+        <mxCell id="ext_tts" value="&lt;b&gt;Azure AI Speech&lt;/b&gt;&lt;br&gt;Neural Text-to-Speech" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#64748B;strokeWidth=1.5;fontFamily=Arial;fontSize=11.5;fontStyle=0;fontColor=#0F172A;verticalAlign=middle;align=center;" vertex="1" parent="1">
+          <mxGeometry x="1560" y="1175" width="265" height="82" as="geometry"/>
+        </mxCell>
+        <mxCell id="ext_dg" value="&lt;b&gt;Deepgram&lt;/b&gt;&lt;br&gt;Realtime Speech-to-Text" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#64748B;strokeWidth=1.5;fontFamily=Arial;fontSize=11.5;fontStyle=0;fontColor=#0F172A;verticalAlign=middle;align=center;" vertex="1" parent="1">
+          <mxGeometry x="1875" y="1175" width="265" height="82" as="geometry"/>
+        </mxCell>
+        <mxCell id="rr_u_req" value="&lt;font color='#2563EB'&gt;&lt;b&gt;Request&lt;/b&gt;&lt;/font&gt;&lt;br&gt;UI Actions" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#2563EB;strokeWidth=1.5;endArrow=block;endFill=1;fontFamily=Arial;fontSize=10.5;fontColor=#0F172A;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.28;exitDx=0;exitDy=0;entryX=0;entryY=0.28;entryDx=0;entryDy=0;" edge="1" parent="1" source="users" target="web_client">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="rr_u_res" value="&lt;font color='#16A34A'&gt;&lt;b&gt;Response&lt;/b&gt;&lt;/font&gt;&lt;br&gt;Rendered UI" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#16A34A;strokeWidth=1.5;endArrow=block;endFill=1;fontFamily=Arial;fontSize=10.5;fontColor=#0F172A;labelBackgroundColor=#FFFFFF;exitX=0;exitY=0.72;exitDx=0;exitDy=0;entryX=1;entryY=0.72;entryDx=0;entryDy=0;" edge="1" parent="1" source="web_client" target="users">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="rr_wg_req" value="&lt;font color='#2563EB'&gt;&lt;b&gt;Request&lt;/b&gt;&lt;/font&gt;&lt;br&gt;HTTPS + JWT / WSS" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#2563EB;strokeWidth=1.5;endArrow=block;endFill=1;fontFamily=Arial;fontSize=10.5;fontColor=#0F172A;labelBackgroundColor=#FFFFFF;exitX=0.32;exitY=1;exitDx=0;exitDy=0;entryX=0.32;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="web_client" target="gateway">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="rr_wg_res" value="&lt;font color='#16A34A'&gt;&lt;b&gt;Response&lt;/b&gt;&lt;/font&gt;&lt;br&gt;JSON / SignalR" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#16A34A;strokeWidth=1.5;endArrow=block;endFill=1;fontFamily=Arial;fontSize=10.5;fontColor=#0F172A;labelBackgroundColor=#FFFFFF;exitX=0.68;exitY=0;exitDx=0;exitDy=0;entryX=0.68;entryY=1;entryDx=0;entryDy=0;" edge="1" parent="1" source="gateway" target="web_client">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="rr_gs_req" value="&lt;font color='#2563EB'&gt;&lt;b&gt;Request&lt;/b&gt;&lt;/font&gt;&lt;br&gt;HTTP / SignalR" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#2563EB;strokeWidth=1.5;endArrow=block;endFill=1;fontFamily=Arial;fontSize=10.5;fontColor=#0F172A;labelBackgroundColor=#FFFFFF;exitX=0.12;exitY=1;exitDx=0;exitDy=0;entryX=0.42;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="gateway" target="sys_box">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="804" y="348"/>
+              <mxPoint x="417" y="348"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="rr_gs_res" value="&lt;font color='#16A34A'&gt;&lt;b&gt;Response&lt;/b&gt;&lt;/font&gt;&lt;br&gt;JSON / Hub Events" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#16A34A;strokeWidth=1.5;endArrow=block;endFill=1;fontFamily=Arial;fontSize=10.5;fontColor=#0F172A;labelBackgroundColor=#FFFFFF;exitX=0.58;exitY=0;exitDx=0;exitDy=0;entryX=0.2;entryY=1;entryDx=0;entryDy=0;" edge="1" parent="1" source="sys_box" target="gateway">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="543" y="370"/>
+              <mxPoint x="866" y="370"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="rr_go_req" value="&lt;font color='#2563EB'&gt;&lt;b&gt;Request&lt;/b&gt;&lt;/font&gt;&lt;br&gt;HTTP / REST" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#2563EB;strokeWidth=1.5;endArrow=block;endFill=1;fontFamily=Arial;fontSize=10.5;fontColor=#0F172A;labelBackgroundColor=#FFFFFF;exitX=0.42;exitY=1;exitDx=0;exitDy=0;entryX=0.38;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="gateway" target="opp_box">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1038" y="348"/>
+              <mxPoint x="1066" y="348"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="rr_go_res" value="&lt;font color='#16A34A'&gt;&lt;b&gt;Response&lt;/b&gt;&lt;/font&gt;&lt;br&gt;JSON (AI Turn)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#16A34A;strokeWidth=1.5;endArrow=block;endFill=1;fontFamily=Arial;fontSize=10.5;fontColor=#0F172A;labelBackgroundColor=#FFFFFF;exitX=0.62;exitY=0;exitDx=0;exitDy=0;entryX=0.5;entryY=1;entryDx=0;entryDy=0;" edge="1" parent="1" source="opp_box" target="gateway">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1159" y="370"/>
+              <mxPoint x="1100" y="370"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="rr_ge_req" value="&lt;font color='#2563EB'&gt;&lt;b&gt;Request&lt;/b&gt;&lt;/font&gt;&lt;br&gt;HTTPS / REST" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#2563EB;strokeWidth=1.5;endArrow=block;endFill=1;fontFamily=Arial;fontSize=10.5;fontColor=#0F172A;labelBackgroundColor=#FFFFFF;exitX=0.68;exitY=1;exitDx=0;exitDy=0;entryX=0.38;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="gateway" target="eval_box">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1240" y="348"/>
+              <mxPoint x="1490" y="348"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="rr_ge_res" value="&lt;font color='#16A34A'&gt;&lt;b&gt;Response&lt;/b&gt;&lt;/font&gt;&lt;br&gt;JSON (Score / RAG)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#16A34A;strokeWidth=1.5;endArrow=block;endFill=1;fontFamily=Arial;fontSize=10.5;fontColor=#0F172A;labelBackgroundColor=#FFFFFF;exitX=0.62;exitY=0;exitDx=0;exitDy=0;entryX=0.76;entryY=1;entryDx=0;entryDy=0;" edge="1" parent="1" source="eval_box" target="gateway">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1585" y="370"/>
+              <mxPoint x="1303" y="370"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="rr_gm_req" value="&lt;font color='#2563EB'&gt;&lt;b&gt;Request&lt;/b&gt;&lt;/font&gt;&lt;br&gt;HTTP / WSS Audio" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#2563EB;strokeWidth=1.5;endArrow=block;endFill=1;fontFamily=Arial;fontSize=10.5;fontColor=#0F172A;labelBackgroundColor=#FFFFFF;exitX=0.88;exitY=1;exitDx=0;exitDy=0;entryX=0.38;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="gateway" target="mul_box">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1396" y="348"/>
+              <mxPoint x="1916" y="348"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="rr_gm_res" value="&lt;font color='#16A34A'&gt;&lt;b&gt;Response&lt;/b&gt;&lt;/font&gt;&lt;br&gt;TTS / Subtitles / JSON" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#16A34A;strokeWidth=1.5;endArrow=block;endFill=1;fontFamily=Arial;fontSize=10.5;fontColor=#0F172A;labelBackgroundColor=#FFFFFF;exitX=0.62;exitY=0;exitDx=0;exitDy=0;entryX=0.95;entryY=1;entryDx=0;entryDy=0;" edge="1" parent="1" source="mul_box" target="gateway">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="2009" y="370"/>
+              <mxPoint x="1451" y="370"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="rr_sql_req" value="&lt;font color='#2563EB'&gt;&lt;b&gt;Request&lt;/b&gt;&lt;/font&gt;&lt;br&gt;TDS Query" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#2563EB;strokeWidth=1.5;endArrow=block;endFill=1;fontFamily=Arial;fontSize=10.5;fontColor=#0F172A;labelBackgroundColor=#FFFFFF;exitX=0.4;exitY=1;exitDx=0;exitDy=0;entryX=0.32;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="sys_box" target="db_sql">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="401" y="868"/>
+              <mxPoint x="419" y="868"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="rr_sql_res" value="&lt;font color='#16A34A'&gt;&lt;b&gt;Response&lt;/b&gt;&lt;/font&gt;&lt;br&gt;Result Set" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#16A34A;strokeWidth=1.5;endArrow=block;endFill=1;fontFamily=Arial;fontSize=10.5;fontColor=#0F172A;labelBackgroundColor=#FFFFFF;exitX=0.68;exitY=0;exitDx=0;exitDy=0;entryX=0.6;entryY=1;entryDx=0;entryDy=0;" edge="1" parent="1" source="db_sql" target="sys_box">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="541" y="868"/>
+              <mxPoint x="559" y="868"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="rr_pg_req" value="&lt;font color='#2563EB'&gt;&lt;b&gt;Request&lt;/b&gt;&lt;/font&gt;&lt;br&gt;SQLAlchemy" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#2563EB;strokeWidth=1.5;endArrow=block;endFill=1;fontFamily=Arial;fontSize=10.5;fontColor=#0F172A;labelBackgroundColor=#FFFFFF;exitX=0.36;exitY=1;exitDx=0;exitDy=0;entryX=0.32;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="opp_box" target="db_pg16">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="rr_pg_res" value="&lt;font color='#16A34A'&gt;&lt;b&gt;Response&lt;/b&gt;&lt;/font&gt;&lt;br&gt;Rows" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#16A34A;strokeWidth=1.5;endArrow=block;endFill=1;fontFamily=Arial;fontSize=10.5;fontColor=#0F172A;labelBackgroundColor=#FFFFFF;exitX=0.68;exitY=0;exitDx=0;exitDy=0;entryX=0.64;entryY=1;entryDx=0;entryDy=0;" edge="1" parent="1" source="db_pg16" target="opp_box">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="rr_vec_req" value="&lt;font color='#2563EB'&gt;&lt;b&gt;Request&lt;/b&gt;&lt;/font&gt;&lt;br&gt;pgvector Query" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#2563EB;strokeWidth=1.5;endArrow=block;endFill=1;fontFamily=Arial;fontSize=10.5;fontColor=#0F172A;labelBackgroundColor=#FFFFFF;exitX=0.36;exitY=1;exitDx=0;exitDy=0;entryX=0.32;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="eval_box" target="db_pgvec">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="rr_vec_res" value="&lt;font color='#16A34A'&gt;&lt;b&gt;Response&lt;/b&gt;&lt;/font&gt;&lt;br&gt;FactCards" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#16A34A;strokeWidth=1.5;endArrow=block;endFill=1;fontFamily=Arial;fontSize=10.5;fontColor=#0F172A;labelBackgroundColor=#FFFFFF;exitX=0.68;exitY=0;exitDx=0;exitDy=0;entryX=0.64;entryY=1;entryDx=0;entryDy=0;" edge="1" parent="1" source="db_pgvec" target="eval_box">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="rr_pay_req" value="&lt;font color='#2563EB'&gt;&lt;b&gt;Request&lt;/b&gt;&lt;/font&gt;&lt;br&gt;HTTPS Payment" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#2563EB;strokeWidth=1.5;endArrow=block;endFill=1;fontFamily=Arial;fontSize=10.5;fontColor=#0F172A;labelBackgroundColor=#FFFFFF;exitX=0.1;exitY=1;exitDx=0;exitDy=0;entryX=0.25;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="sys_box" target="ext_payos">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="164" y="1098"/>
+              <mxPoint x="185" y="1098"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="rr_pay_res" value="&lt;font color='#16A34A'&gt;&lt;b&gt;Response&lt;/b&gt;&lt;/font&gt;&lt;br&gt;Checkout Link" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#16A34A;strokeWidth=1.5;endArrow=block;endFill=1;fontFamily=Arial;fontSize=10.5;fontColor=#0F172A;labelBackgroundColor=#FFFFFF;exitX=0.62;exitY=0;exitDx=0;exitDy=0;entryX=0.24;entryY=1;entryDx=0;entryDy=0;" edge="1" parent="1" source="ext_payos" target="sys_box">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="296" y="1098"/>
+              <mxPoint x="275" y="1098"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="rr_pay_wh" value="&lt;font color='#DC2626'&gt;&lt;b&gt;Webhook&lt;/b&gt;&lt;/font&gt;&lt;br&gt;HTTPS (HMAC Signed)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#DC2626;strokeWidth=1.5;endArrow=block;endFill=1;fontFamily=Arial;fontSize=10.5;fontColor=#0F172A;labelBackgroundColor=#FFFFFF;dashed=1;dashPattern=5 3;exitX=0;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="ext_payos" target="gateway">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="26" y="1216"/>
+              <mxPoint x="26" y="288"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="rr_g_req" value="&lt;font color='#2563EB'&gt;&lt;b&gt;Request&lt;/b&gt;&lt;/font&gt;&lt;br&gt;OAuth / SMTP" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#2563EB;strokeWidth=1.5;endArrow=block;endFill=1;fontFamily=Arial;fontSize=10.5;fontColor=#0F172A;labelBackgroundColor=#FFFFFF;exitX=0.72;exitY=1;exitDx=0;exitDy=0;entryX=0.32;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="sys_box" target="ext_google">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="654" y="855"/>
+              <mxPoint x="695" y="855"/>
+              <mxPoint x="695" y="1095"/>
+              <mxPoint x="566" y="1095"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="rr_g_res" value="&lt;font color='#16A34A'&gt;&lt;b&gt;Response&lt;/b&gt;&lt;/font&gt;&lt;br&gt;User Claims / OK" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#16A34A;strokeWidth=1.5;endArrow=block;endFill=1;fontFamily=Arial;fontSize=10.5;fontColor=#0F172A;labelBackgroundColor=#FFFFFF;exitX=0.68;exitY=0;exitDx=0;exitDy=0;entryX=0.82;entryY=1;entryDx=0;entryDy=0;" edge="1" parent="1" source="ext_google" target="sys_box">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="674" y="1112"/>
+              <mxPoint x="735" y="1112"/>
+              <mxPoint x="735" y="845"/>
+              <mxPoint x="733" y="845"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="rr_og_req" value="&lt;font color='#2563EB'&gt;&lt;b&gt;Request&lt;/b&gt;&lt;/font&gt;&lt;br&gt;HTTPS Prompts" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#2563EB;strokeWidth=1.5;endArrow=block;endFill=1;fontFamily=Arial;fontSize=10.5;fontColor=#0F172A;labelBackgroundColor=#FFFFFF;exitX=0.8;exitY=1;exitDx=0;exitDy=0;entryX=0.18;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="opp_box" target="ext_groq">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1228" y="860"/>
+              <mxPoint x="1298" y="860"/>
+              <mxPoint x="1298" y="1095"/>
+              <mxPoint x="1141" y="1095"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="rr_og_res" value="&lt;font color='#16A34A'&gt;&lt;b&gt;Response&lt;/b&gt;&lt;/font&gt;&lt;br&gt;JSON Completion" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#16A34A;strokeWidth=1.5;endArrow=block;endFill=1;fontFamily=Arial;fontSize=10.5;fontColor=#0F172A;labelBackgroundColor=#FFFFFF;exitX=0.38;exitY=0;exitDx=0;exitDy=0;entryX=0.9;entryY=1;entryDx=0;entryDy=0;" edge="1" parent="1" source="ext_groq" target="opp_box">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1209" y="1112"/>
+              <mxPoint x="1318" y="1112"/>
+              <mxPoint x="1318" y="845"/>
+              <mxPoint x="1266" y="845"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="rr_eg_req" value="&lt;font color='#2563EB'&gt;&lt;b&gt;Request&lt;/b&gt;&lt;/font&gt;&lt;br&gt;Eval / RAG Prompts" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#2563EB;strokeWidth=1.5;endArrow=block;endFill=1;fontFamily=Arial;fontSize=10.5;fontColor=#0F172A;labelBackgroundColor=#FFFFFF;exitX=0.08;exitY=1;exitDx=0;exitDy=0;entryX=0.62;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="eval_box" target="ext_groq">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1371" y="860"/>
+              <mxPoint x="1342" y="860"/>
+              <mxPoint x="1342" y="1095"/>
+              <mxPoint x="1291" y="1095"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="rr_eg_res" value="&lt;font color='#16A34A'&gt;&lt;b&gt;Response&lt;/b&gt;&lt;/font&gt;&lt;br&gt;Scores / Verdict" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#16A34A;strokeWidth=1.5;endArrow=block;endFill=1;fontFamily=Arial;fontSize=10.5;fontColor=#0F172A;labelBackgroundColor=#FFFFFF;exitX=0.82;exitY=0;exitDx=0;exitDy=0;entryX=0.18;entryY=1;entryDx=0;entryDy=0;" edge="1" parent="1" source="ext_groq" target="eval_box">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1359" y="1112"/>
+              <mxPoint x="1362" y="1112"/>
+              <mxPoint x="1362" y="845"/>
+              <mxPoint x="1411" y="845"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="rr_tts_req" value="&lt;font color='#2563EB'&gt;&lt;b&gt;Request&lt;/b&gt;&lt;/font&gt;&lt;br&gt;HTTPS Text" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#2563EB;strokeWidth=1.5;endArrow=block;endFill=1;fontFamily=Arial;fontSize=10.5;fontColor=#0F172A;labelBackgroundColor=#FFFFFF;exitX=0.18;exitY=1;exitDx=0;exitDy=0;entryX=0.32;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="mul_box" target="ext_tts">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1839" y="1095"/>
+              <mxPoint x="1645" y="1095"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="rr_tts_res" value="&lt;font color='#16A34A'&gt;&lt;b&gt;Response&lt;/b&gt;&lt;/font&gt;&lt;br&gt;Audio Stream" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#16A34A;strokeWidth=1.5;endArrow=block;endFill=1;fontFamily=Arial;fontSize=10.5;fontColor=#0F172A;labelBackgroundColor=#FFFFFF;exitX=0.68;exitY=0;exitDx=0;exitDy=0;entryX=0.34;entryY=1;entryDx=0;entryDy=0;" edge="1" parent="1" source="ext_tts" target="mul_box">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1740" y="1112"/>
+              <mxPoint x="1901" y="1112"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="rr_dg_req" value="&lt;font color='#2563EB'&gt;&lt;b&gt;Request&lt;/b&gt;&lt;/font&gt;&lt;br&gt;WSS Audio" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#2563EB;strokeWidth=1.5;endArrow=block;endFill=1;fontFamily=Arial;fontSize=10.5;fontColor=#0F172A;labelBackgroundColor=#FFFFFF;exitX=0.66;exitY=1;exitDx=0;exitDy=0;entryX=0.32;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="mul_box" target="ext_dg">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="2024" y="1095"/>
+              <mxPoint x="1960" y="1095"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="rr_dg_res" value="&lt;font color='#16A34A'&gt;&lt;b&gt;Response&lt;/b&gt;&lt;/font&gt;&lt;br&gt;Live Transcript" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#16A34A;strokeWidth=1.5;endArrow=block;endFill=1;fontFamily=Arial;fontSize=10.5;fontColor=#0F172A;labelBackgroundColor=#FFFFFF;exitX=0.68;exitY=0;exitDx=0;exitDy=0;entryX=0.84;entryY=1;entryDx=0;entryDy=0;" edge="1" parent="1" source="ext_dg" target="mul_box">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="2055" y="1112"/>
+              <mxPoint x="2093" y="1112"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="rr_legend" value="&lt;b&gt;Line Legend:&lt;/b&gt; &amp;nbsp; &lt;font color='#2563EB'&gt;&lt;b&gt;━━━▶ Solid Blue&lt;/b&gt;&lt;/font&gt; = Request &amp;nbsp;&amp;nbsp;|&amp;nbsp;&amp;nbsp; &lt;font color='#16A34A'&gt;&lt;b&gt;━━━▶ Solid Green&lt;/b&gt;&lt;/font&gt; = Response &amp;nbsp;&amp;nbsp;|&amp;nbsp;&amp;nbsp; &lt;font color='#DC2626'&gt;&lt;b&gt;- - - ▶ Dashed Red&lt;/b&gt;&lt;/font&gt; = Async Signed Webhook (PayOS → Gateway)" style="text;html=1;strokeColor=#CBD5E1;fillColor=#F8FAFC;align=center;verticalAlign=middle;whiteSpace=wrap;rounded=1;fontFamily=Arial;fontSize=11.5;fontColor=#0F172A;" vertex="1" parent="1">
+          <mxGeometry x="420" y="1320" width="1400" height="38" as="geometry"/>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
