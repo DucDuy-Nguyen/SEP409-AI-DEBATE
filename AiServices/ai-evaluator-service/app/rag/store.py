@@ -1,4 +1,5 @@
 """Truy cap kho fact tren Postgres + pgvector (psycopg 3). Search chi lay fact status='approved'."""
+import hashlib
 import re
 from typing import Optional, Sequence
 from urllib.parse import urlparse
@@ -11,6 +12,16 @@ from pgvector.psycopg import register_vector
 from app.config import get_settings
 from app.rag.keyword_query import build_or_tsquery
 from app.rag.schemas import FactCard, RetrievedFact
+
+_SCHEMA_UPGRADED = False
+
+
+def _normalize_fact_text(text: str) -> str:
+    return re.sub(r"\s+", " ", (text or "").strip().lower())
+
+
+def _md5_fact_text(text: str) -> str:
+    return hashlib.md5(_normalize_fact_text(text).encode("utf-8")).hexdigest()
 
 _VECTOR_SEARCH_SQL = """
     SELECT id, content, citation, 1 - (embedding <=> %(embedding)s) AS score
@@ -71,8 +82,26 @@ class FactStore:
         self._conn: Optional[psycopg.Connection] = None
 
     def __enter__(self) -> "FactStore":
+        global _SCHEMA_UPGRADED
         self._conn = psycopg.connect(self.database_url, connect_timeout=self.connect_timeout)
         register_vector(self._conn)
+        if not _SCHEMA_UPGRADED:
+            try:
+                with self._conn.transaction():
+                    self._conn.execute(
+                        "ALTER TABLE knowledge_source ADD COLUMN IF NOT EXISTS created_by_user_id INTEGER"
+                    )
+                    self._conn.execute(
+                        """
+                        CREATE INDEX IF NOT EXISTS idx_fact_card_topic_md5
+                        ON fact_card (topic, md5(lower(regexp_replace(btrim(content), '\\s+', ' ', 'g'))))
+                        """
+                    )
+                self._conn.commit()
+                _SCHEMA_UPGRADED = True
+            except Exception:
+                # Non-fatal if DB user lacks DDL privileges or running on a read-only mock
+                pass
         return self
 
     def __exit__(self, exc_type, exc, tb) -> None:
@@ -109,15 +138,111 @@ class FactStore:
         title: Optional[str] = None,
         url: Optional[str] = None,
         dataset_ref: Optional[str] = None,
+        created_by_user_id: Optional[int] = None,
     ) -> UUID:
         row = self._conn.execute(
             """
-            INSERT INTO knowledge_source (topic, source_type, title, url, dataset_ref)
-            VALUES (%s, %s, %s, %s, %s) RETURNING id
+            INSERT INTO knowledge_source (topic, source_type, title, url, dataset_ref, created_by_user_id)
+            VALUES (%s, %s, %s, %s, %s, %s) RETURNING id
             """,
-            (topic, source_type, title, url, dataset_ref),
+            (topic, source_type, title, url, dataset_ref, created_by_user_id),
         ).fetchone()
         return row[0]
+
+    def filter_duplicate_facts(
+        self,
+        topic: str,
+        facts: Sequence[FactCard],
+        semantic_threshold: float = 0.92,
+    ) -> tuple[list[FactCard], int]:
+        """
+        Chong trung lap 2 tang truoc khi luu vao RAG:
+        1. Trung chinh xac (normalized MD5) trong cung batch & trong DB (1 batch query).
+        2. Trung ngu nghia (cosine similarity >= 0.92) trong cung batch (numpy) & voi DB (pgvector HNSW).
+        """
+        if not facts:
+            return [], 0
+
+        # Layer 1a: Exact dedupe within incoming batch
+        batch_unique: list[FactCard] = []
+        seen_hashes: set[str] = set()
+        skipped = 0
+        for card in facts:
+            h = _md5_fact_text(card.content)
+            if h in seen_hashes:
+                skipped += 1
+                continue
+            seen_hashes.add(h)
+            batch_unique.append(card)
+
+        if not batch_unique:
+            return [], skipped
+
+        # Layer 1b: Exact dedupe against existing DB rows in 1 batch query
+        hashes = [_md5_fact_text(c.content) for c in batch_unique]
+        existing_rows = self._conn.execute(
+            """
+            SELECT DISTINCT md5(lower(regexp_replace(btrim(content), '\\s+', ' ', 'g')))
+            FROM fact_card
+            WHERE topic = %s
+              AND status != 'rejected'
+              AND md5(lower(regexp_replace(btrim(content), '\\s+', ' ', 'g'))) = ANY(%s)
+            """,
+            (topic, hashes),
+        ).fetchall()
+        existing_hashes = {r[0] for r in existing_rows}
+
+        after_exact: list[FactCard] = []
+        for card, h in zip(batch_unique, hashes):
+            if h in existing_hashes:
+                skipped += 1
+                continue
+            after_exact.append(card)
+
+        if not after_exact:
+            return [], skipped
+
+        # Layer 2: Semantic dedupe (in-batch numpy cosine + DB pgvector HNSW top-1)
+        kept: list[FactCard] = []
+        kept_unit_vecs: list[np.ndarray] = []
+
+        for card in after_exact:
+            if card.embedding is None:
+                kept.append(card)
+                continue
+
+            vec = np.asarray(card.embedding, dtype=np.float32)
+            norm = float(np.linalg.norm(vec))
+            if norm <= 1e-8:
+                kept.append(card)
+                continue
+            unit_vec = vec / norm
+
+            # 2a: Compare against already-kept cards in this same batch
+            is_batch_dup = any(float(np.dot(unit_vec, kv)) >= semantic_threshold for kv in kept_unit_vecs)
+            if is_batch_dup:
+                skipped += 1
+                continue
+
+            # 2b: Compare against closest existing vector in DB via HNSW index
+            row = self._conn.execute(
+                """
+                SELECT 1 - (embedding <=> %s) AS sim
+                FROM fact_card
+                WHERE topic = %s AND status != 'rejected' AND embedding IS NOT NULL
+                ORDER BY embedding <=> %s
+                LIMIT 1
+                """,
+                (vec, topic, vec),
+            ).fetchone()
+            if row is not None and row[0] is not None and float(row[0]) >= semantic_threshold:
+                skipped += 1
+                continue
+
+            kept.append(card)
+            kept_unit_vecs.append(unit_vec)
+
+        return kept, skipped
 
     def insert_facts(self, source_id: UUID, facts: Sequence[FactCard]) -> None:
         with self._conn.cursor() as cur:
@@ -269,7 +394,8 @@ class FactStore:
                 count(f.id) AS total_facts,
                 count(f.id) FILTER (WHERE f.status = 'approved') AS approved_facts,
                 count(f.id) FILTER (WHERE f.status = 'pending') AS pending_facts,
-                count(f.id) FILTER (WHERE f.status = 'rejected') AS rejected_facts
+                count(f.id) FILTER (WHERE f.status = 'rejected') AS rejected_facts,
+                s.created_by_user_id
             FROM knowledge_source s
             LEFT JOIN fact_card f ON f.source_id = s.id
             {where_sql}
@@ -293,6 +419,7 @@ class FactStore:
                 "approved_facts": int(r[8]),
                 "pending_facts": int(r[9]),
                 "rejected_facts": int(r[10]),
+                "created_by_user_id": int(r[11]) if r[11] is not None else None,
             }
             for r in rows
         ]
@@ -350,7 +477,8 @@ class FactStore:
                 f.status,
                 (f.embedding IS NOT NULL) AS has_embedding,
                 f.created_at,
-                s.title AS source_title
+                s.title AS source_title,
+                s.created_by_user_id
             FROM fact_card f
             LEFT JOIN knowledge_source s ON s.id = f.source_id
             {where_sql}
@@ -372,6 +500,7 @@ class FactStore:
                 "has_embedding": bool(r[7]),
                 "created_at": r[8].isoformat() if r[8] else None,
                 "source_title": r[9],
+                "created_by_user_id": int(r[10]) if r[10] is not None else None,
             }
             for r in rows
         ]
@@ -380,8 +509,11 @@ class FactStore:
     def get_fact(self, fact_id: UUID) -> Optional[dict]:
         row = self._conn.execute(
             """
-            SELECT id, source_id, topic, content, citation, published_date, status, (embedding IS NOT NULL), created_at
-            FROM fact_card WHERE id = %s
+            SELECT f.id, f.source_id, f.topic, f.content, f.citation, f.published_date, f.status,
+                   (f.embedding IS NOT NULL), f.created_at, s.created_by_user_id
+            FROM fact_card f
+            LEFT JOIN knowledge_source s ON s.id = f.source_id
+            WHERE f.id = %s
             """,
             (fact_id,),
         ).fetchone()
@@ -397,7 +529,37 @@ class FactStore:
             "status": row[6],
             "has_embedding": bool(row[7]),
             "created_at": row[8].isoformat() if row[8] else None,
+            "created_by_user_id": int(row[9]) if row[9] is not None else None,
         }
+
+    def get_fact_owner(self, fact_id: UUID) -> tuple[bool, Optional[int]]:
+        row = self._conn.execute(
+            """
+            SELECT s.created_by_user_id
+            FROM fact_card f
+            LEFT JOIN knowledge_source s ON s.id = f.source_id
+            WHERE f.id = %s
+            """,
+            (fact_id,),
+        ).fetchone()
+        if not row:
+            return False, None
+        return True, (int(row[0]) if row[0] is not None else None)
+
+    def are_all_facts_owned_by(self, fact_ids: Sequence[UUID], actor_user_id: int) -> bool:
+        if not fact_ids:
+            return True
+        row = self._conn.execute(
+            """
+            SELECT count(*)
+            FROM fact_card f
+            LEFT JOIN knowledge_source s ON s.id = f.source_id
+            WHERE f.id = ANY(%s)
+              AND (s.created_by_user_id IS NULL OR s.created_by_user_id != %s)
+            """,
+            (list(fact_ids), actor_user_id),
+        ).fetchone()
+        return int(row[0]) == 0 if row else True
 
     def update_fact(
         self,

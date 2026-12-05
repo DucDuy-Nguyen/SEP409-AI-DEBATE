@@ -30,6 +30,7 @@ namespace SystemService.BLL.Services.KnowledgeBase.Interfaces
             bool autoApprove,
             int chunkSentences,
             int chunkOverlap,
+            int? createdByUserId = null,
             CancellationToken cancellationToken = default);
 
         Task<(int StatusCode, byte[]? Bytes, string ContentType, string? ErrorMessage)> DownloadTemplateAsync(

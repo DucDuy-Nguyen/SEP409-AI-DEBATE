@@ -1,12 +1,17 @@
 using System;
+using System.Linq;
+using System.Security.Claims;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 using SystemService.BLL.Common.Responses;
 using SystemService.BLL.DTOs.KnowledgeBase;
+using SystemService.BLL.DTOs.Identity;
 using SystemService.BLL.Services.KnowledgeBase.Interfaces;
+using SystemService.DAL.Context;
 
 namespace SystemService.Controllers
 {
@@ -16,10 +21,52 @@ namespace SystemService.Controllers
     public class KnowledgeBaseController : ControllerBase
     {
         private readonly IKnowledgeBaseService _knowledgeBaseService;
+        private readonly SystemDbContext _db;
 
-        public KnowledgeBaseController(IKnowledgeBaseService knowledgeBaseService)
+        public KnowledgeBaseController(
+            IKnowledgeBaseService knowledgeBaseService,
+            SystemDbContext db)
         {
             _knowledgeBaseService = knowledgeBaseService;
+            _db = db;
+        }
+
+        private int? GetCurrentUserId()
+            => int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ? id : null;
+
+        private async Task<(bool Allowed, bool IsAdmin, int? UserId, IActionResult? DeniedResult)> EnsureAdminOrTier2OrganizerAsync(
+            string actionLabel,
+            CancellationToken cancellationToken)
+        {
+            var userId = GetCurrentUserId();
+            if (User.IsInRole("Admin") || User.IsInRole("Administrator"))
+            {
+                return (true, true, userId, null);
+            }
+
+            if (!userId.HasValue)
+            {
+                return (false, false, null, Unauthorized(ApiResponse<object>.FailureResponse("Phiên đăng nhập không hợp lệ.")));
+            }
+
+            var user = await _db.Users.AsNoTracking()
+                .Where(u => u.UserId == userId.Value)
+                .Select(u => new { u.OrganizerVerificationStatus, u.CanJudgeMatches })
+                .FirstOrDefaultAsync(cancellationToken);
+
+            if (user == null || OrganizerVerificationStatuses.IsBlockedFromJudgingOverride(user.OrganizerVerificationStatus, user.CanJudgeMatches))
+            {
+                return (
+                    false,
+                    false,
+                    userId,
+                    StatusCode(
+                        StatusCodes.Status403Forbidden,
+                        ApiResponse<object>.FailureResponse(
+                            $"Chỉ Quản trị viên hoặc Ban tổ chức Bậc 2 (đã xác minh năng lực chuyên môn) mới có quyền {actionLabel} trong Kho tri thức RAG.")));
+            }
+
+            return (true, false, userId, null);
         }
 
         [HttpGet("stats")]
@@ -45,10 +92,10 @@ namespace SystemService.Controllers
             [FromBody] CreateKnowledgeSourceRequest request,
             CancellationToken cancellationToken)
         {
-            if (!User.IsInRole("Admin"))
-            {
-                request.AutoApprove = false;
-            }
+            var (allowed, _, userId, denied) = await EnsureAdminOrTier2OrganizerAsync("thêm nguồn tri thức", cancellationToken);
+            if (!allowed) return denied!;
+
+            request.CreatedByUserId = userId;
             var (code, body) = await _knowledgeBaseService.CreateSourceAsync(request, cancellationToken);
             return StatusCode(code, body);
         }
@@ -85,12 +132,14 @@ namespace SystemService.Controllers
             [FromForm] UploadKnowledgeSourceFormRequest form,
             CancellationToken cancellationToken = default)
         {
+            var (allowed, _, userId, denied) = await EnsureAdminOrTier2OrganizerAsync("tải lên nguồn tri thức", cancellationToken);
+            if (!allowed) return denied!;
+
             if (form.File == null || form.File.Length == 0)
             {
                 return BadRequest(ApiResponse<object>.FailureResponse("Vui lòng chọn file (.xlsx, .csv, .docx, .txt) để tải lên."));
             }
 
-            var autoApprove = User.IsInRole("Admin") && form.AutoApprove;
             await using var stream = form.File.OpenReadStream();
             var (code, body) = await _knowledgeBaseService.UploadSourceFileAsync(
                 stream,
@@ -101,9 +150,10 @@ namespace SystemService.Controllers
                 form.Url,
                 form.Citation,
                 form.PublishedDate,
-                autoApprove,
+                form.AutoApprove,
                 form.ChunkSentences,
                 form.ChunkOverlap,
+                userId,
                 cancellationToken);
             return StatusCode(code, body);
         }
@@ -132,33 +182,45 @@ namespace SystemService.Controllers
         }
 
         [HttpPatch("facts/{factId:guid}")]
-        [Authorize(Roles = "Admin")]
+        [Authorize(Roles = "Organizer,Admin")]
         public async Task<IActionResult> UpdateFact(
             Guid factId,
             [FromBody] UpdateFactRequest request,
             CancellationToken cancellationToken)
         {
+            var (allowed, isAdmin, userId, denied) = await EnsureAdminOrTier2OrganizerAsync("chỉnh sửa dẫn chứng", cancellationToken);
+            if (!allowed) return denied!;
+
+            request.ActorUserId = isAdmin ? null : userId;
             var (code, body) = await _knowledgeBaseService.UpdateFactAsync(factId, request, cancellationToken);
             return StatusCode(code, body);
         }
 
         [HttpPatch("facts/{factId:guid}/status")]
-        [Authorize(Roles = "Admin")]
+        [Authorize(Roles = "Organizer,Admin")]
         public async Task<IActionResult> UpdateFactStatus(
             Guid factId,
             [FromBody] UpdateFactStatusRequest request,
             CancellationToken cancellationToken)
         {
+            var (allowed, isAdmin, userId, denied) = await EnsureAdminOrTier2OrganizerAsync("duyệt hoặc từ chối dẫn chứng", cancellationToken);
+            if (!allowed) return denied!;
+
+            request.ActorUserId = isAdmin ? null : userId;
             var (code, body) = await _knowledgeBaseService.UpdateFactStatusAsync(factId, request, cancellationToken);
             return StatusCode(code, body);
         }
 
         [HttpPost("facts/batch-status")]
-        [Authorize(Roles = "Admin")]
+        [Authorize(Roles = "Organizer,Admin")]
         public async Task<IActionResult> BatchUpdateFactStatus(
             [FromBody] BatchUpdateFactStatusRequest request,
             CancellationToken cancellationToken)
         {
+            var (allowed, isAdmin, userId, denied) = await EnsureAdminOrTier2OrganizerAsync("duyệt hàng loạt dẫn chứng", cancellationToken);
+            if (!allowed) return denied!;
+
+            request.ActorUserId = isAdmin ? null : userId;
             var (code, body) = await _knowledgeBaseService.BatchUpdateFactStatusAsync(request, cancellationToken);
             return StatusCode(code, body);
         }
