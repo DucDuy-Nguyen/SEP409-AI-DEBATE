@@ -20,17 +20,20 @@ namespace SystemService.BLL.Services.Competition.Implementations
         private readonly ICompetitionRegistrationRepository _registrationRepository;
         private readonly ICompetitionRepository _competitionRepository;
         private readonly INotificationService? _notifications;
+        private readonly ICompetitionRealtimeNotifier? _notifier;
 
         public CompetitionRegistrationService(
             ICompetitionRegistrationRepository registrationRepository,
             ICompetitionRepository competitionRepository,
             INotificationService? notifications = null,
-            SystemService.BLL.Services.Terms.ITermsService? terms = null)
+            SystemService.BLL.Services.Terms.ITermsService? terms = null,
+            ICompetitionRealtimeNotifier? notifier = null)
         {
             _terms = terms;
             _registrationRepository = registrationRepository;
             _competitionRepository = competitionRepository;
             _notifications = notifications;
+            _notifier = notifier;
         }
 
         public async Task<ApiResponse<CompetitionRegistrationResponse>> RegisterAsync(int competitionId, int currentUserId, CancellationToken cancellationToken = default)
@@ -86,6 +89,8 @@ namespace SystemService.BLL.Services.Competition.Implementations
                 if (_notifications != null)
                     await _notifications.NotifyAsync(competition.CreatedBy,
                         Notices.RegistrationReceived(competitionId, competition.Title, existing.User?.FullName), cancellationToken);
+                if (_notifier != null)
+                    await _notifier.NotifyCompetitionUpdatedAsync(competitionId, "slots", new { action = "registered" }, cancellationToken);
                 return ApiResponse<CompetitionRegistrationResponse>.SuccessResponse(MapToResponse(existing), "Registration resubmitted successfully.");
             }
 
@@ -103,6 +108,8 @@ namespace SystemService.BLL.Services.Competition.Implementations
             if (_notifications != null)
                 await _notifications.NotifyAsync(competition.CreatedBy,
                     Notices.RegistrationReceived(competitionId, competition.Title, loaded?.User?.FullName), cancellationToken);
+            if (_notifier != null)
+                await _notifier.NotifyCompetitionUpdatedAsync(competitionId, "slots", new { action = "registered" }, cancellationToken);
             var response = MapToResponse(loaded ?? registration);
             return ApiResponse<CompetitionRegistrationResponse>.SuccessResponse(response, "Registration submitted successfully.");
         }
@@ -164,6 +171,8 @@ namespace SystemService.BLL.Services.Competition.Implementations
             await _registrationRepository.UpdateAsync(registration, cancellationToken);
             if (_notifications != null)
                 await _notifications.NotifyAsync(registration.UserId, Notices.RegistrationApproved(competitionId, competition!.Title), cancellationToken);
+            if (_notifier != null)
+                await _notifier.NotifyCompetitionUpdatedAsync(competitionId, "slots", new { action = "approved" }, cancellationToken);
             return ApiResponse<CompetitionRegistrationResponse>.SuccessResponse(MapToResponse(registration), "Registration approved successfully.");
         }
 
@@ -204,6 +213,8 @@ namespace SystemService.BLL.Services.Competition.Implementations
             if (_notifications != null)
                 await _notifications.NotifyAsync(registration.UserId,
                     Notices.RegistrationRejected(competitionId, competition.Title, registration.Note), cancellationToken);
+            if (_notifier != null)
+                await _notifier.NotifyCompetitionUpdatedAsync(competitionId, "slots", new { action = "rejected" }, cancellationToken);
             return ApiResponse<CompetitionRegistrationResponse>.SuccessResponse(MapToResponse(registration), "Registration rejected successfully.");
         }
 
@@ -246,6 +257,8 @@ namespace SystemService.BLL.Services.Competition.Implementations
                 await _notifications.NotifyAsync(competition.CreatedBy,
                     Notices.RegistrationWithdrawn(competitionId, competition.Title, registration.User?.FullName, registration.Note), cancellationToken);
             }
+            if (_notifier != null)
+                await _notifier.NotifyCompetitionUpdatedAsync(competitionId, "slots", new { action = "withdrawn" }, cancellationToken);
 
             return ApiResponse<object>.SuccessResponse(new { }, "Registration cancelled successfully.");
         }
@@ -288,6 +301,8 @@ namespace SystemService.BLL.Services.Competition.Implementations
             if (_notifications != null)
                 await _notifications.NotifyAsync(registration.UserId,
                     Notices.RegistrationRemoved(competitionId, competition.Title, registration.Note), cancellationToken);
+            if (_notifier != null)
+                await _notifier.NotifyCompetitionUpdatedAsync(competitionId, "slots", new { action = "removed" }, cancellationToken);
             return ApiResponse<CompetitionRegistrationResponse>.SuccessResponse(MapToResponse(registration), "Participant removed successfully.");
         }
 

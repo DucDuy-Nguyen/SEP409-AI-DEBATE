@@ -27,12 +27,14 @@ namespace SystemService.BLL.Services.Competition.Implementations
         private readonly SystemDbContext _db;
         private readonly ICompetitionReviewService _review;
         private readonly INotificationService? _notifications;
+        private readonly ICompetitionRealtimeNotifier? _notifier;
 
-        public AdminCompetitionService(SystemDbContext db, ICompetitionReviewService review, INotificationService? notifications = null)
+        public AdminCompetitionService(SystemDbContext db, ICompetitionReviewService review, INotificationService? notifications = null, ICompetitionRealtimeNotifier? notifier = null)
         {
             _db = db;
             _review = review;
             _notifications = notifications;
+            _notifier = notifier;
         }
 
         public async Task<ApiResponse<AdminCompetitionListResponse>> ListAsync(AdminCompetitionQuery q, CancellationToken ct = default)
@@ -192,6 +194,11 @@ namespace SystemService.BLL.Services.Competition.Implementations
             await _db.SaveChangesAsync(ct);
             if (_notifications != null)
                 await _notifications.NotifyAsync(c.CreatedBy, Notices.CompetitionBlocked(c.CompetitionId, c.Title, reason), ct);
+            if (_notifier != null)
+            {
+                await _notifier.NotifyCompetitionListChangedAsync(c.CompetitionId, "blocked", c.Status, ct);
+                await _notifier.NotifyCompetitionUpdatedAsync(c.CompetitionId, "status", new { isBlocked = true }, ct);
+            }
             return ApiResponse<AdminModerationInfo>.SuccessResponse(await ModerationAsync(c, ct), "Đã khóa giải.");
         }
 
@@ -209,6 +216,11 @@ namespace SystemService.BLL.Services.Competition.Implementations
             await _db.SaveChangesAsync(ct);
             if (_notifications != null)
                 await _notifications.NotifyAsync(c.CreatedBy, Notices.CompetitionUnblocked(c.CompetitionId, c.Title), ct);
+            if (_notifier != null)
+            {
+                await _notifier.NotifyCompetitionListChangedAsync(c.CompetitionId, "unblocked", c.Status, ct);
+                await _notifier.NotifyCompetitionUpdatedAsync(c.CompetitionId, "status", new { isBlocked = false }, ct);
+            }
             return ApiResponse<AdminModerationInfo>.SuccessResponse(await ModerationAsync(c, ct), "Đã mở khóa giải.");
         }
 
@@ -230,6 +242,11 @@ namespace SystemService.BLL.Services.Competition.Implementations
             await _db.SaveChangesAsync(ct);
             if (_notifications != null)
                 await _notifications.NotifyAsync(c.CreatedBy, Notices.CompetitionHidden(c.CompetitionId, c.Title, c.HiddenReason), ct);
+            if (_notifier != null)
+            {
+                await _notifier.NotifyCompetitionListChangedAsync(c.CompetitionId, "hidden", c.Status, ct);
+                await _notifier.NotifyCompetitionUpdatedAsync(c.CompetitionId, "status", new { isHidden = true }, ct);
+            }
             return ApiResponse<AdminModerationInfo>.SuccessResponse(await ModerationAsync(c, ct), "Đã ẩn giải khỏi trang chính.");
         }
 
@@ -247,6 +264,11 @@ namespace SystemService.BLL.Services.Competition.Implementations
             await _db.SaveChangesAsync(ct);
             if (_notifications != null)
                 await _notifications.NotifyAsync(c.CreatedBy, Notices.CompetitionUnhidden(c.CompetitionId, c.Title), ct);
+            if (_notifier != null)
+            {
+                await _notifier.NotifyCompetitionListChangedAsync(c.CompetitionId, "unhidden", c.Status, ct);
+                await _notifier.NotifyCompetitionUpdatedAsync(c.CompetitionId, "status", new { isHidden = false }, ct);
+            }
             return ApiResponse<AdminModerationInfo>.SuccessResponse(await ModerationAsync(c, ct), "Giải đã hiện lại trên trang chính.");
         }
 

@@ -421,6 +421,8 @@ namespace SystemService.BLL.Services.Competition.Implementations
                 await _notifications.NotifyAsync(user.UserId,
                     Notices.CompetitionJudgeAdded(competitionId, competition.Title), ct);
             }
+            if (_notifier != null)
+                await _notifier.NotifyCompetitionUpdatedAsync(competitionId, "judges", new { judgeUserId = user.UserId, action = "added" }, ct);
 
             return ApiResponse<CompetitionJudgeResponse>.SuccessResponse(new CompetitionJudgeResponse
             {
@@ -466,6 +468,9 @@ namespace SystemService.BLL.Services.Competition.Implementations
             _db.CompetitionJudges.RemoveRange(judges);
             await _db.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);
+
+            if (_notifier != null)
+                await _notifier.NotifyCompetitionUpdatedAsync(competitionId, "judges", new { judgeUserId, action = "removed" }, ct);
 
             return ApiResponse<object>.SuccessResponse(new { judgeUserId, unassignedMatchIds = matches.Select(m => m.CompetitionMatchId).ToList() }, "Judge removed.");
         }
@@ -526,6 +531,8 @@ namespace SystemService.BLL.Services.Competition.Implementations
             await tx.CommitAsync(ct);
             if (_notifications != null)
                 await _notifications.NotifyAsync(user.UserId, Notices.ParticipantAdded(competitionId, competition.Title), ct);
+            if (_notifier != null)
+                await _notifier.NotifyCompetitionUpdatedAsync(competitionId, "slots", new { action = "participant_added" }, ct);
 
             var reviewerName = await _db.Users.Where(u => u.UserId == actorId).Select(u => u.FullName).SingleOrDefaultAsync(ct);
             return ApiResponse<CompetitionRegistrationResponse>.SuccessResponse(new CompetitionRegistrationResponse
@@ -693,6 +700,8 @@ namespace SystemService.BLL.Services.Competition.Implementations
             await _db.SaveChangesAsync(ct);
             if (_notifications != null)
                 await _notifications.NotifyTeamAsync(teamId, Notices.TeamRemoved(competitionId, teamId, team.TeamName, competition.Title), ct);
+            if (_notifier != null)
+                await _notifier.NotifyCompetitionUpdatedAsync(competitionId, "slots", new { teamId, action = "team_removed" }, ct);
             return ApiResponse<object>.SuccessResponse(new { teamId, status = team.Status }, "Team removed from the competition.");
         }
 

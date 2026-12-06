@@ -850,6 +850,15 @@ namespace SystemService.BLL.Services.Competition.Implementations
             competition.UpdatedAt = DateTime.UtcNow;
 
             await _competitionRepository.UpdateAsync(competition, cancellationToken);
+            if (_competitionNotifier != null)
+            {
+                await _competitionNotifier.NotifyCompetitionListChangedAsync(competitionId, "status_changed", newStatus, cancellationToken);
+                await _competitionNotifier.NotifyCompetitionUpdatedAsync(
+                    competitionId,
+                    newStatus == "Cancelled" ? "cancelled" : "status",
+                    new { status = newStatus },
+                    cancellationToken);
+            }
             return ApiResponse<object>.SuccessResponse(new { }, $"Competition status updated to {newStatus}.");
         }
 

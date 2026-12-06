@@ -191,6 +191,8 @@ public sealed class CompetitionTournamentService : ICompetitionTournamentService
         }
         await _db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
+        if (_notifier != null)
+            await _notifier.NotifyCompetitionUpdatedAsync(competitionId, "bracket", new { action = "generated" }, ct);
         return await GetBracketAsync(competitionId, ct, actorId);
     }
 
@@ -252,6 +254,8 @@ public sealed class CompetitionTournamentService : ICompetitionTournamentService
         _db.CompetitionRounds.RemoveRange(await _db.CompetitionRounds.Where(r => r.CompetitionId == competitionId).ToListAsync(ct));
         await _db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
+        if (_notifier != null)
+            await _notifier.NotifyCompetitionUpdatedAsync(competitionId, "bracket", new { action = "reset" }, ct);
         return ApiResponse<object>.SuccessResponse(new { competitionId, removedMatches = matches.Count }, "Bracket reset.");
     }
 
@@ -514,6 +518,11 @@ public sealed class CompetitionTournamentService : ICompetitionTournamentService
                     competition.CreatedBy,
                     Notices.CompetitionCertificatesReady(competition.CompetitionId, competition.Title),
                     ct);
+            }
+            if (isFinal && string.Equals(competition.Status, "Completed", StringComparison.OrdinalIgnoreCase) && _notifier != null)
+            {
+                await _notifier.NotifyCompetitionListChangedAsync(competition.CompetitionId, "completed", "Completed", ct);
+                await _notifier.NotifyCompetitionUpdatedAsync(competition.CompetitionId, "status", new { status = "Completed" }, ct);
             }
         }
         catch (Exception)
@@ -848,6 +857,8 @@ public sealed class CompetitionTournamentService : ICompetitionTournamentService
             match.UpdatedAt = DateTime.UtcNow;
             await _db.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);
+            if (_notifier != null)
+                await _notifier.NotifyCompetitionUpdatedAsync(competitionId, "judges", new { matchId, judgeUserId }, ct);
             return ApiResponse<object>.SuccessResponse(new { match.CompetitionMatchId, match.AssignedJudgeUserId });
         }
         if (!await CompetitionStaff.IsOrganizerAsync(_db, judgeUserId, ct))
@@ -867,6 +878,9 @@ public sealed class CompetitionTournamentService : ICompetitionTournamentService
         match.UpdatedAt = DateTime.UtcNow;
         await _db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
+
+        if (_notifier != null)
+            await _notifier.NotifyCompetitionUpdatedAsync(competitionId, "judges", new { matchId, judgeUserId }, ct);
 
         if (_notifications != null)
         {

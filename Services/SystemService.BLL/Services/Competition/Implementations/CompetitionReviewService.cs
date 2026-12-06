@@ -44,19 +44,22 @@ namespace SystemService.BLL.Services.Competition.Implementations
         private readonly INotificationService? _notifications;
         private readonly CompetitionReviewOptions _options;
         private readonly SystemService.BLL.Services.Terms.ITermsService? _terms;
+        private readonly ICompetitionRealtimeNotifier? _notifier;
 
         public CompetitionReviewService(
             SystemDbContext db,
             IMediaStorage storage,
             INotificationService? notifications = null,
             CompetitionReviewOptions? options = null,
-            SystemService.BLL.Services.Terms.ITermsService? terms = null)
+            SystemService.BLL.Services.Terms.ITermsService? terms = null,
+            ICompetitionRealtimeNotifier? notifier = null)
         {
             _terms = terms;
             _db = db;
             _storage = storage;
             _notifications = notifications;
             _options = options ?? new CompetitionReviewOptions();
+            _notifier = notifier;
         }
 
         // ================================================================ organizer
@@ -198,6 +201,8 @@ namespace SystemService.BLL.Services.Competition.Implementations
                 await _notifications.NotifyAsync(admins,
                     Notices.CompetitionReviewSubmitted(competitionId, competition.Title, competition.Creator?.FullName, competition.ExpectedReviewBy.Value), ct);
             }
+            if (_notifier != null)
+                await _notifier.NotifyCompetitionUpdatedAsync(competitionId, "review", new { approvalStatus = competition.ApprovalStatus }, ct);
 
             return ApiResponse<CompetitionReviewResponse>.SuccessResponse(await BuildReviewAsync(competition, ct), "Đã gửi giải để duyệt.");
         }
@@ -217,6 +222,8 @@ namespace SystemService.BLL.Services.Competition.Implementations
             competition.ExpectedReviewBy = null;
             competition.UpdatedAt = DateTime.UtcNow;
             await _db.SaveChangesAsync(ct);
+            if (_notifier != null)
+                await _notifier.NotifyCompetitionUpdatedAsync(competitionId, "review", new { approvalStatus = competition.ApprovalStatus }, ct);
             return ApiResponse<CompetitionReviewResponse>.SuccessResponse(await BuildReviewAsync(competition, ct), "Đã rút lại yêu cầu duyệt.");
         }
 
@@ -367,6 +374,12 @@ namespace SystemService.BLL.Services.Competition.Implementations
                 await _notifications.NotifyAsync(competition.CreatedBy, approve
                     ? Notices.CompetitionApproved(competitionId, competition.Title, note)
                     : Notices.CompetitionReviewRejected(competitionId, competition.Title, note), ct);
+            if (_notifier != null)
+            {
+                if (approve)
+                    await _notifier.NotifyCompetitionListChangedAsync(competitionId, "approved", competition.Status, ct);
+                await _notifier.NotifyCompetitionUpdatedAsync(competitionId, "review", new { approvalStatus = competition.ApprovalStatus }, ct);
+            }
 
             return ApiResponse<CompetitionReviewResponse>.SuccessResponse(await BuildReviewAsync(competition, ct),
                 approve ? "Đã duyệt giải." : "Đã từ chối giải.");

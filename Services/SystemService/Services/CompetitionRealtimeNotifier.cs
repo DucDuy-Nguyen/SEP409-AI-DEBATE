@@ -57,5 +57,41 @@ namespace SystemService.Services
                 _logger.LogWarning(ex, "Failed to send {EventName}", eventName);
             }
         }
+
+        public async Task NotifyCompetitionListChangedAsync(int competitionId, string reason, string? status = null, CancellationToken cancellationToken = default)
+        {
+            try
+            {
+                await _hubContext.Clients.All.SendAsync("CompetitionListChanged", new
+                {
+                    competitionId,
+                    reason,
+                    status,
+                    occurredAt = DateTime.UtcNow.ToString("o")
+                }, cancellationToken);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Failed to broadcast CompetitionListChanged for competition {CompetitionId}", competitionId);
+            }
+        }
+
+        public async Task NotifyCompetitionUpdatedAsync(int competitionId, string kind, object? payload = null, CancellationToken cancellationToken = default)
+        {
+            try
+            {
+                await _hubContext.Clients.All.SendAsync("CompetitionUpdated", new
+                {
+                    competitionId,
+                    kind,
+                    payload,
+                    occurredAt = DateTime.UtcNow.ToString("o")
+                }, cancellationToken);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Failed to broadcast CompetitionUpdated ({Kind}) for competition {CompetitionId}", kind, competitionId);
+            }
+        }
     }
 }
