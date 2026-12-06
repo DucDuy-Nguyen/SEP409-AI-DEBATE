@@ -12,6 +12,7 @@ namespace SystemService.DAL.Configurations.Debate
             builder.HasKey(e => e.ArgumentId);
 
             builder.Property(e => e.Content).IsRequired();
+            builder.Property(e => e.DeliveryAnalyticsJson).HasColumnType("nvarchar(max)");
 
             builder.HasOne(e => e.Round)
                    .WithMany(r => r.Arguments)

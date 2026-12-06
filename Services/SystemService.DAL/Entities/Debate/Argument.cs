@@ -11,6 +11,7 @@ namespace SystemService.DAL.Entities.Debate
         public string Content { get; set; } = null!;
         public int? WordCount { get; set; }
         public int? DurationSeconds { get; set; }
+        public string? DeliveryAnalyticsJson { get; set; }
         public DateTime SubmittedAt { get; set; } = DateTime.UtcNow;
 
         public DebateRound Round { get; set; } = null!;
