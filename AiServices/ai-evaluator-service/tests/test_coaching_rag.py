@@ -121,3 +121,48 @@ def test_coaching_rag_error_falls_back_safely(monkeypatch):
     )
     assert res.suggested_evidence == []
     assert len(res.focus_criteria) == 1
+
+
+def test_coaching_llm_filters_out_off_topic_facts(monkeypatch):
+    good = RetrievedFact(
+        fact_id=uuid4(),
+        content="Theo UNESCO GEM 2024, chi 10% truong hoc co chinh sach ve AI/ChatGPT.",
+        citation="UNESCO GEM 2024",
+        score=0.79,
+    )
+    off_topic = RetrievedFact(
+        fact_id=uuid4(),
+        content="Hoc sinh lop 12 Ha Noi thi thu tot nghiep THPT.",
+        citation="Dan Tri",
+        score=0.60,
+    )
+    monkeypatch.setattr(coaching_service, "_retrieve_coaching_facts", lambda q, t, s: [good, off_topic])
+    reply = {**_sample_llm_reply(), "relevant_fact_indices": [1]}
+    llm = _CapturingLLM(reply)
+
+    res = coaching_service.coach_argument(
+        _sample_req("education"),
+        settings=Settings(rag_enabled=True),
+        llm_client=llm,
+    )
+    assert len(res.suggested_evidence) == 1
+    assert res.suggested_evidence[0].fact_id == str(good.fact_id)
+
+
+def test_coaching_llm_can_reject_all_candidates_when_none_relevant(monkeypatch):
+    off_topic = RetrievedFact(
+        fact_id=uuid4(),
+        content="Hoc sinh gioi quoc gia o Dak Nong duoc tao dieu kien on luyen.",
+        citation="Dan Tri",
+        score=0.59,
+    )
+    monkeypatch.setattr(coaching_service, "_retrieve_coaching_facts", lambda q, t, s: [off_topic])
+    reply = {**_sample_llm_reply(), "relevant_fact_indices": []}
+    llm = _CapturingLLM(reply)
+
+    res = coaching_service.coach_argument(
+        _sample_req("education"),
+        settings=Settings(rag_enabled=True),
+        llm_client=llm,
+    )
+    assert res.suggested_evidence == []

@@ -32,24 +32,72 @@ __all__ = ["EvaluationParseError", "coach_argument", "coach_round"]
 WEAK_SCORE_THRESHOLD = 3
 MAX_FOCUS_CRITERIA = 3
 COACHING_RAG_TOP_K = 3
+COACHING_RAG_CANDIDATE_K = 5
+COACHING_RAG_MIN_SIMILARITY = 0.58
 COACHING_CITATION_MAX_CHARS = 300
 
 
 def _retrieve_coaching_facts(query: str, topic: str | None, settings: Settings) -> list:
-    """Lay toi da COACHING_RAG_TOP_K fact da approved tu kho RAG. Loi/tat RAG -> tra [] (khong lam hong coaching)."""
-    if not settings.rag_enabled or not topic or not query.strip():
+    """
+    Lay toi da COACHING_RAG_CANDIDATE_K ung vien fact da approved vuot nguong cosine
+    COACHING_RAG_MIN_SIMILARITY (uu tien pure vector tren motion de tranh nhieu OR keyword).
+    Ho tro mo rong across-topic neu topic chinh khong du fact phu hop (VD de lien nganh ChatGPT + Giao duc).
+    Loi/tat RAG -> tra [] (khong lam hong coaching).
+    """
+    if not settings.rag_enabled or not query.strip():
         return []
     try:
         from app.rag.embedder import get_default_embedder
-        from app.rag.retriever import retrieve
         from app.rag.store import FactStore
 
         embedder = get_default_embedder()
+        query_embedding = embedder.encode([query.strip()])[0]
         with FactStore(settings.rag_database_url, connect_timeout=2) as store:
-            return retrieve(query.strip(), topic, k=COACHING_RAG_TOP_K, mode="hybrid", store=store, embedder=embedder)
+            candidates = []
+            seen_ids = set()
+            if topic:
+                for f in store.vector_search(query_embedding, topic, k=COACHING_RAG_CANDIDATE_K):
+                    if f.score >= COACHING_RAG_MIN_SIMILARITY and f.fact_id not in seen_ids:
+                        candidates.append(f)
+                        seen_ids.add(f.fact_id)
+
+            # Fallback/merge across all approved topics when topic-scoped hits are scarce
+            if len(candidates) < COACHING_RAG_TOP_K:
+                for f in store.vector_search(query_embedding, None, k=COACHING_RAG_CANDIDATE_K):
+                    if f.score >= COACHING_RAG_MIN_SIMILARITY and f.fact_id not in seen_ids:
+                        candidates.append(f)
+                        seen_ids.add(f.fact_id)
+
+            candidates.sort(key=lambda f: f.score, reverse=True)
+            return candidates[:COACHING_RAG_CANDIDATE_K]
     except Exception as exc:
         logger.warning("RAG retrieval for coaching skipped (%s): %s", topic, exc)
         return []
+
+
+def _filter_by_llm_selection(retrieved_facts: list, parsed: dict) -> list:
+    """
+    Tang 2: Loc danh sach ung vien RAG theo `relevant_fact_indices` (1-based) do chinh LLM 120b chon.
+    - Neu LLM tra ve list (ke ca `[]`), chi giu dung cac index hop le (toi da COACHING_RAG_TOP_K).
+    - Neu key khong ton tai (tuong thich nguoc mock/test cu), giu top COACHING_RAG_TOP_K.
+    """
+    if not retrieved_facts:
+        return []
+    if "relevant_fact_indices" not in parsed:
+        return retrieved_facts[:COACHING_RAG_TOP_K]
+    raw_indices = parsed.get("relevant_fact_indices")
+    if not isinstance(raw_indices, list):
+        return retrieved_facts[:COACHING_RAG_TOP_K]
+
+    selected = []
+    seen = set()
+    for idx in raw_indices:
+        if isinstance(idx, int) and 1 <= idx <= len(retrieved_facts) and idx not in seen:
+            selected.append(retrieved_facts[idx - 1])
+            seen.add(idx)
+            if len(selected) >= COACHING_RAG_TOP_K:
+                break
+    return selected
 
 
 def _to_citations(retrieved_facts: list) -> list[EvidenceCitation]:
@@ -83,7 +131,7 @@ def _build_coaching_result(
     parsed: dict,
     raw_text: str,
     focus: list[CriterionScore],
-    suggested_evidence: list[EvidenceCitation] | None = None,
+    retrieved_facts: list | None = None,
 ) -> CoachingResult:
     focus_scores = {c.name: c.score for c in focus}
     returned = parsed.get("focus_criteria", [])
@@ -103,10 +151,12 @@ def _build_coaching_result(
     if not idea.core_claim.strip() or not idea.directions:
         raise EvaluationParseError("LLM khong tra ve du 'idea_development' (core_claim + directions)")
 
+    selected_facts = _filter_by_llm_selection(retrieved_facts or [], parsed)
+
     return CoachingResult(
         focus_criteria=focus_criteria,
         idea_development=idea,
-        suggested_evidence=suggested_evidence or [],
+        suggested_evidence=_to_citations(selected_facts),
         raw_model_output=raw_text,
     )
 
@@ -116,13 +166,13 @@ def _run_coaching(
     user_prompt: str,
     focus: list[CriterionScore],
     client: LLMClient,
-    suggested_evidence: list[EvidenceCitation] | None = None,
+    retrieved_facts: list | None = None,
 ) -> CoachingResult:
     return call_llm_with_retry(
         generate_fn=lambda up: client.generate(system_prompt, up),
         system_prompt=system_prompt,
         user_prompt=user_prompt,
-        build_result_fn=lambda parsed, raw: _build_coaching_result(parsed, raw, focus, suggested_evidence),
+        build_result_fn=lambda parsed, raw: _build_coaching_result(parsed, raw, focus, retrieved_facts),
         audit_label="coaching",
     )
 
@@ -136,12 +186,13 @@ def coach_argument(
     client = llm_client or get_llm_client(settings)
 
     focus = _select_focus_criteria(req.evaluation.criteria)
-    query = f"{req.request.motion} ({req.request.side.value}): {req.request.argument_text[:400]}"
+    # Use clean motion as vector query so noisy learner speech never drifts RAG off-topic
+    query = req.request.motion.strip()
     retrieved_facts = _retrieve_coaching_facts(query, req.request.topic, settings)
     system_prompt, user_prompt = build_coaching_prompt(
         req, [c.name for c in focus], retrieved_facts=retrieved_facts
     )
-    return _run_coaching(system_prompt, user_prompt, focus, client, _to_citations(retrieved_facts))
+    return _run_coaching(system_prompt, user_prompt, focus, client, retrieved_facts)
 
 
 def coach_round(
@@ -153,12 +204,9 @@ def coach_round(
     client = llm_client or get_llm_client(settings)
 
     focus = _select_focus_criteria(req.evaluation.criteria)
-    learner_text = " ".join(
-        t.text for t in req.request.turns if t.speaker == TurnSpeaker.LEARNER
-    )[:400]
-    query = f"{req.request.motion} ({req.request.side.value}): {learner_text}"
+    query = req.request.motion.strip()
     retrieved_facts = _retrieve_coaching_facts(query, req.request.topic, settings)
     system_prompt, user_prompt = build_round_coaching_prompt(
         req, [c.name for c in focus], retrieved_facts=retrieved_facts
     )
-    return _run_coaching(system_prompt, user_prompt, focus, client, _to_citations(retrieved_facts))
+    return _run_coaching(system_prompt, user_prompt, focus, client, retrieved_facts)
