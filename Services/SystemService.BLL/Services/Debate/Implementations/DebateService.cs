@@ -1138,7 +1138,7 @@ namespace SystemService.BLL.Services.Debate.Implementations
                         leaverName,
                         leavingUser?.AvatarUrl,
                         nowUtc,
-                        $"{leaverName} has left the match. Waiting for the player to return.");
+                        $"{leaverName} đã rời trận đấu. Đang chờ người chơi quay lại.");
 
                     _ = _realtimeNotifier.NotifyPlayerLeftMatchAsync(sessionId, payload, CancellationToken.None);
                     if (newlyPaused)
@@ -1442,7 +1442,7 @@ namespace SystemService.BLL.Services.Debate.Implementations
                     playerName,
                     user?.AvatarUrl,
                     nowUtc,
-                    $"{playerName} has lost connection. Waiting for the player to reconnect.");
+                    $"{playerName} đã mất kết nối. Đang chờ người chơi kết nối lại.");
 
                 _ = _realtimeNotifier.NotifyPlayerDisconnectedAsync(sessionId, payload, CancellationToken.None);
                 if (newlyPaused)
@@ -1557,7 +1557,7 @@ namespace SystemService.BLL.Services.Debate.Implementations
                 playerName,
                 user?.AvatarUrl,
                 nowUtc,
-                $"{playerName} has reconnected.");
+                $"{playerName} đã kết nối lại.");
 
             _ = _realtimeNotifier.NotifyPlayerReconnectedAsync(session.DebateSessionId, reconnectPayload, CancellationToken.None);
             _ = _realtimeNotifier.NotifyAbandonmentCountdownUpdatedAsync(session.DebateSessionId, reconnectPayload, CancellationToken.None);
@@ -1570,7 +1570,7 @@ namespace SystemService.BLL.Services.Debate.Implementations
                     playerName,
                     user?.AvatarUrl,
                     nowUtc,
-                    "All players are connected. The debate will now resume.");
+                    "Tất cả người chơi đã kết nối lại. Trận đấu sẽ tiếp tục ngay bây giờ.");
                 _ = _realtimeNotifier.NotifyMatchResumedAsync(session.DebateSessionId, resumePayload, CancellationToken.None);
             }
         }
@@ -1640,7 +1640,7 @@ namespace SystemService.BLL.Services.Debate.Implementations
             session.Status = SessionStatus.Cancelled;
             session.CompletionReason = MatchCompletionReason.CancelledDueToAbandonment;
             session.WinnerSide = null;
-            session.EndReason = "The match has been cancelled due to player abandonment.";
+            session.EndReason = "Trận đấu đã bị hủy do có người chơi rời trận hoặc mất kết nối quá thời gian chờ.";
             session.EndTime = utcNow;
             session.IsPaused = false;
             session.PausedAtUtc = null;
@@ -1728,11 +1728,12 @@ namespace SystemService.BLL.Services.Debate.Implementations
         // Tracks explicit 2v2 mic handoff ("Nhường mic cho đồng đội") per (SessionId, RoundNumber, Side) -> mandatory TargetUserId.
         private static readonly ConcurrentDictionary<(int SessionId, int RoundNumber, DebateSide Side), int> TeamTurnHandedOffSpeakers = new();
 
-        // Tracks 2v2 Round 3 (Closing) speaker votes during preparation: (SessionId, Side) -> { VoterUserId: CandidateUserId }.
-        private static readonly ConcurrentDictionary<(int SessionId, DebateSide Side), ConcurrentDictionary<int, int>> TeamRound3Votes = new();
+        // Tracks 2v2 speaker votes during preparation for Round 1 (Opening) and Round 3 (Closing):
+        // (SessionId, RoundNumber, Side) -> { VoterUserId: CandidateUserId }.
+        private static readonly ConcurrentDictionary<(int SessionId, int RoundNumber, DebateSide Side), ConcurrentDictionary<int, int>> TeamRoundVotes = new();
 
-        // Tracks finalized 2v2 Round 3 speaker: (SessionId, Side) -> (SpeakerUserId, WasRandom).
-        private static readonly ConcurrentDictionary<(int SessionId, DebateSide Side), (int UserId, bool WasRandom)> TeamRound3SelectedSpeakers = new();
+        // Tracks finalized 2v2 speaker for Round 1 and Round 3: (SessionId, RoundNumber, Side) -> (SpeakerUserId, WasRandom).
+        private static readonly ConcurrentDictionary<(int SessionId, int RoundNumber, DebateSide Side), (int UserId, bool WasRandom)> TeamRoundSelectedSpeakers = new();
 
         public static void SetTeamTurnHandedOffSpeaker(int sessionId, int roundNumber, DebateSide side, int targetUserId)
         {
@@ -1750,21 +1751,30 @@ namespace SystemService.BLL.Services.Debate.Implementations
             {
                 TeamTurnHandedOffSpeakers.TryRemove(key, out _);
             }
-            foreach (var key in TeamRound3Votes.Keys.Where(k => k.SessionId == sessionId).ToList())
+            foreach (var key in TeamRoundVotes.Keys.Where(k => k.SessionId == sessionId).ToList())
             {
-                TeamRound3Votes.TryRemove(key, out _);
+                TeamRoundVotes.TryRemove(key, out _);
             }
-            foreach (var key in TeamRound3SelectedSpeakers.Keys.Where(k => k.SessionId == sessionId).ToList())
+            foreach (var key in TeamRoundSelectedSpeakers.Keys.Where(k => k.SessionId == sessionId).ToList())
             {
-                TeamRound3SelectedSpeakers.TryRemove(key, out _);
+                TeamRoundSelectedSpeakers.TryRemove(key, out _);
             }
         }
 
-        public static (Dictionary<int, int> Votes, int? SelectedSpeakerUserId, bool WasRandom) RecordRound3Vote(
-            int sessionId, DebateSide side, int voterUserId, int candidateUserId, int teamSize)
+        public static (Dictionary<int, int> Votes, int? SelectedSpeakerUserId, bool WasRandom) RecordRoundSpeakerVote(
+            int sessionId, int roundNumber, DebateSide side, int voterUserId, int candidateUserId, int teamSize)
         {
-            var votes = TeamRound3Votes.GetOrAdd((sessionId, side), _ => new ConcurrentDictionary<int, int>());
-            votes[voterUserId] = candidateUserId;
+            var votes = TeamRoundVotes.GetOrAdd((sessionId, roundNumber, side), _ => new ConcurrentDictionary<int, int>());
+
+            // Toggle off (unvote) if the voter clicks the same candidate they already selected (or passes <= 0).
+            if (candidateUserId <= 0 || (votes.TryGetValue(voterUserId, out var existing) && existing == candidateUserId))
+            {
+                votes.TryRemove(voterUserId, out _);
+            }
+            else
+            {
+                votes[voterUserId] = candidateUserId;
+            }
 
             var snapshot = votes.ToDictionary(kv => kv.Key, kv => kv.Value);
 
@@ -1772,18 +1782,19 @@ namespace SystemService.BLL.Services.Debate.Implementations
             int requiredConsensus = Math.Max(1, teamSize);
             if (snapshot.Count >= requiredConsensus && snapshot.Values.Distinct().Count() == 1)
             {
-                TeamRound3SelectedSpeakers[(sessionId, side)] = (candidateUserId, false);
-                return (snapshot, candidateUserId, false);
+                int consensusId = snapshot.Values.First();
+                TeamRoundSelectedSpeakers[(sessionId, roundNumber, side)] = (consensusId, false);
+                return (snapshot, consensusId, false);
             }
 
-            // If votes diverged after a previous consensus while still in prep, unlock so they can re-align.
-            TeamRound3SelectedSpeakers.TryRemove((sessionId, side), out _);
+            // If votes diverged or someone unvoted while still in prep, unlock so they can re-align or let the system randomize.
+            TeamRoundSelectedSpeakers.TryRemove((sessionId, roundNumber, side), out _);
             return (snapshot, null, false);
         }
 
-        public static (int? UserId, string? SpeakerName) GetFinalizedRound3Speaker(DebateSession session, DebateSide side)
+        public static (int? UserId, string? SpeakerName) GetFinalizedRoundSpeaker(DebateSession session, int roundNumber, DebateSide side)
         {
-            if (!TeamRound3SelectedSpeakers.TryGetValue((session.DebateSessionId, side), out var selected))
+            if (!TeamRoundSelectedSpeakers.TryGetValue((session.DebateSessionId, roundNumber, side), out var selected))
             {
                 return (null, null);
             }
@@ -1791,20 +1802,20 @@ namespace SystemService.BLL.Services.Debate.Implementations
             return (selected.UserId, member?.User?.FullName ?? "Thí sinh");
         }
 
-        public static Dictionary<int, int>? GetRound3VotesSnapshot(int sessionId, DebateSide side)
+        public static Dictionary<int, int>? GetRoundVotesSnapshot(int sessionId, int roundNumber, DebateSide side)
         {
-            return TeamRound3Votes.TryGetValue((sessionId, side), out var votes)
+            return TeamRoundVotes.TryGetValue((sessionId, roundNumber, side), out var votes)
                 ? votes.ToDictionary(kv => kv.Key, kv => kv.Value)
                 : null;
         }
 
         /// <summary>
-        /// Finalizes Round 3 speakers for BOTH PRO and CON sides right before Round 3 starts.
+        /// Finalizes voted speakers for BOTH PRO and CON sides right before Round 1 or Round 3 starts.
         /// If a side reached consensus (or cast 1 unique vote), keeps that speaker;
-        /// otherwise randomly selects 1 of the 2 teammates and locks them in as that side's Round 3 speaker.
+        /// otherwise randomly selects 1 of the 2 teammates and locks them in as that side's speaker.
         /// </summary>
-        public static List<(DebateSide Side, int SpeakerUserId, string SpeakerName, bool WasRandom)> FinalizeRound3SpeakersForAllSides(
-            DebateSession session)
+        public static List<(DebateSide Side, int SpeakerUserId, string SpeakerName, bool WasRandom)> FinalizeRoundSpeakersForAllSides(
+            DebateSession session, int roundNumber)
         {
             var results = new List<(DebateSide, int, string, bool)>();
             foreach (var side in new[] { DebateSide.PRO, DebateSide.CON })
@@ -1817,9 +1828,9 @@ namespace SystemService.BLL.Services.Debate.Implementations
 
                 if (sideMembers.Count == 0) continue;
 
-                var finalized = TeamRound3SelectedSpeakers.GetOrAdd((session.DebateSessionId, side), _ =>
+                var finalized = TeamRoundSelectedSpeakers.GetOrAdd((session.DebateSessionId, roundNumber, side), _ =>
                 {
-                    if (TeamRound3Votes.TryGetValue((session.DebateSessionId, side), out var votes) && votes.Count > 0)
+                    if (TeamRoundVotes.TryGetValue((session.DebateSessionId, roundNumber, side), out var votes) && votes.Count > 0)
                     {
                         var distinctCandidates = votes.Values.Distinct().ToList();
                         if (distinctCandidates.Count == 1 && sideMembers.Any(m => m.UserId == distinctCandidates[0]))
@@ -1840,10 +1851,9 @@ namespace SystemService.BLL.Services.Debate.Implementations
 
         /// <summary>
         /// Resolves the mandatory speaker for a 2v2 turn:
-        /// - Round 1: open with mutual mic lock, unless a teammate handed off mic (one-way).
-        /// - Round 2: the teammate who did NOT speak in Round 1 is mandatory.
-        /// - Round 3 (Closing): chosen by team vote during the 1-minute preparation; if prep ends without a unanimous/single vote,
-        ///   randomly picks 1 of the 2 teammates and locks that choice for the turn.
+        /// - Round 1 (Opening) & Round 3 (Closing): chosen by team vote during the 1-minute preparation;
+        ///   if prep ends without a unanimous/single vote, randomly picks 1 of the 2 teammates and locks that choice.
+        /// - Round 2 (Rebuttal): the teammate who did NOT speak in Round 1 is mandatory.
         /// </summary>
         public static (int? UserId, string? SpeakerName, bool IsHandedOff, bool WasRandom) ResolveExpected2v2Speaker(
             DebateSession session, int roundNumber, DebateSide side)
@@ -1855,20 +1865,6 @@ namespace SystemService.BLL.Services.Debate.Implementations
                 .ToList();
 
             if (sideMembers.Count == 0)
-            {
-                return (null, null, false, false);
-            }
-
-            if (TeamTurnHandedOffSpeakers.TryGetValue((session.DebateSessionId, roundNumber, side), out var handedOffUserId))
-            {
-                var target = sideMembers.FirstOrDefault(p => p.UserId == handedOffUserId);
-                if (target != null)
-                {
-                    return (target.UserId, target.User?.FullName ?? "Thí sinh", true, false);
-                }
-            }
-
-            if (roundNumber == 1)
             {
                 return (null, null, false, false);
             }
@@ -1891,23 +1887,30 @@ namespace SystemService.BLL.Services.Debate.Implementations
                 return (other.UserId, other.User?.FullName ?? "Thí sinh", false, false);
             }
 
-            // Round 3 (Closing): use voted consensus if already locked in
-            if (TeamRound3SelectedSpeakers.TryGetValue((session.DebateSessionId, side), out var locked))
+            if (session.Status != SessionStatus.InProgress)
+            {
+                return (null, null, false, false);
+            }
+
+            // Round 1 (Opening) or Round 3 (Closing): use voted consensus if already locked in
+            if (TeamRoundSelectedSpeakers.TryGetValue((session.DebateSessionId, roundNumber, side), out var locked))
             {
                 var chosen = sideMembers.FirstOrDefault(p => p.UserId == locked.UserId) ?? sideMembers[0];
                 return (chosen.UserId, chosen.User?.FullName ?? "Thí sinh", false, locked.WasRandom);
             }
 
-            // While still inside the 1-minute preparation before Round 3, keep voting open (do not finalize random yet)
-            if (DebatePreparation.IsPreparing(session, DateTime.UtcNow))
+            // While still inside the opening preparation before this round starts (no speech yet in this round), keep voting open
+            var roundObj = session.DebateRounds.FirstOrDefault(r => r.RoundNumber == roundNumber);
+            bool isOpeningPrep = (roundObj == null || roundObj.Arguments.Count == 0) && DebatePreparation.IsPreparing(session, DateTime.UtcNow);
+            if (isOpeningPrep)
             {
                 return (null, null, false, false);
             }
 
-            // Preparation ended: finalize Round 3 speaker (1 vote -> use it; 0 votes or 1-1 tie -> random 1 of 2)
-            var finalized = TeamRound3SelectedSpeakers.GetOrAdd((session.DebateSessionId, side), _ =>
+            // Preparation ended: finalize speaker (1 vote -> use it; 0 votes or 1-1 tie -> random 1 of 2)
+            var finalized = TeamRoundSelectedSpeakers.GetOrAdd((session.DebateSessionId, roundNumber, side), _ =>
             {
-                if (TeamRound3Votes.TryGetValue((session.DebateSessionId, side), out var votes) && votes.Count > 0)
+                if (TeamRoundVotes.TryGetValue((session.DebateSessionId, roundNumber, side), out var votes) && votes.Count > 0)
                 {
                     var distinctCandidates = votes.Values.Distinct().ToList();
                     if (distinctCandidates.Count == 1 && sideMembers.Any(m => m.UserId == distinctCandidates[0]))
@@ -2780,17 +2783,19 @@ namespace SystemService.BLL.Services.Debate.Implementations
                         currentTurnSide = lastSubmittedSide == DebateSide.PRO ? DebateSide.CON : DebateSide.PRO;
                     }
                     currentTurnIndex = CountArguments(session);
-                    if (currentRound.RoundNumber == 3 && !DebatePreparation.IsPreparing(session, DateTime.UtcNow))
+                    if (session.Status == SessionStatus.InProgress
+                        && (currentRound.RoundNumber == 1 || currentRound.RoundNumber == 3)
+                        && !DebatePreparation.IsPreparing(session, DateTime.UtcNow))
                     {
-                        FinalizeRound3SpeakersForAllSides(session);
+                        FinalizeRoundSpeakersForAllSides(session, currentRound.RoundNumber);
                     }
                     (expectedSpeakerUserId, expectedSpeakerName, isMicHandedOff, round3WasRandom) = ResolveExpected2v2Speaker(session, currentRound.RoundNumber, currentTurnSide);
-                    if (currentRound.RoundNumber == 3)
+                    if (currentRound.RoundNumber == 1 || currentRound.RoundNumber == 3)
                     {
                         var mySide = session.Participants.FirstOrDefault(p => p.UserId == currentUserId)?.Side ?? currentTurnSide;
-                        round3Votes = GetRound3VotesSnapshot(session.DebateSessionId, mySide);
-                        (round3ProUserId, round3ProName) = GetFinalizedRound3Speaker(session, DebateSide.PRO);
-                        (round3ConUserId, round3ConName) = GetFinalizedRound3Speaker(session, DebateSide.CON);
+                        round3Votes = GetRoundVotesSnapshot(session.DebateSessionId, currentRound.RoundNumber, mySide);
+                        (round3ProUserId, round3ProName) = GetFinalizedRoundSpeaker(session, currentRound.RoundNumber, DebateSide.PRO);
+                        (round3ConUserId, round3ConName) = GetFinalizedRoundSpeaker(session, currentRound.RoundNumber, DebateSide.CON);
                     }
                 }
             }
