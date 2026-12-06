@@ -696,6 +696,7 @@ namespace SystemService.BLL.Services.Debate.Implementations
                     NotifyRoundStarted(mappedResponse);
                 }
 
+                mappedResponse.LastSubmittedArgumentId = argument.ArgumentId;
                 return ApiResponse<DebateSessionResponse>.SuccessResponse(mappedResponse, "Argument submitted successfully.");
             }
             catch (DbUpdateException)
@@ -2087,6 +2088,8 @@ namespace SystemService.BLL.Services.Debate.Implementations
             {
                 NotifyRoundStarted(mappedResponse);
             }
+
+            mappedResponse.LastSubmittedArgumentId = argument.ArgumentId;
 
             return ApiResponse<DebateSessionResponse>.SuccessResponse(mappedResponse, "Argument submitted successfully.");
         }
