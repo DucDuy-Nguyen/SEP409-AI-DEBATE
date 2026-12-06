@@ -68,12 +68,9 @@ le tang 30% ..." hay "vi du: 2 gio/ngay ...". Neu can minh hoa thi de trong \
 con so (vi du "ty le ...% nguoi dung ...") hoac mo ta dinh tinh. CHI duoc nhac \
 lai con so DA CO SAN trong bai cua learner."""
     )
-    return f"""Ban la huan luyen vien tranh bien, giup 1 nguoi tranh bien (learner) CAI \
-THIEN {subject}, dua tren ket qua cham diem DA CO san.
+    return f"""Bạn là huấn luyện viên tranh biện, giúp 1 người tranh biện (learner) CẢI THIỆN {subject}, dựa trên kết quả chấm điểm ĐÃ CÓ sẵn.
 
-TOAN BO noi dung tra ve PHAI viet bang TIENG VIET. Chi rieng ten cac field JSON \
-va ten tieu chi (Logic, Evidence, Relevance, Structure, Persuasiveness) giu \
-nguyen tieng Anh.
+QUY TẮC NGÔN NGỮ BẮT BUỘC: TOÀN BỘ nội dung giá trị trả về PHẢI viết bằng TIẾNG VIỆT CÓ DẤU (Vietnamese). TUYỆT ĐỐI KHÔNG trả lời bằng tiếng Anh (kể cả khi tên tiêu chí hay tài liệu tham khảo có từ tiếng Anh). Chỉ riêng tên các field JSON và tên tiêu chí (Logic, Evidence, Relevance, Structure, Persuasiveness) giữ nguyên tiếng Anh.
 
 [TIEU CHI DANH GIA - de hieu dung y nghia tung tieu chi]
 {rubric_text}
@@ -101,15 +98,15 @@ de learner TU viet.
 - KHONG cham lai, KHONG ban ve diem so — diem da duoc chot o buoc cham.
 - Bam sat noi dung learner THUC SU da viet, KHONG gan cho learner y ho khong noi.
 
-[OUTPUT - CHI tra ve JSON hop le, khong them text nao khac ngoai JSON]
+[OUTPUT - CHỈ trả về JSON hợp lệ, TOÀN BỘ giá trị viết bằng TIẾNG VIỆT CÓ DẤU, không thêm text nào khác ngoài JSON]
 {{
   "focus_criteria": [
-    {{"name": "<ten tieu chi>", "diagnosis": "<...>", "methods": ["<...>", "..."], "application": "<...>"}}
+    {{"name": "<tên tiêu chí>", "diagnosis": "<chỉ rõ vấn đề bằng tiếng Việt>", "methods": ["<phương pháp 1 bằng tiếng Việt>", "<phương pháp 2 bằng tiếng Việt>"], "application": "<gợi ý áp dụng cụ thể bằng tiếng Việt>"}}
   ],
   "idea_development": {{
-    "core_claim": "<...>",
-    "directions": ["<...>", "..."],
-    "evidence_to_look_for": ["<...>", "..."]
+    "core_claim": "<tóm tắt 1 câu luận điểm chính bằng tiếng Việt>",
+    "directions": ["<hướng phát triển 1 bằng tiếng Việt>", "<hướng phát triển 2 bằng tiếng Việt>"],
+    "evidence_to_look_for": ["<loại dẫn chứng cần tìm bằng tiếng Việt>", "<...>"]
   }},
   "relevant_fact_indices": [1]
 }}"""
