@@ -56,13 +56,13 @@ class UpdateFactRequest(BaseModel):
 
 class UpdateFactStatusRequest(BaseModel):
     status: FactStatus
-    actor_user_id: Optional[int] = None
+    reviewer_user_id: Optional[int] = None
 
 
 class BatchUpdateFactStatusRequest(BaseModel):
     fact_ids: list[UUID] = Field(..., min_length=1, max_length=200)
     status: FactStatus
-    actor_user_id: Optional[int] = None
+    reviewer_user_id: Optional[int] = None
 
 
 def _get_store():
@@ -176,7 +176,10 @@ def create_knowledge_source(req: CreateKnowledgeSourceRequest) -> dict:
             if req.created_by_user_id is not None:
                 insert_kwargs["created_by_user_id"] = req.created_by_user_id
             source_id = store.insert_source(**insert_kwargs)
-            store.insert_facts(source_id, unique_cards)
+            if req.created_by_user_id is not None:
+                store.insert_facts(source_id, unique_cards, reviewed_by_user_id=req.created_by_user_id)
+            else:
+                store.insert_facts(source_id, unique_cards)
             store.commit()
         return {
             "source_id": str(source_id),
@@ -339,7 +342,10 @@ async def upload_knowledge_source(
                 if created_by_user_id is not None:
                     insert_kwargs["created_by_user_id"] = created_by_user_id
                 source_id = store.insert_source(**insert_kwargs)
-                store.insert_facts(source_id, unique_cards)
+                if created_by_user_id is not None:
+                    store.insert_facts(source_id, unique_cards, reviewed_by_user_id=created_by_user_id)
+                else:
+                    store.insert_facts(source_id, unique_cards)
                 total_created_facts += len(unique_cards)
                 created_sources.append(
                     {
@@ -395,20 +401,27 @@ def list_facts(
     status: Optional[FactStatus] = Query(default=None),
     source_id: Optional[UUID] = Query(default=None),
     q: Optional[str] = Query(default=None),
+    created_by_user_id: Optional[int] = Query(default=None),
+    reviewed_by_user_id: Optional[int] = Query(default=None),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
 ) -> dict:
     try:
         offset = (page - 1) * page_size
         with _get_store() as store:
-            items, total = store.list_facts(
-                topic=topic,
-                status=status,
-                source_id=source_id,
-                query=q,
-                limit=page_size,
-                offset=offset,
-            )
+            list_kwargs = {
+                "topic": topic,
+                "status": status,
+                "source_id": source_id,
+                "query": q,
+                "limit": page_size,
+                "offset": offset,
+            }
+            if created_by_user_id is not None:
+                list_kwargs["created_by_user_id"] = created_by_user_id
+            if reviewed_by_user_id is not None:
+                list_kwargs["reviewed_by_user_id"] = reviewed_by_user_id
+            items, total = store.list_facts(**list_kwargs)
             return {"items": items, "total": total, "page": page, "page_size": page_size}
     except HTTPException:
         raise
@@ -456,16 +469,11 @@ def update_fact(fact_id: UUID, req: UpdateFactRequest) -> dict:
 def update_fact_status(fact_id: UUID, req: UpdateFactStatusRequest) -> dict:
     try:
         with _get_store() as store:
-            if req.actor_user_id is not None and hasattr(store, "get_fact_owner"):
-                exists, owner_id = store.get_fact_owner(fact_id)
-                if not exists:
-                    raise HTTPException(status_code=404, detail="Khong tim thay fact card.")
-                if owner_id != req.actor_user_id:
-                    raise HTTPException(
-                        status_code=403,
-                        detail="Bạn chỉ có quyền duyệt dẫn chứng do chính mình tạo.",
-                    )
-            updated = store.update_fact_status(fact_id, req.status)
+            updated = (
+                store.update_fact_status(fact_id, req.status, reviewed_by_user_id=req.reviewer_user_id)
+                if req.reviewer_user_id is not None
+                else store.update_fact_status(fact_id, req.status)
+            )
             if updated is None:
                 raise HTTPException(status_code=404, detail="Khong tim thay fact card.")
             store.commit()
@@ -480,13 +488,11 @@ def update_fact_status(fact_id: UUID, req: UpdateFactStatusRequest) -> dict:
 def batch_update_fact_status(req: BatchUpdateFactStatusRequest) -> dict:
     try:
         with _get_store() as store:
-            if req.actor_user_id is not None and hasattr(store, "are_all_facts_owned_by"):
-                if not store.are_all_facts_owned_by(req.fact_ids, req.actor_user_id):
-                    raise HTTPException(
-                        status_code=403,
-                        detail="Bạn chỉ có quyền duyệt các dẫn chứng do chính mình tạo.",
-                    )
-            updated_count = store.batch_update_fact_status(req.fact_ids, req.status)
+            updated_count = (
+                store.batch_update_fact_status(req.fact_ids, req.status, reviewed_by_user_id=req.reviewer_user_id)
+                if req.reviewer_user_id is not None
+                else store.batch_update_fact_status(req.fact_ids, req.status)
+            )
             store.commit()
             return {"updated_count": updated_count, "status": req.status}
     except HTTPException:

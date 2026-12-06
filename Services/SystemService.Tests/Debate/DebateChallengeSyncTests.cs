@@ -102,9 +102,11 @@ namespace SystemService.Tests.Debate
 
             spy.ChallengeUpdates.Clear();
 
-            // Player 1 leaves before any argument -> session Cancelled -> challenge synced to Cancelled
+            // Player 1 leaves -> abandonment countdown starts; once countdown expires -> session Cancelled -> challenge synced to Cancelled
             var left = await debateSvc.LeaveSessionAsync(1, sessionId);
             Assert.True(left.Success);
+            var expired = await debateSvc.ProcessExpiredAbandonmentAsync(sessionId, DateTime.UtcNow.AddSeconds(65));
+            Assert.True(expired);
 
             var sent = await challengeSvc.GetSentChallengesAsync(1);
             var item = Assert.Single(sent.Data!);

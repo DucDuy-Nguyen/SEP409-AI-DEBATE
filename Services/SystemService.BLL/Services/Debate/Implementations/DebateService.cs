@@ -1648,6 +1648,18 @@ namespace SystemService.BLL.Services.Debate.Implementations
             session.UpdatedAt = utcNow;
 
             await _debateRepository.UpdateSessionAsync(session, cancellationToken);
+
+            // Sync linked P2P Challenge invitation atomically when abandonment cancels the session
+            if (_challengeRepository != null)
+            {
+                var linkedChallenge = await _challengeRepository.GetByDebateSessionIdAsync(sessionId, cancellationToken);
+                if (linkedChallenge != null && linkedChallenge.Status == ChallengeStatus.Accepted)
+                {
+                    linkedChallenge.Status = ChallengeStatus.Cancelled;
+                    await _challengeRepository.UpdateChallengeAsync(linkedChallenge, cancellationToken);
+                }
+            }
+
             await transaction.CommitAsync(cancellationToken);
 
             if (_realtimeNotifier != null)
@@ -1664,6 +1676,7 @@ namespace SystemService.BLL.Services.Debate.Implementations
                 _ = _realtimeNotifier.NotifyMatchCancelledAsync(sessionId, payload, CancellationToken.None);
                 _ = _realtimeNotifier.NotifySessionStatusChangedAsync(sessionId, "Cancelled", session.EndReason, CancellationToken.None);
             }
+            await NotifyLinkedChallengeStatusAsync(sessionId, "SessionCancelled");
             return true;
         }
 

@@ -132,13 +132,13 @@ namespace SystemService.Tests.Debate
             Assert.Equal((sessionId, 1), (round1.SessionId, round1.RoundNumber));
             Assert.Equal(_harness.LoadSession(sessionId).DebateRounds.Single(r => r.RoundNumber == 1).StartTime!.Value.Ticks, round1.EndsAt.Ticks);
 
-            // The four speeches of Round 1 (each next speaker prepares, the team may call), then Round 2 prepares
+            // Round 1 (2 speeches: PRO1, CON1) and Round 2 (2 speeches: PRO2, CON2), then Round 3 prepares
             foreach (var speaker in new[] { UserA, Outsider, UserB, UserD })
             {
                 _harness.EndPreparation(sessionId);
                 ApiResponseAssert.Succeeds(await _harness.NewService().SubmitArgumentAsync(speaker, sessionId, new SubmitArgumentRequest { Content = "Speech" }));
             }
-            Assert.Equal(new[] { 1, 1, 1, 1, 2 }, _harness.Notifier.TeamCallEnds.Select(e => e.RoundNumber));
+            Assert.Equal(new[] { 1, 1, 2, 2, 3 }, _harness.Notifier.TeamCallEnds.Select(e => e.RoundNumber));
         }
 
         [Fact]

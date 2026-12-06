@@ -31,5 +31,8 @@ namespace SystemService.BLL.Services.Payment.Interfaces
             string? workspace = null);
         Task<ApiResponse<PaymentStatusResponse>> CancelPaymentByOrderCodeAsync(int userId, long orderCode, CancellationToken cancellationToken = default);
         Task<ApiResponse<object>> ProcessPayOSWebhookAsync(Webhook webhook, CancellationToken cancellationToken = default);
+        PaymentProvidersResponse GetPaymentProvidersAvailability();
+        Task<ApiResponse<object>> ProcessSePayWebhookAsync(string rawBody, string? signatureHeader, string? timestampHeader, CancellationToken cancellationToken = default);
+        Task<ApiResponse<PaymentStatusResponse>> ReconcileSePayPaymentAsync(int adminUserId, long paymentId, string? providerTransactionId, string? reason, CancellationToken cancellationToken = default);
     }
 }

@@ -161,19 +161,19 @@ namespace SystemService.BLL.Services.KnowledgeBase.Implementations
 
                 if (resp.StatusCode == HttpStatusCode.NotFound)
                 {
-                    return (503, ApiResponse<JsonElement>.FailureResponse(
+                    return (503, FailureJson(
                         string.IsNullOrWhiteSpace(raw)
                             ? "AI Evaluator chưa bật RAG_ENABLED=true hoặc chưa hỗ trợ upload file."
-                            : raw));
+                            : ExtractErrorDetail(raw, "AI Evaluator chưa bật RAG_ENABLED=true hoặc chưa hỗ trợ upload file.")));
                 }
 
-                return ((int)resp.StatusCode, ApiResponse<JsonElement>.FailureResponse(
+                return ((int)resp.StatusCode, FailureJson(
                     ExtractErrorDetail(raw, resp.ReasonPhrase ?? "Evaluator upload error")));
             }
             catch (Exception ex)
             {
                 _logger.LogWarning(ex, "KnowledgeBase file upload forward failed for {FileName}", fileName);
-                return (503, ApiResponse<JsonElement>.FailureResponse($"Không thể kết nối AI Evaluator RAG service: {ex.Message}"));
+                return (503, FailureJson($"Không thể kết nối AI Evaluator RAG service: {ex.Message}"));
             }
         }
 
@@ -208,7 +208,15 @@ namespace SystemService.BLL.Services.KnowledgeBase.Implementations
             => ForwardAsync(HttpMethod.Delete, $"rag/knowledge-base/sources/{sourceId}", null, cancellationToken);
 
         public Task<(int StatusCode, ApiResponse<JsonElement> Body)> ListFactsAsync(
-            string? topic, string? status, Guid? sourceId, string? q, int page, int pageSize, CancellationToken cancellationToken = default)
+            string? topic,
+            string? status,
+            Guid? sourceId,
+            string? q,
+            int page,
+            int pageSize,
+            int? createdByUserId = null,
+            int? reviewedByUserId = null,
+            CancellationToken cancellationToken = default)
         {
             var queryParts = new List<string>
             {
@@ -241,6 +249,16 @@ namespace SystemService.BLL.Services.KnowledgeBase.Implementations
                 queryParts.Add($"source_id={sourceId.Value}");
             }
 
+            if (createdByUserId.HasValue)
+            {
+                queryParts.Add($"created_by_user_id={createdByUserId.Value}");
+            }
+
+            if (reviewedByUserId.HasValue)
+            {
+                queryParts.Add($"reviewed_by_user_id={reviewedByUserId.Value}");
+            }
+
             if (!string.IsNullOrWhiteSpace(q))
             {
                 queryParts.Add($"q={Uri.EscapeDataString(q.Trim())}");
@@ -270,7 +288,7 @@ namespace SystemService.BLL.Services.KnowledgeBase.Implementations
             {
                 return Task.FromResult(BadRequest("Trạng thái không hợp lệ. Chọn: pending, approved, rejected."));
             }
-            return ForwardAsync(HttpMethod.Patch, $"rag/knowledge-base/facts/{factId}/status", new { status = s, actor_user_id = request.ActorUserId }, cancellationToken);
+            return ForwardAsync(HttpMethod.Patch, $"rag/knowledge-base/facts/{factId}/status", new { status = s, reviewer_user_id = request.ReviewerUserId }, cancellationToken);
         }
 
         public Task<(int StatusCode, ApiResponse<JsonElement> Body)> BatchUpdateFactStatusAsync(
@@ -281,7 +299,7 @@ namespace SystemService.BLL.Services.KnowledgeBase.Implementations
             {
                 return Task.FromResult(BadRequest("Trạng thái không hợp lệ. Chọn: pending, approved, rejected."));
             }
-            var payload = new { fact_ids = request.FactIds, status = s, actor_user_id = request.ActorUserId };
+            var payload = new { fact_ids = request.FactIds, status = s, reviewer_user_id = request.ReviewerUserId };
             return ForwardAsync(HttpMethod.Post, "rag/knowledge-base/facts/batch-status", payload, cancellationToken);
         }
 

@@ -58,7 +58,7 @@ namespace SystemService.BLL.DTOs.KnowledgeBase
         public string Status { get; set; } = string.Empty;
 
         [JsonIgnore]
-        public int? ActorUserId { get; set; }
+        public int? ReviewerUserId { get; set; }
     }
 
     public class BatchUpdateFactStatusRequest
@@ -71,7 +71,7 @@ namespace SystemService.BLL.DTOs.KnowledgeBase
         public string Status { get; set; } = string.Empty;
 
         [JsonIgnore]
-        public int? ActorUserId { get; set; }
+        public int? ReviewerUserId { get; set; }
     }
 }
 

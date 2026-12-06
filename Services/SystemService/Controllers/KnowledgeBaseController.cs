@@ -166,18 +166,45 @@ namespace SystemService.Controllers
             return StatusCode(code, body);
         }
 
+        [HttpGet("reviewers")]
+        [Authorize(Roles = "Admin")]
+        public async Task<IActionResult> ListReviewers(CancellationToken cancellationToken)
+        {
+            var reviewers = await _db.Users.AsNoTracking()
+                .Where(u => u.IsActive &&
+                            u.OrganizerVerificationStatus == OrganizerVerificationStatuses.Verified &&
+                            u.CanJudgeMatches)
+                .OrderBy(u => u.FullName)
+                .Select(u => new
+                {
+                    userId = u.UserId,
+                    fullName = u.FullName,
+                    email = u.Email,
+                })
+                .ToListAsync(cancellationToken);
+
+            return Ok(ApiResponse<object>.SuccessResponse(reviewers, "Success"));
+        }
+
         [HttpGet("facts")]
         public async Task<IActionResult> ListFacts(
             [FromQuery] string? topic,
             [FromQuery] string? status,
             [FromQuery] Guid? sourceId,
             [FromQuery] string? q,
+            [FromQuery] int? createdByUserId = null,
+            [FromQuery] int? reviewedByUserId = null,
             [FromQuery] int page = 1,
             [FromQuery] int pageSize = 20,
             CancellationToken cancellationToken = default)
         {
+            var isAdmin = User.IsInRole("Admin") || User.IsInRole("Administrator");
+            var currentUserId = GetCurrentUserId();
+            var effectiveCreatedBy = isAdmin ? createdByUserId : (createdByUserId.HasValue ? currentUserId : null);
+            var effectiveReviewedBy = isAdmin ? reviewedByUserId : (reviewedByUserId.HasValue ? currentUserId : null);
+
             var (code, body) = await _knowledgeBaseService.ListFactsAsync(
-                topic, status, sourceId, q, page, pageSize, cancellationToken);
+                topic, status, sourceId, q, page, pageSize, effectiveCreatedBy, effectiveReviewedBy, cancellationToken);
             return StatusCode(code, body);
         }
 
@@ -203,10 +230,10 @@ namespace SystemService.Controllers
             [FromBody] UpdateFactStatusRequest request,
             CancellationToken cancellationToken)
         {
-            var (allowed, isAdmin, userId, denied) = await EnsureAdminOrTier2OrganizerAsync("duyệt hoặc từ chối dẫn chứng", cancellationToken);
+            var (allowed, _, userId, denied) = await EnsureAdminOrTier2OrganizerAsync("duyệt hoặc từ chối dẫn chứng", cancellationToken);
             if (!allowed) return denied!;
 
-            request.ActorUserId = isAdmin ? null : userId;
+            request.ReviewerUserId = userId;
             var (code, body) = await _knowledgeBaseService.UpdateFactStatusAsync(factId, request, cancellationToken);
             return StatusCode(code, body);
         }
@@ -217,10 +244,10 @@ namespace SystemService.Controllers
             [FromBody] BatchUpdateFactStatusRequest request,
             CancellationToken cancellationToken)
         {
-            var (allowed, isAdmin, userId, denied) = await EnsureAdminOrTier2OrganizerAsync("duyệt hàng loạt dẫn chứng", cancellationToken);
+            var (allowed, _, userId, denied) = await EnsureAdminOrTier2OrganizerAsync("duyệt hàng loạt dẫn chứng", cancellationToken);
             if (!allowed) return denied!;
 
-            request.ActorUserId = isAdmin ? null : userId;
+            request.ReviewerUserId = userId;
             var (code, body) = await _knowledgeBaseService.BatchUpdateFactStatusAsync(request, cancellationToken);
             return StatusCode(code, body);
         }

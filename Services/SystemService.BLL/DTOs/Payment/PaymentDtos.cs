@@ -177,6 +177,25 @@ namespace SystemService.BLL.DTOs.Payment
         public string? CheckoutUrl { get; set; }
         public string? PaymentUrl => CheckoutUrl;
         public string? QrCode { get; set; }
+        public string? PaymentCode { get; set; }
+        public string? BankCode { get; set; }
+        public string? AccountNumber { get; set; }
+        public string? AccountName { get; set; }
+        public string? TransferContent { get; set; }
+        public DateTime? ExpiredAt { get; set; }
+        public int? ExpirationMinutes { get; set; }
+    }
+
+    public class PaymentProvidersResponse
+    {
+        public PaymentProviderStatusDto PayOS { get; set; } = new() { Enabled = true };
+        public PaymentProviderStatusDto SePay { get; set; } = new() { Enabled = false };
+    }
+
+    public class PaymentProviderStatusDto
+    {
+        public bool Enabled { get; set; }
+        public string? BankCode { get; set; }
     }
 
     public class PaymentStatusResponse

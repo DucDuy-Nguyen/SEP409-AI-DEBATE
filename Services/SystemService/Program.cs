@@ -154,6 +154,8 @@ builder.Services.AddScoped<SystemService.BLL.Services.Terms.ITermsService, Syste
 builder.Services.AddHostedService<SystemService.HostedServices.CompetitionNoShowWorker>();
 builder.Services.AddHostedService<SystemService.HostedServices.DebateAbandonmentWorker>();
 
+builder.Services.Configure<SystemService.BLL.Services.Payment.Models.SePayOptions>(
+    builder.Configuration.GetSection("SePay"));
 builder.Services.AddScoped<IPaymentGateway, PayOSPaymentGateway>();
 builder.Services.AddScoped<IWalletService, WalletService>();
 builder.Services.AddScoped<ICreditPackageService, CreditPackageService>();
