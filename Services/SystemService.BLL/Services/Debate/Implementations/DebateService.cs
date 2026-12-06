@@ -696,6 +696,7 @@ namespace SystemService.BLL.Services.Debate.Implementations
                     NotifyRoundStarted(mappedResponse);
                 }
 
+                mappedResponse.LastSubmittedArgumentId = argument.ArgumentId;
                 return ApiResponse<DebateSessionResponse>.SuccessResponse(mappedResponse, "Argument submitted successfully.");
             }
             catch (DbUpdateException)
@@ -1993,6 +1994,7 @@ namespace SystemService.BLL.Services.Debate.Implementations
                 Content = trimmedContent,
                 WordCount = wordCount,
                 DurationSeconds = durationSeconds,
+                DeliveryAnalyticsJson = SerializeDeliveryAnalytics(request.DeliveryAnalytics),
                 SubmittedAt = DateTime.UtcNow
             };
 
@@ -2086,6 +2088,8 @@ namespace SystemService.BLL.Services.Debate.Implementations
             {
                 NotifyRoundStarted(mappedResponse);
             }
+
+            mappedResponse.LastSubmittedArgumentId = argument.ArgumentId;
 
             return ApiResponse<DebateSessionResponse>.SuccessResponse(mappedResponse, "Argument submitted successfully.");
         }
@@ -2320,7 +2324,8 @@ namespace SystemService.BLL.Services.Debate.Implementations
                         Content = a.Content,
                         WordCount = a.WordCount,
                         DurationSeconds = a.DurationSeconds,
-                        DeliveryAnalytics = _argumentDeliveryAnalytics.TryGetValue(a.ArgumentId, out var da) ? da : null,
+                        DeliveryAnalytics = DeserializeDeliveryAnalytics(a.DeliveryAnalyticsJson)
+                            ?? (_argumentDeliveryAnalytics.TryGetValue(a.ArgumentId, out var da) ? da : null),
                         SubmittedAt = a.SubmittedAt
                     }))
                     .OrderBy(a => a.TurnOrder)
@@ -2639,6 +2644,7 @@ namespace SystemService.BLL.Services.Debate.Implementations
                 Content = content,
                 WordCount = wordCount,
                 DurationSeconds = durationSeconds,
+                DeliveryAnalyticsJson = SerializeDeliveryAnalytics(deliveryAnalytics),
                 SubmittedAt = DateTime.UtcNow
             };
 
@@ -4435,6 +4441,25 @@ namespace SystemService.BLL.Services.Debate.Implementations
         }
 
         // Topic.Category -> chu de kho fact cua AI Evaluator; ngoai 3 danh muc (education, technology, society) thi null (evaluator khong kiem chung)
+        private static readonly JsonSerializerOptions _deliveryJsonOptions = new()
+        {
+            PropertyNameCaseInsensitive = true
+        };
+
+        private static string? SerializeDeliveryAnalytics(DeliveryAnalyticsDto? dto)
+        {
+            if (dto == null) return null;
+            try { return JsonSerializer.Serialize(dto, _deliveryJsonOptions); }
+            catch { return null; }
+        }
+
+        private static DeliveryAnalyticsDto? DeserializeDeliveryAnalytics(string? json)
+        {
+            if (string.IsNullOrWhiteSpace(json)) return null;
+            try { return JsonSerializer.Deserialize<DeliveryAnalyticsDto>(json, _deliveryJsonOptions); }
+            catch { return null; }
+        }
+
         public static string? MapEvidenceTopic(string? category)
         {
             return TopicCategories.EvidenceTopic(category);

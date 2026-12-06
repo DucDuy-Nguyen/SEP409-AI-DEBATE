@@ -413,6 +413,13 @@ END",
     CREATE INDEX [IX_DebateSessions_AbandonmentDeadlineUtc] ON [dbo].[DebateSessions] ([Status], [AbandonmentDeadlineUtc]) WHERE [AbandonmentDeadlineUtc] IS NOT NULL;",
         };
 
+        /// <summary>Scripts/SQL/20261206_ArgumentDeliveryAnalytics.sql.</summary>
+        private static readonly string[] ArgumentDeliveryAnalytics =
+        {
+            @"IF COL_LENGTH('dbo.Arguments', 'DeliveryAnalyticsJson') IS NULL
+    ALTER TABLE dbo.Arguments ADD DeliveryAnalyticsJson NVARCHAR(MAX) NULL;",
+        };
+
         public static async Task EnsureAsync(SystemDbContext db, CancellationToken ct = default)
         {
             if (!db.Database.IsSqlServer()) return;
@@ -441,6 +448,8 @@ END",
             foreach (var sql in OrganizerVerification)
                 await db.Database.ExecuteSqlRawAsync(sql, ct);
             foreach (var sql in DebateAbandonmentTracking)
+                await db.Database.ExecuteSqlRawAsync(sql, ct);
+            foreach (var sql in ArgumentDeliveryAnalytics)
                 await db.Database.ExecuteSqlRawAsync(sql, ct);
         }
     }

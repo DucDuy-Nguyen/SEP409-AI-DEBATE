@@ -59,6 +59,7 @@ namespace SystemService.BLL.DTOs.Debate
         // The topic is not revealed yet (Title, Topic, Motion and the guides are blank): it is revealed when every player is ready.
         public bool IsTopicHidden { get; set; }
         public long? CurrentUserBalance { get; set; }
+        public int? LastSubmittedArgumentId { get; set; }
 
         public List<ParticipantDto> Participants { get; set; } = new List<ParticipantDto>();
         public TurnDto? CurrentTurn { get; set; }

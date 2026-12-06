@@ -31,6 +31,14 @@ _VECTOR_SEARCH_SQL = """
     LIMIT %(k)s
 """
 
+_VECTOR_SEARCH_ALL_TOPICS_SQL = """
+    SELECT id, content, citation, 1 - (embedding <=> %(embedding)s) AS score
+    FROM fact_card
+    WHERE status = 'approved' AND embedding IS NOT NULL
+    ORDER BY embedding <=> %(embedding)s
+    LIMIT %(k)s
+"""
+
 _PUBLIC_FACT_COLUMNS = "f.id, f.topic, f.content, f.citation, f.published_date, s.url, s.title"
 
 _URL_IN_TEXT = re.compile(r"https?://\S+")
@@ -277,14 +285,15 @@ class FactStore:
                 ],
             )
 
-    def vector_search(self, embedding: Sequence[float], topic: str, k: int) -> list[RetrievedFact]:
+    def vector_search(self, embedding: Sequence[float], topic: Optional[str], k: int) -> list[RetrievedFact]:
         params = {"embedding": np.array(embedding), "topic": topic, "k": k}
+        sql = _VECTOR_SEARCH_SQL if topic else _VECTOR_SEARCH_ALL_TOPICS_SQL
         # HNSW loc topic SAU khi quet index, nen neu khong quet lap (can pgvector >= 0.8) mot topic nho
         # co the tra ve it hon k dong. Dang trong transaction ngam thi day chi la savepoint: SET LOCAL
         # con hieu luc toi het transaction ngoai, khong anh huong keyword_search.
         with self._conn.transaction():
             self._conn.execute("SET LOCAL hnsw.iterative_scan = strict_order")
-            rows = self._conn.execute(_VECTOR_SEARCH_SQL, params).fetchall()
+            rows = self._conn.execute(sql, params).fetchall()
         return [
             RetrievedFact(fact_id=row[0], content=row[1], citation=row[2], score=float(row[3]), vector_rank=rank)
             for rank, row in enumerate(rows, start=1)

@@ -49,11 +49,12 @@ def _build_coaching_system_prompt(
     rubric_text: str, subject: str, extra_task: str = "", has_verified_evidence: bool = False
 ) -> str:
     evidence_rule = (
-        """- CO DAN CHUNG DA KIEM DUYET: Ben duoi co muc [DAN CHUNG DA KIEM DUYET] lay tu kho tri thuc cua he thong. \
-Ban DUOC PHEP (va nen) goi y learner su dung cac so lieu/su kien CO MAT TRONG MUC DO (kem dung ten nguon/trich dan) \
-trong phan "application" (neu goi y cho Evidence) va "evidence_to_look_for". \
-NGOAI cac dan chung trong muc [DAN CHUNG DA KIEM DUYET], TUYET DOI KHONG bia them so lieu, ty le phan tram, \
-ten nghien cuu, ten to chuc, nam hay nguon cu the khac."""
+        """- CO DAN CHUNG DA KIEM DUYET: Ben duoi co muc [DAN CHUNG DA KIEM DUYET] (danh so 1, 2, 3...) lay tu kho tri thuc cua he thong. \
+TRUOC KHI DUNG, hay KIEM TRA NGHIEM NGAT tung muc xem no co LIEN QUAN TRUC TIEP den dung chu de cu the cua motion hay khong. \
+KHONG CHON cac muc chi trung tu khoa chung (vi du: cung co chu "hoc sinh" nhung noi ve ky thi THPT hoac tinh khac khong lien quan den ChatGPT/AI). \
+Tra ve danh sach so thu tu (1-based, toi da 3 so) cac muc THUC SU lien quan truc tiep trong field "relevant_fact_indices" (tra ve [] neu KHONG co muc nao lien quan truc tiep). \
+CHI duoc trich dan cac muc co mat trong "relevant_fact_indices" (kem dung ten nguon). Neu "relevant_fact_indices" rong, hay mo ta LOAI dan chung nen tim thay vi ep dung dan chung lac de. \
+NGOAI cac dan chung trong muc [DAN CHUNG DA KIEM DUYET], TUYET DOI KHONG bia them so lieu, ty le phan tram, ten nghien cuu, ten to chuc, nam hay nguon cu the khac."""
         if has_verified_evidence
         else """- KHONG bia so lieu, ty le phan tram, ten nghien cuu, ten to chuc, nam hay \
 nguon cu the. KHONG neu ten quoc gia/thanh pho/su kien cu the nhu la vi du \
@@ -109,7 +110,8 @@ de learner TU viet.
     "core_claim": "<...>",
     "directions": ["<...>", "..."],
     "evidence_to_look_for": ["<...>", "..."]
-  }}
+  }},
+  "relevant_fact_indices": [1]
 }}"""
 
 

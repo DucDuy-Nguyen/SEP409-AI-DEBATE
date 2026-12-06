@@ -32,10 +32,13 @@ namespace SystemService.BLL.Common.Payment
         public const string ScaleMedium = "MEDIUM";
         public const string ScaleLarge = "LARGE";
 
+        public const int MinIndividualParticipants = 2;
         public const int MaxIndividualSmall = 8;
         public const int MaxIndividualMedium = 16;
         public const int MaxIndividualLarge = 32;
 
+        public const int MinTeams = 2;
+        public const int MinTeamParticipants = MinTeams * 2;
         public const int MaxTeamsSmall = 4;
         public const int MaxTeamsMedium = 8;
         public const int MaxTeamsLarge = 16;
@@ -90,15 +93,15 @@ namespace SystemService.BLL.Common.Payment
             if (isIndividual)
             {
                 int capacity = maxParticipants ?? 0;
-                if (capacity <= 0)
+                if (capacity < MinIndividualParticipants)
                 {
-                    errorMessage = "MaxParticipants is required and must be greater than 0 for INDIVIDUAL competitions.";
+                    errorMessage = $"Giải cá nhân (1v1) cần tối thiểu {MinIndividualParticipants} thí sinh.";
                     return false;
                 }
 
                 if (capacity > MaxIndividualLarge)
                 {
-                    errorMessage = $"Maximum capacity for INDIVIDUAL competitions is {MaxIndividualLarge} participants (LARGE).";
+                    errorMessage = $"Giải cá nhân (1v1) cho phép tối đa {MaxIndividualLarge} thí sinh (quy mô LARGE).";
                     return false;
                 }
 
@@ -122,13 +125,13 @@ namespace SystemService.BLL.Common.Payment
                 return true;
             }
 
-            // TEAM (2v2): each team consists of 2 participants.
+            // TEAM (2v2): each team consists of 2 participants, minimum 2 teams (4 participants).
             int teams;
             if (maxTeams.HasValue && maxTeams.Value > 0)
             {
                 if (maxParticipants.HasValue && maxParticipants.Value != maxTeams.Value * 2)
                 {
-                    errorMessage = "MaxParticipants must equal MaxTeams * 2 for TEAM competitions.";
+                    errorMessage = "Số thí sinh tối đa phải bằng số đội nhân 2 đối với giải đồng đội (2v2).";
                     return false;
                 }
 
@@ -137,15 +140,15 @@ namespace SystemService.BLL.Common.Payment
             }
             else if (maxParticipants.HasValue)
             {
-                if (maxParticipants.Value <= 0)
+                if (maxParticipants.Value < MinTeamParticipants)
                 {
-                    errorMessage = "MaxParticipants must be greater than 0 for TEAM competitions.";
+                    errorMessage = $"Giải đồng đội (2v2) cần tối thiểu {MinTeams} đội ({MinTeamParticipants} thí sinh).";
                     return false;
                 }
 
                 if (maxParticipants.Value % 2 != 0)
                 {
-                    errorMessage = "TEAM MaxParticipants must be even (2 participants per team).";
+                    errorMessage = "Giải đồng đội (2v2) yêu cầu số thí sinh tối đa là số chẵn (2 thí sinh mỗi đội).";
                     return false;
                 }
 
@@ -154,13 +157,19 @@ namespace SystemService.BLL.Common.Payment
             }
             else
             {
-                errorMessage = "MaxParticipants (or MaxTeams) is required and must be greater than 0 for TEAM competitions.";
+                errorMessage = $"Giải đồng đội (2v2) cần tối thiểu {MinTeams} đội ({MinTeamParticipants} thí sinh).";
+                return false;
+            }
+
+            if (teams < MinTeams)
+            {
+                errorMessage = $"Giải đồng đội (2v2) cần tối thiểu {MinTeams} đội ({MinTeamParticipants} thí sinh).";
                 return false;
             }
 
             if (teams > MaxTeamsLarge)
             {
-                errorMessage = $"Maximum capacity for TEAM competitions is {MaxTeamsLarge} teams ({MaxIndividualLarge} participants, LARGE).";
+                errorMessage = $"Giải đồng đội (2v2) cho phép tối đa {MaxTeamsLarge} đội ({MaxIndividualLarge} thí sinh, quy mô LARGE).";
                 return false;
             }
 
