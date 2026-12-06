@@ -507,6 +507,14 @@ public sealed class CompetitionTournamentService : ICompetitionTournamentService
                 await _notifications.NotifyAsync(userIds,
                     Notices.MatchResult(competition.CompetitionId, match.CompetitionMatchId, competition.Title, side.IsWinner, forfeit, isFinal), ct);
             }
+
+            if (isFinal && string.Equals(competition.Status, "Completed", StringComparison.OrdinalIgnoreCase) && competition.CreatedBy > 0)
+            {
+                await _notifications.NotifyAsync(
+                    competition.CreatedBy,
+                    Notices.CompetitionCertificatesReady(competition.CompetitionId, competition.Title),
+                    ct);
+            }
         }
         catch (Exception)
         {

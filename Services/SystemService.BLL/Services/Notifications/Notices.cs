@@ -76,6 +76,8 @@ namespace SystemService.BLL.Services.Notifications
         public const string CompetitionMatchJudgeAssigned = "COMPETITION_MATCH_JUDGE_ASSIGNED";
 
         // Tournament certificates
+        /// <summary>Organizer: a tournament completed and is ready to issue certificates to participants.</summary>
+        public const string CompetitionCertificatesReady = "COMPETITION_CERTIFICATES_READY";
         /// <summary>Learner: the organizer issued them a certificate.</summary>
         public const string CertificateIssued = "CERTIFICATE_ISSUED";
         /// <summary>Learner (holder) and organizer (issuer): an admin revoked a certificate.</summary>
@@ -632,6 +634,13 @@ namespace SystemService.BLL.Services.Notifications
         // ---------------------------------------------------------------- certificates
 
         private const string LearnerCertificates = "/debater/certificates";
+
+        public static NotificationMessage CompetitionCertificatesReady(int competitionId, string tournamentName) => new(
+            NotificationTypes.CompetitionCertificatesReady,
+            "Phát hành giấy chứng nhận cho thí sinh",
+            $"Giải đấu \"{tournamentName}\" đã hoàn thành. Hãy phát hành giấy chứng nhận cho các thí sinh tham gia.",
+            OrganizerCompetition(competitionId, "certificate"),
+            new { competitionId });
 
         public static NotificationMessage CertificateIssued(long certificateId, int competitionId, string tournamentName, string achievementLabel, string certificateCode) => new(
             NotificationTypes.CertificateIssued,
