@@ -23,7 +23,7 @@ namespace SystemService.BLL.Services.Competition.Implementations
         private const int MaxNoteLength = 1000;
         private const int MaxDocumentNoteLength = 500;
         private const int MaxPageSize = 50;
-        private const string ChampionCertificateDocumentType = "CHAMPION_CERTIFICATE";
+        internal const string ChampionCertificateDocumentType = "CHAMPION_CERTIFICATE";
         private const int MaxChampionCertificatesPerCompetition = 5;
 
         /// <summary>Accepted files: content type → extension of the stored file.</summary>
@@ -45,6 +45,7 @@ namespace SystemService.BLL.Services.Competition.Implementations
         private readonly CompetitionReviewOptions _options;
         private readonly SystemService.BLL.Services.Terms.ITermsService? _terms;
         private readonly ICompetitionRealtimeNotifier? _notifier;
+        private readonly ICertificateService? _certificates;
 
         public CompetitionReviewService(
             SystemDbContext db,
@@ -52,7 +53,8 @@ namespace SystemService.BLL.Services.Competition.Implementations
             INotificationService? notifications = null,
             CompetitionReviewOptions? options = null,
             SystemService.BLL.Services.Terms.ITermsService? terms = null,
-            ICompetitionRealtimeNotifier? notifier = null)
+            ICompetitionRealtimeNotifier? notifier = null,
+            ICertificateService? certificates = null)
         {
             _terms = terms;
             _db = db;
@@ -60,6 +62,7 @@ namespace SystemService.BLL.Services.Competition.Implementations
             _notifications = notifications;
             _options = options ?? new CompetitionReviewOptions();
             _notifier = notifier;
+            _certificates = certificates;
         }
 
         // ================================================================ organizer
@@ -394,8 +397,17 @@ namespace SystemService.BLL.Services.Competition.Implementations
             if (!await CanViewChampionCertificateAsync(competition, userId, isAdmin, ct))
                 return Forbidden<List<CompetitionDocumentDto>>();
 
-            var docs = await _db.CompetitionDocuments.AsNoTracking()
-                .Where(d => d.CompetitionId == competitionId && d.DocumentType == ChampionCertificateDocumentType)
+            bool isOwnerOrAdmin = isAdmin || competition.CreatedBy == userId;
+            var query = _db.CompetitionDocuments.AsNoTracking()
+                .Include(d => d.Recipient)
+                .Where(d => d.CompetitionId == competitionId && d.DocumentType == ChampionCertificateDocumentType);
+            if (!isOwnerOrAdmin)
+            {
+                // Non-organizers only see supplementary certificates explicitly published to them
+                query = query.Where(d => d.IsPublished && d.RecipientUserId == userId);
+            }
+
+            var docs = await query
                 .OrderByDescending(d => d.UploadedAt).ThenByDescending(d => d.CompetitionDocumentId)
                 .ToListAsync(ct);
 
@@ -403,7 +415,8 @@ namespace SystemService.BLL.Services.Competition.Implementations
         }
 
         public async Task<ApiResponse<CompetitionDocumentDto>> UploadChampionCertificateAsync(int userId, int competitionId, string? note,
-            string? fileName, string? contentType, long length, Stream content, CancellationToken ct = default)
+            string? fileName, string? contentType, long length, Stream content, CancellationToken ct = default,
+            int? recipientUserId = null, string? achievement = null)
         {
             var mime = (contentType ?? "").Split(';')[0].Trim().ToLowerInvariant();
             if (!AllowedTypes.TryGetValue(mime, out var extension))
@@ -431,6 +444,9 @@ namespace SystemService.BLL.Services.Competition.Implementations
             if (count >= MaxChampionCertificatesPerCompetition)
                 return Conflict<CompetitionDocumentDto>($"Mỗi giải tối đa {MaxChampionCertificatesPerCompetition} tệp giấy chứng nhận. Hãy xóa bớt trước khi tải thêm.");
 
+            if (recipientUserId.HasValue && !await _db.Users.AnyAsync(u => u.UserId == recipientUserId.Value, ct))
+                return Bad<CompetitionDocumentDto>("Không tìm thấy thí sinh được chọn.");
+
             using var buffer = new MemoryStream();
             await content.CopyToAsync(buffer, ct);
             if (buffer.Length != length)
@@ -442,6 +458,7 @@ namespace SystemService.BLL.Services.Competition.Implementations
             var key = $"competitions/{competitionId}/certificates/{Guid.NewGuid():N}{extension}";
             await _storage.SaveAsync(key, buffer, ct);
 
+            var cleanAchievement = string.IsNullOrWhiteSpace(achievement) ? null : achievement.Trim();
             var document = new CompetitionDocument
             {
                 CompetitionId = competitionId,
@@ -453,6 +470,10 @@ namespace SystemService.BLL.Services.Competition.Implementations
                 StorageKey = key,
                 Note = string.IsNullOrWhiteSpace(note) ? null : note.Trim(),
                 UploadedAt = DateTime.UtcNow,
+                RecipientUserId = recipientUserId,
+                Achievement = cleanAchievement,
+                IsPublished = false,
+                PublishedAt = null,
             };
             _db.CompetitionDocuments.Add(document);
             try
@@ -465,7 +486,108 @@ namespace SystemService.BLL.Services.Competition.Implementations
                 throw;
             }
 
-            return ApiResponse<CompetitionDocumentDto>.SuccessResponse(MapChampionCertificate(document), "Đã tải giấy chứng nhận lên.");
+            if (document.RecipientUserId.HasValue)
+            {
+                document.Recipient = await _db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.UserId == document.RecipientUserId.Value, ct);
+            }
+
+            return ApiResponse<CompetitionDocumentDto>.SuccessResponse(MapChampionCertificate(document), "Đã tải tệp giấy chứng nhận lên (chưa phát hành).");
+        }
+
+        public async Task<ApiResponse<CompetitionDocumentDto>> PublishChampionCertificateAsync(
+            int userId, int competitionId, long documentId, PublishChampionCertificateRequest? request = null, CancellationToken ct = default)
+        {
+            var document = await _db.CompetitionDocuments
+                .Include(d => d.Competition)
+                .Include(d => d.Recipient)
+                .FirstOrDefaultAsync(d => d.CompetitionDocumentId == documentId
+                    && d.CompetitionId == competitionId
+                    && d.DocumentType == ChampionCertificateDocumentType, ct);
+            if (document == null) return NotFound<CompetitionDocumentDto>("Không tìm thấy tệp giấy chứng nhận.");
+            if (document.Competition.CreatedBy != userId) return Forbidden<CompetitionDocumentDto>();
+            if (!string.Equals(document.Competition.Status, "Completed", StringComparison.OrdinalIgnoreCase))
+                return Conflict<CompetitionDocumentDto>("Chỉ có thể phát hành giấy chứng nhận khi giải đấu đã hoàn thành.");
+
+            if (request?.RecipientUserId is int reqUserId)
+                document.RecipientUserId = reqUserId;
+            if (!string.IsNullOrWhiteSpace(request?.Achievement))
+                document.Achievement = request!.Achievement.Trim();
+
+            if (!document.RecipientUserId.HasValue)
+                return Bad<CompetitionDocumentDto>("Vui lòng chọn thí sinh nhận giấy chứng nhận trước khi phát hành.");
+
+            var recipient = await _db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.UserId == document.RecipientUserId.Value, ct);
+            if (recipient == null)
+                return Bad<CompetitionDocumentDto>("Không tìm thấy thí sinh được chọn.");
+
+            document.IsPublished = true;
+            document.PublishedAt = DateTime.UtcNow;
+            await _db.SaveChangesAsync(ct);
+            document.Recipient = recipient;
+
+            if (_notifications != null)
+            {
+                await _notifications.NotifyAsync(
+                    document.RecipientUserId.Value,
+                    Notices.CertificateIssued(
+                        document.CompetitionDocumentId,
+                        competitionId,
+                        document.Competition.Title,
+                        AchievementLabelOf(document.Achievement),
+                        document.FileName),
+                    ct);
+            }
+            if (_notifier != null)
+            {
+                await _notifier.NotifyCompetitionUpdatedAsync(competitionId, "certificates", new { recipientUserId = document.RecipientUserId.Value, action = "custom_published" }, ct);
+            }
+
+            return ApiResponse<CompetitionDocumentDto>.SuccessResponse(
+                MapChampionCertificate(document),
+                $"Đã phát hành thêm giấy chứng nhận cho {recipient.FullName}.");
+        }
+
+        public async Task<ApiResponse<List<CompetitionDocumentDto>>> GetMyPublishedCustomCertificatesAsync(int userId, CancellationToken ct = default)
+        {
+            var docs = await _db.CompetitionDocuments.AsNoTracking()
+                .Include(d => d.Competition)
+                    .ThenInclude(c => c.Creator)
+                .Include(d => d.Recipient)
+                .Where(d => d.DocumentType == ChampionCertificateDocumentType
+                    && d.IsPublished
+                    && d.RecipientUserId == userId)
+                .OrderByDescending(d => d.PublishedAt ?? d.UploadedAt)
+                .ThenByDescending(d => d.CompetitionDocumentId)
+                .ToListAsync(ct);
+
+            var compIds = docs.Select(d => d.CompetitionId).Distinct().ToList();
+            var orgMeta = await _db.TournamentCertificates.AsNoTracking()
+                .Where(c => compIds.Contains(c.TournamentId))
+                .OrderByDescending(c => c.IssuedAt)
+                .Select(c => new { c.TournamentId, c.OrganizerName, c.OrganizerLogoUrl })
+                .ToListAsync(ct);
+
+            var metaByComp = orgMeta
+                .GroupBy(x => x.TournamentId)
+                .ToDictionary(
+                    g => g.Key,
+                    g => (
+                        OrganizerName: g.Select(x => x.OrganizerName).FirstOrDefault(n => !string.IsNullOrWhiteSpace(n)),
+                        OrganizerLogoUrl: g.Select(x => x.OrganizerLogoUrl).FirstOrDefault(u => !string.IsNullOrWhiteSpace(u))
+                    ));
+
+            var result = docs.Select(d =>
+            {
+                var dto = MapChampionCertificate(d);
+                if (metaByComp.TryGetValue(d.CompetitionId, out var meta))
+                {
+                    if (!string.IsNullOrWhiteSpace(meta.OrganizerName)) dto.OrganizerName = meta.OrganizerName;
+                    if (!string.IsNullOrWhiteSpace(meta.OrganizerLogoUrl)) dto.OrganizerLogoUrl = meta.OrganizerLogoUrl;
+                }
+                return dto;
+            }).ToList();
+
+            return ApiResponse<List<CompetitionDocumentDto>>.SuccessResponse(result);
         }
 
         public async Task<ApiResponse<object>> DeleteChampionCertificateAsync(int userId, int competitionId, long documentId, CancellationToken ct = default)
@@ -477,9 +599,15 @@ namespace SystemService.BLL.Services.Competition.Implementations
             if (document == null) return NotFound<object>("Không tìm thấy giấy chứng nhận.");
             if (document.Competition.CreatedBy != userId) return Forbidden<object>();
 
+            var wasPublished = document.IsPublished;
+            var deletedRecipientId = document.RecipientUserId;
             _db.CompetitionDocuments.Remove(document);
             await _db.SaveChangesAsync(ct);
             await _storage.DeleteAsync(document.StorageKey, CancellationToken.None);
+            if (wasPublished && _notifier != null)
+            {
+                await _notifier.NotifyCompetitionUpdatedAsync(competitionId, "certificates", new { recipientUserId = deletedRecipientId, action = "custom_deleted" }, ct);
+            }
             return ApiResponse<object>.SuccessResponse(new { documentId }, "Đã xóa giấy chứng nhận.");
         }
 
@@ -491,6 +619,10 @@ namespace SystemService.BLL.Services.Competition.Implementations
                     && d.DocumentType == ChampionCertificateDocumentType, ct);
             if (document == null) return NotFound<DocumentContent>("Không tìm thấy giấy chứng nhận.");
             if (!await CanViewChampionCertificateAsync(document.Competition, userId, isAdmin, ct))
+                return Forbidden<DocumentContent>();
+
+            bool isOwnerOrAdmin = isAdmin || document.Competition.CreatedBy == userId;
+            if (!isOwnerOrAdmin && (!document.IsPublished || document.RecipientUserId != userId))
                 return Forbidden<DocumentContent>();
 
             var stream = await _storage.OpenReadAsync(document.StorageKey, ct);
@@ -508,17 +640,48 @@ namespace SystemService.BLL.Services.Competition.Implementations
             return await _db.CompetitionTeamMembers.AnyAsync(m => m.Team.CompetitionId == competition.CompetitionId && m.UserId == userId, ct);
         }
 
+        private static string AchievementLabelOf(string? achievement) => achievement switch
+        {
+            "Champion" => "Quán quân",
+            "RunnerUp" => "Á quân",
+            "Runner-up" => "Á quân",
+            "SemiFinalist" => "Giải Ba / Bán kết",
+            "QuarterFinalist" => "Tứ kết",
+            "Participant" => "Chứng nhận tham gia",
+            "BestSpeaker" => "Diễn giả xuất sắc",
+            _ => string.IsNullOrWhiteSpace(achievement) ? "Giấy chứng nhận bổ sung" : achievement.Trim(),
+        };
+
+        private static string? ResolveOrganizerName(CompetitionEntity? competition)
+        {
+            if (competition?.Creator == null) return null;
+            if (!string.IsNullOrWhiteSpace(competition.Creator.OrganizationName))
+                return competition.Creator.OrganizationName.Trim();
+            if (!string.IsNullOrWhiteSpace(competition.Creator.FullName))
+                return $"Ban Tổ Chức · {competition.Creator.FullName.Trim()}";
+            return null;
+        }
+
         private static CompetitionDocumentDto MapChampionCertificate(CompetitionDocument d) => new()
         {
             DocumentId = d.CompetitionDocumentId,
             DocumentType = d.DocumentType,
-            DocumentTypeLabel = "Giấy chứng nhận nhà vô địch",
+            DocumentTypeLabel = AchievementLabelOf(d.Achievement),
             FileName = d.FileName,
             ContentType = d.ContentType,
             SizeBytes = d.SizeBytes,
             Note = d.Note,
             UploadedAt = d.UploadedAt,
             DownloadUrl = $"/api/competitions/{d.CompetitionId}/champion-certificates/{d.CompetitionDocumentId}/content",
+            RecipientUserId = d.RecipientUserId,
+            RecipientName = d.Recipient?.FullName,
+            Achievement = d.Achievement,
+            AchievementLabel = AchievementLabelOf(d.Achievement),
+            IsPublished = d.IsPublished,
+            PublishedAt = d.PublishedAt,
+            CompetitionId = d.CompetitionId,
+            CompetitionTitle = d.Competition?.Title,
+            OrganizerName = ResolveOrganizerName(d.Competition),
         };
 
         // ================================================================ helpers

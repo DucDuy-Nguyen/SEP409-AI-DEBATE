@@ -28,10 +28,14 @@ namespace SystemService.BLL.Services.Competition.Interfaces
         Task<ApiResponse<CompetitionReviewResponse>> ApproveAsync(int adminId, int competitionId, CompetitionReviewDecisionRequest request, CancellationToken ct = default);
         Task<ApiResponse<CompetitionReviewResponse>> RejectAsync(int adminId, int competitionId, CompetitionReviewDecisionRequest request, CancellationToken ct = default);
 
-        // Champion certificates (uploaded by the organizer once the competition is completed with a champion)
+        // Champion / supplementary certificates (uploaded by the organizer once the competition is completed)
         Task<ApiResponse<System.Collections.Generic.List<CompetitionDocumentDto>>> GetChampionCertificatesAsync(int userId, bool isAdmin, int competitionId, CancellationToken ct = default);
         Task<ApiResponse<CompetitionDocumentDto>> UploadChampionCertificateAsync(int userId, int competitionId, string? note,
-            string? fileName, string? contentType, long length, Stream content, CancellationToken ct = default);
+            string? fileName, string? contentType, long length, Stream content, CancellationToken ct = default,
+            int? recipientUserId = null, string? achievement = null);
+        Task<ApiResponse<CompetitionDocumentDto>> PublishChampionCertificateAsync(int userId, int competitionId, long documentId,
+            PublishChampionCertificateRequest? request = null, CancellationToken ct = default);
+        Task<ApiResponse<System.Collections.Generic.List<CompetitionDocumentDto>>> GetMyPublishedCustomCertificatesAsync(int userId, CancellationToken ct = default);
         Task<ApiResponse<object>> DeleteChampionCertificateAsync(int userId, int competitionId, long documentId, CancellationToken ct = default);
         Task<ApiResponse<DocumentContent>> OpenChampionCertificateAsync(int userId, bool isAdmin, int competitionId, long documentId, CancellationToken ct = default);
     }

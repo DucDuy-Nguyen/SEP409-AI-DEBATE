@@ -16,6 +16,8 @@ namespace SystemService.DAL.Configurations.Competition
             builder.Property(e => e.ContentType).HasMaxLength(100).IsRequired();
             builder.Property(e => e.StorageKey).HasMaxLength(300).IsRequired();
             builder.Property(e => e.Note).HasMaxLength(500);
+            builder.Property(e => e.Achievement).HasMaxLength(50);
+            builder.Property(e => e.IsPublished).HasDefaultValue(false);
 
             builder.HasIndex(e => e.CompetitionId);
 
@@ -27,6 +29,11 @@ namespace SystemService.DAL.Configurations.Competition
             builder.HasOne(e => e.Uploader)
                 .WithMany()
                 .HasForeignKey(e => e.UploadedBy)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            builder.HasOne(e => e.Recipient)
+                .WithMany()
+                .HasForeignKey(e => e.RecipientUserId)
                 .OnDelete(DeleteBehavior.Restrict);
         }
     }

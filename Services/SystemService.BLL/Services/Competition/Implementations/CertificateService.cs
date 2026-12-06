@@ -53,11 +53,13 @@ namespace SystemService.BLL.Services.Competition.Implementations
 
         private readonly SystemDbContext _db;
         private readonly INotificationService? _notifications;
+        private readonly ICompetitionRealtimeNotifier? _notifier;
 
-        public CertificateService(SystemDbContext db, INotificationService? notifications = null)
+        public CertificateService(SystemDbContext db, INotificationService? notifications = null, ICompetitionRealtimeNotifier? notifier = null)
         {
             _db = db;
             _notifications = notifications;
+            _notifier = notifier;
         }
 
         public async Task<ApiResponse<TournamentCertificatesOverviewDto>> GetTournamentOverviewAsync(
@@ -301,8 +303,47 @@ namespace SystemService.BLL.Services.Competition.Implementations
                 .ThenByDescending(c => c.Id)
                 .ToListAsync(ct);
 
-            return ApiResponse<List<CertificateDto>>.SuccessResponse(
-                list.Select(c => MapDto(c, c.Issuer?.FullName, c.Revoker?.FullName)).ToList());
+            var customDocs = await _db.CompetitionDocuments.AsNoTracking()
+                .Where(d => d.DocumentType == CompetitionReviewService.ChampionCertificateDocumentType
+                    && d.IsPublished
+                    && d.RecipientUserId == userId)
+                .OrderByDescending(d => d.PublishedAt ?? d.UploadedAt)
+                .ToListAsync(ct);
+
+            var dtos = list.Select(c =>
+            {
+                var dto = MapDto(c, c.Issuer?.FullName, c.Revoker?.FullName);
+                dto.CustomAttachments = customDocs
+                    .Where(d => d.CompetitionId == c.TournamentId
+                        && (string.IsNullOrWhiteSpace(d.Achievement)
+                            || string.Equals(d.Achievement, c.Achievement, StringComparison.OrdinalIgnoreCase)))
+                    .Select(d => new SystemService.BLL.DTOs.Competition.Review.CompetitionDocumentDto
+                    {
+                        DocumentId = d.CompetitionDocumentId,
+                        DocumentType = d.DocumentType,
+                        DocumentTypeLabel = c.AchievementLabel,
+                        FileName = d.FileName,
+                        ContentType = d.ContentType,
+                        SizeBytes = d.SizeBytes,
+                        Note = d.Note,
+                        UploadedAt = d.UploadedAt,
+                        DownloadUrl = $"/api/competitions/{d.CompetitionId}/champion-certificates/{d.CompetitionDocumentId}/content",
+                        RecipientUserId = d.RecipientUserId,
+                        RecipientName = c.RecipientName,
+                        Achievement = d.Achievement,
+                        AchievementLabel = c.AchievementLabel,
+                        IsPublished = d.IsPublished,
+                        PublishedAt = d.PublishedAt,
+                        CompetitionId = d.CompetitionId,
+                        CompetitionTitle = c.TournamentName,
+                        OrganizerName = c.OrganizerName,
+                        OrganizerLogoUrl = c.OrganizerLogoUrl,
+                    })
+                    .ToList();
+                return dto;
+            }).ToList();
+
+            return ApiResponse<List<CertificateDto>>.SuccessResponse(dtos);
         }
 
         public async Task<ApiResponse<CertificateDto>> GetByIdAsync(int userId, bool isAdmin, long id, CancellationToken ct = default)
@@ -638,26 +679,37 @@ namespace SystemService.BLL.Services.Competition.Implementations
         }
 
         // Thông báo gửi sau khi đã lưu; NotificationService không ném lỗi nên không làm hỏng việc cấp/thu hồi.
-        private Task NotifyIssuedAsync(TournamentCertificate cert, CancellationToken ct)
-            => _notifications == null
-                ? Task.CompletedTask
-                : _notifications.NotifyAsync(cert.UserId, Notices.CertificateIssued(
+        private async Task NotifyIssuedAsync(TournamentCertificate cert, CancellationToken ct)
+        {
+            if (_notifications != null)
+            {
+                await _notifications.NotifyAsync(cert.UserId, Notices.CertificateIssued(
                     cert.Id, cert.TournamentId, cert.TournamentName, cert.AchievementLabel, cert.CertificateCode), ct);
+            }
+            if (_notifier != null)
+            {
+                await _notifier.NotifyCompetitionUpdatedAsync(cert.TournamentId, "certificates", new { recipientUserId = cert.UserId, action = "issued" }, ct);
+            }
+        }
 
         private async Task NotifyRevokedAsync(TournamentCertificate cert, int actorUserId, CancellationToken ct)
         {
-            if (_notifications == null)
-                return;
-
-            await _notifications.NotifyAsync(cert.UserId, Notices.CertificateRevoked(
-                cert.Id, cert.TournamentId, cert.TournamentName, cert.AchievementLabel, cert.CertificateCode,
-                cert.RevocationReason, forOrganizer: false), ct);
-
-            // Ban tổ chức đã cấp chứng nhận cũng được báo (trừ khi chính họ thu hồi hoặc họ là người nhận)
-            if (cert.OrganizerId != actorUserId && cert.OrganizerId != cert.UserId)
-                await _notifications.NotifyAsync(cert.OrganizerId, Notices.CertificateRevoked(
+            if (_notifications != null)
+            {
+                await _notifications.NotifyAsync(cert.UserId, Notices.CertificateRevoked(
                     cert.Id, cert.TournamentId, cert.TournamentName, cert.AchievementLabel, cert.CertificateCode,
-                    cert.RevocationReason, forOrganizer: true), ct);
+                    cert.RevocationReason, forOrganizer: false), ct);
+
+                // Ban tổ chức đã cấp chứng nhận cũng được báo (trừ khi chính họ thu hồi hoặc họ là người nhận)
+                if (cert.OrganizerId != actorUserId && cert.OrganizerId != cert.UserId)
+                    await _notifications.NotifyAsync(cert.OrganizerId, Notices.CertificateRevoked(
+                        cert.Id, cert.TournamentId, cert.TournamentName, cert.AchievementLabel, cert.CertificateCode,
+                        cert.RevocationReason, forOrganizer: true), ct);
+            }
+            if (_notifier != null)
+            {
+                await _notifier.NotifyCompetitionUpdatedAsync(cert.TournamentId, "certificates", new { recipientUserId = cert.UserId, action = "revoked" }, ct);
+            }
         }
 
         private async Task<string> GenerateUniqueCodeAsync(int year, CancellationToken ct)

@@ -20,7 +20,16 @@ namespace SystemService.DAL.Entities.Competition
         public string? Note { get; set; }
         public DateTime UploadedAt { get; set; } = DateTime.UtcNow;
 
+        /// <summary>Optional target debater for supplementary organizer certificates (CHAMPION_CERTIFICATE).</summary>
+        public int? RecipientUserId { get; set; }
+        /// <summary>Optional achievement code (Champion, RunnerUp, SemiFinalist, Participant, BestSpeaker...).</summary>
+        public string? Achievement { get; set; }
+        /// <summary>True once the organizer explicitly publishes the supplementary certificate to the recipient.</summary>
+        public bool IsPublished { get; set; }
+        public DateTime? PublishedAt { get; set; }
+
         public Competition Competition { get; set; } = null!;
         public User Uploader { get; set; } = null!;
+        public User? Recipient { get; set; }
     }
 }

@@ -125,6 +125,14 @@ BEGIN
 END",
             @"IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_CompetitionDocuments_CompetitionId' AND object_id = OBJECT_ID('dbo.CompetitionDocuments'))
     CREATE INDEX IX_CompetitionDocuments_CompetitionId ON dbo.CompetitionDocuments (CompetitionId);",
+            @"IF COL_LENGTH('dbo.CompetitionDocuments', 'RecipientUserId') IS NULL
+    ALTER TABLE dbo.CompetitionDocuments ADD RecipientUserId INT NULL
+        CONSTRAINT FK_CompetitionDocuments_Users_RecipientUserId FOREIGN KEY REFERENCES dbo.Users (UserId);",
+            @"IF COL_LENGTH('dbo.CompetitionDocuments', 'Achievement') IS NULL
+    ALTER TABLE dbo.CompetitionDocuments ADD Achievement NVARCHAR(50) NULL;",
+            @"IF COL_LENGTH('dbo.CompetitionDocuments', 'IsPublished') IS NULL
+    ALTER TABLE dbo.CompetitionDocuments ADD IsPublished BIT NOT NULL CONSTRAINT DF_CompetitionDocuments_IsPublished DEFAULT (0),
+        PublishedAt DATETIME2 NULL;",
         };
 
         /// <summary>Scripts/SQL/20261202_CompetitionTopics.sql, without its GO separators.</summary>

@@ -15,6 +15,22 @@ namespace SystemService.BLL.DTOs.Competition.Review
         public DateTime UploadedAt { get; set; }
         /// <summary>API path of the file (GET, needs the same JWT).</summary>
         public string DownloadUrl { get; set; } = null!;
+        public int? RecipientUserId { get; set; }
+        public string? RecipientName { get; set; }
+        public string? Achievement { get; set; }
+        public string? AchievementLabel { get; set; }
+        public bool IsPublished { get; set; }
+        public DateTime? PublishedAt { get; set; }
+        public int? CompetitionId { get; set; }
+        public string? CompetitionTitle { get; set; }
+        public string? OrganizerName { get; set; }
+        public string? OrganizerLogoUrl { get; set; }
+    }
+
+    public class PublishChampionCertificateRequest
+    {
+        public int? RecipientUserId { get; set; }
+        public string? Achievement { get; set; }
     }
 
     public class DocumentTypeDto

@@ -84,6 +84,8 @@ namespace SystemService.Controllers.Competition
         {
             public IFormFile? File { get; set; }
             public string? Note { get; set; }
+            public int? RecipientUserId { get; set; }
+            public string? Achievement { get; set; }
         }
 
         [HttpGet("champion-certificates")]
@@ -105,7 +107,24 @@ namespace SystemService.Controllers.Competition
             if (form.File == null) return BadRequest(ApiResponse<object>.FailureResponse("file is required."));
             await using var stream = form.File.OpenReadStream();
             var r = await _service.UploadChampionCertificateAsync(userId, id, form.Note,
-                form.File.FileName, form.File.ContentType, form.File.Length, stream, ct);
+                form.File.FileName, form.File.ContentType, form.File.Length, stream, ct,
+                form.RecipientUserId, form.Achievement);
+            return r.Success ? Ok(r) : CompetitionHttpErrors.Map(this, r);
+        }
+
+        [HttpPost("champion-certificates/{documentId:long}/publish")]
+        public async Task<IActionResult> PublishChampionCertificate(int id, long documentId, [FromBody] PublishChampionCertificateRequest? request, CancellationToken ct)
+        {
+            if (UserId is not int userId) return NoUser();
+            var r = await _service.PublishChampionCertificateAsync(userId, id, documentId, request, ct);
+            return r.Success ? Ok(r) : CompetitionHttpErrors.Map(this, r);
+        }
+
+        [HttpGet("/api/competitions/my-custom-certificates")]
+        public async Task<IActionResult> MyPublishedCustomCertificates(CancellationToken ct)
+        {
+            if (UserId is not int userId) return NoUser();
+            var r = await _service.GetMyPublishedCustomCertificatesAsync(userId, ct);
             return r.Success ? Ok(r) : CompetitionHttpErrors.Map(this, r);
         }
 

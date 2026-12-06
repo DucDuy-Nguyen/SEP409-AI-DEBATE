@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using SystemService.BLL.DTOs.Competition.Review;
 
 namespace SystemService.BLL.DTOs.Competition.Certificate
 {
@@ -35,6 +36,8 @@ namespace SystemService.BLL.DTOs.Competition.Certificate
         public string? RevokedByName { get; set; }
         public string? RevocationReason { get; set; }
         public DateTime CreatedAt { get; set; }
+        /// <summary>Published supplementary certificate files uploaded by the organizer for this recipient/achievement.</summary>
+        public List<CompetitionDocumentDto> CustomAttachments { get; set; } = new();
     }
 
     /// <summary>Public verification response: zero private personal data (no email, phone, userCode, or IDs).</summary>
