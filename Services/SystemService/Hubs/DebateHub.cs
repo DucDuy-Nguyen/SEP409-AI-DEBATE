@@ -344,14 +344,14 @@ namespace SystemService.Hubs
                 .OrderBy(r => r.RoundNumber)
                 .FirstOrDefault(r => r.Arguments.Count < teamArgsPerRound);
 
-            if (currentRound == null || currentRound.RoundNumber != 3)
+            if (currentRound == null || (currentRound.RoundNumber != 1 && currentRound.RoundNumber != 3) || currentRound.Arguments.Count > 0)
             {
-                return new { ok = false, message = "Chỉ có thể bỏ phiếu chọn người nói trong thời gian chuẩn bị Vòng 3 (Kết luận)." };
+                return new { ok = false, message = "Chỉ có thể bỏ phiếu chọn người nói trong thời gian chuẩn bị trước Vòng 1 hoặc Vòng 3." };
             }
 
             if (!DebatePreparation.IsPreparing(session, DateTime.UtcNow))
             {
-                return new { ok = false, message = "Đã hết thời gian chuẩn bị Vòng 3, không thể đổi phiếu." };
+                return new { ok = false, message = $"Đã hết thời gian chuẩn bị Vòng {currentRound.RoundNumber}, không thể đổi phiếu." };
             }
 
             var sideMembers = session.Participants
@@ -367,7 +367,7 @@ namespace SystemService.Hubs
             }
 
             var (votes, selectedId, wasRandom) = SystemService.BLL.Services.Debate.Implementations.DebateService
-                .RecordRound3Vote(sessionId, me.Side, userId.Value, candidateUserId, sideMembers.Count);
+                .RecordRoundSpeakerVote(sessionId, currentRound.RoundNumber, me.Side, userId.Value, candidateUserId, sideMembers.Count);
 
             var selectedName = selectedId.HasValue
                 ? sideMembers.FirstOrDefault(p => p.UserId == selectedId.Value)?.User?.FullName
@@ -376,6 +376,7 @@ namespace SystemService.Hubs
             await Clients.Group(GetGroupName(sessionId)).SendAsync("TeamRound3VoteUpdated", new
             {
                 SessionId = sessionId,
+                RoundNumber = currentRound.RoundNumber,
                 Side = me.Side.ToString(),
                 Votes = votes,
                 SelectedSpeakerUserId = selectedId,
@@ -386,6 +387,7 @@ namespace SystemService.Hubs
             return new
             {
                 ok = true,
+                roundNumber = currentRound.RoundNumber,
                 votes,
                 selectedSpeakerUserId = selectedId,
                 selectedSpeakerName = selectedName,
@@ -637,18 +639,19 @@ namespace SystemService.Hubs
             {
                 _preparationReadyUsers.TryRemove(key, out _);
 
-                // Before starting 2v2 Round 3, finalize (or randomly pick) Round 3 speakers for both PRO & CON
-                if (is2v2Round3OpeningPrep)
+                // Before starting 2v2 Round 1 or Round 3, finalize (or randomly pick) speakers for both PRO & CON
+                if (!isOneVsOne && (currentRound.RoundNumber == 1 || currentRound.RoundNumber == 3) && currentRound.Arguments.Count == 0)
                 {
                     var finalized = SystemService.BLL.Services.Debate.Implementations.DebateService
-                        .FinalizeRound3SpeakersForAllSides(session);
+                        .FinalizeRoundSpeakersForAllSides(session, currentRound.RoundNumber);
                     foreach (var item in finalized)
                     {
                         var votes = SystemService.BLL.Services.Debate.Implementations.DebateService
-                            .GetRound3VotesSnapshot(sessionId, item.Side) ?? new Dictionary<int, int>();
+                            .GetRoundVotesSnapshot(sessionId, currentRound.RoundNumber, item.Side) ?? new Dictionary<int, int>();
                         await Clients.Group(GetGroupName(sessionId)).SendAsync("TeamRound3VoteUpdated", new
                         {
                             SessionId = sessionId,
+                            RoundNumber = currentRound.RoundNumber,
                             Side = item.Side.ToString(),
                             Votes = votes,
                             SelectedSpeakerUserId = item.SpeakerUserId,
