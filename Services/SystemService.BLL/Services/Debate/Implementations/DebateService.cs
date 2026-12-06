@@ -1879,6 +1879,12 @@ namespace SystemService.BLL.Services.Debate.Implementations
                     .FirstOrDefault(a => a.Participant != null && a.Participant.Side == side)
                     ?.Participant?.UserId;
 
+                if (!round1SpeakerId.HasValue
+                    && TeamRoundSelectedSpeakers.TryGetValue((session.DebateSessionId, 1, side), out var r1Selected))
+                {
+                    round1SpeakerId = r1Selected.UserId;
+                }
+
                 if (!round1SpeakerId.HasValue)
                 {
                     return (null, null, false, false);
