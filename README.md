@@ -84,21 +84,14 @@ FE ở chỗ khác thì truyền `-FrontendPath <đường dẫn>` cho `run-all.
 
 ### 4.1 SQL Server local
 
-SystemService **không** dựng được DB từ đầu bằng `dotnet ef database update` (migration cũ hơn model). Dựng bằng script
-SQL trong `Scripts/SQL`, chạy theo thứ tự (SSMS hoặc `sqlcmd -S localhost -E -I -i <file>`):
+SystemService **không** dựng được DB từ đầu bằng `dotnet ef database update` (migration cũ hơn model). Dựng bằng
+một script duy nhất `Scripts/SQL/AIDebate-V1.0.sql` (SSMS hoặc `sqlcmd -S localhost -E -I -i Scripts/SQL/AIDebate-V1.0.sql`):
+tạo DB `DebatePracticePlatformDB`, toàn bộ schema hiện tại, dữ liệu gốc (role, thể thức, tiêu chí chấm, gói dịch vụ,
+chủ đề...) và các tài khoản demo ở mục 9.
 
-1. `AIDebate-V0.9.sql`: tạo DB `DebatePracticePlatformDB`, schema gốc và dữ liệu gốc (role, format, chủ đề...).
-2. `SeedCompetitionTestUsers.sql`: tạo tài khoản test cho mỗi role (xem mục 9). Chạy **trước** bước 4 vì script cần đủ
-   4 role cũ.
-3. Các script trong `Services/SystemService.DAL/Migrations/Scripts/`:
-   `20261128_RefactorPaymentToPackagesAndEntitlements.sql`, rồi `20261128_AddAdminGrantDebatePasses.sql`.
-4. Các script có ngày trong `Scripts/SQL`, theo thứ tự tên (`20261129_...` → `20261203_...`), gồm cả
-   `20261203_NormalizeRoles.sql` (gộp role về `Admin` / `Organizer` / `Debater`).
-5. Dữ liệu mẫu: `TopicCategories-Seed.sql`, `CreditSystem-Update-Seed.sql`.
-
-Mọi script có ngày đều chạy lại an toàn (idempotent). Ngoài ra, mỗi lần khởi động SystemService tự chạy
+Ngoài ra, mỗi lần khởi động SystemService tự chạy
 `SchemaBootstrap`: tạo bảng / cột mới nếu thiếu (không xóa, không sửa dữ liệu). Nếu bootstrap lỗi, log ghi
-`Schema bootstrap failed` và cần chạy tay script tương ứng trong `Scripts/SQL`.
+`Schema bootstrap failed`: xem lỗi trong log, hoặc dựng lại DB mới bằng `AIDebate-V1.0.sql`.
 
 Ở môi trường `Development`, SystemService còn tự tạo tài khoản admin test `admin2@test.com` (mật khẩu `Test@12345`).
 
@@ -351,8 +344,10 @@ Test của AI Opponent cần Postgres dev đang chạy (DB `ai_generation_test`)
 
 | Email | Mật khẩu | Nguồn |
 |---|---|---|
-| `admin2@test.com` | `Test@12345` | tự tạo khi SystemService chạy ở Development (`Scripts/SQL/SeedAdmin2.sql`) |
-| `admin@test.com`, `lecturer@test.com`, `member@test.com`, `moderator@test.com` | hỏi nhóm (script chỉ lưu hash BCrypt) | sau `20261203_NormalizeRoles.sql`: lecturer → Organizer, member → Debater |
+| `debater1@demo.adpp`, `debater2@demo.adpp` | `Demo@123` | Debater; tạo bởi `AIDebate-V1.0.sql` |
+| `organizer1@demo.adpp`, `organizer2@demo.adpp` | `Demo@123` | Organizer đã xác minh, được chấm thủ công / ghi đè AI; tạo bởi `AIDebate-V1.0.sql` |
+| `admin1@demo.adpp` | `Demo@123` | Admin; tạo bởi `AIDebate-V1.0.sql` |
+| `admin2@test.com` | `Test@12345` | tự tạo khi SystemService chạy ở Development (`DevAccountSeeder`) |
 
 ---
 
