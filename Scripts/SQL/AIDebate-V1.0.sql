@@ -13,7 +13,7 @@
 
    Không gồm các bảng cũ code không còn dùng (Achievements, AIFeatures, SubscriptionPlans,
    SkillStatistics, ArgumentScores, UserStatistics, ...).
-   Tài khoản test: chạy thêm SeedAdmin2.sql / SeedCompetitionTestUsers.sql nếu cần.
+   Tài khoản demo (mật khẩu Demo@123): tạo ở cuối file này, xem phần TÀI KHOẢN DEMO.
    ============================================================ */
 
 IF DB_ID(N'DebatePracticePlatformDB') IS NULL

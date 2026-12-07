@@ -335,7 +335,7 @@ using (var scope = app.Services.CreateScope())
     }
     catch (Exception ex)
     {
-        app.Logger.LogError(ex, "Schema bootstrap failed: run the scripts in Scripts/SQL by hand.");
+        app.Logger.LogError(ex, "Schema bootstrap failed: check the error, or rebuild the database with Scripts/SQL/AIDebate-V1.0.sql.");
     }
 
     // Development only: the test admin admin2@test.com (Scripts/SQL/SeedAdmin2.sql)

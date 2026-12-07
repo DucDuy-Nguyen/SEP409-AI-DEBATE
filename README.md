@@ -329,7 +329,7 @@ Test của AI Opponent cần Postgres dev đang chạy (DB `ai_generation_test`)
 |---|---|
 | `error MSB4062` khi `dotnet run` / `dotnet build` trong terminal VS Code | C# Dev Kit gài biến môi trường MSBuild. `run-all.ps1` đã tự xóa. Chạy tay thì mở terminal ngoài VS Code, hoặc: `Remove-Item Env:CustomAfterMicrosoftCommonTargets, Env:CustomAfterMicrosoftCommonCrossTargetingTargets, Env:EnableProjectDataOnBuild, Env:EnableProjectDataInProjectFolder` |
 | SystemService không kết nối được DB | `appsettings.json` có connection string tới instance khác máy bạn: ghi đè bằng user-secrets / biến môi trường (mục 5.1) |
-| `Invalid column name ...` / `Schema bootstrap failed` | DB Azure đang ngủ lúc khởi động: đợi rồi khởi động lại SystemService; hoặc chạy tay script trong `Scripts/SQL` |
+| `Invalid column name ...` / `Schema bootstrap failed` | DB Azure đang ngủ lúc khởi động: đợi rồi khởi động lại SystemService; hoặc dựng lại DB bằng `Scripts/SQL/AIDebate-V1.0.sql` |
 | `Cổng đang bận` khi chạy `run-all.ps1` | `.\run-all.ps1 -Stop` rồi chạy lại |
 | `dotnet build` báo file bị khóa (`SystemService.dll`) | SystemService đang chạy: tắt trước khi build / test |
 | Đăng nhập Google lỗi | `VITE_GOOGLE_CLIENT_ID` ≠ `GoogleAuth:ClientId`, hoặc thiếu origin `http://localhost:5173` trong Google Console |
