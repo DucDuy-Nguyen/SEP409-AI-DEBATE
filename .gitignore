@@ -70,3 +70,11 @@ secrets.json
 
 # Debate recordings (camera / voice) stored on the dev server disk
 **/App_Data/
+
+.claude/
+
+# Test / build artifacts
+**/TestResults/
+*.Backup.tmp
+.coverage
+ai_opponent_local.db
