@@ -29,8 +29,10 @@ def reciprocal_rank_fusion(
         for rank, hit in enumerate(hits, start=1):
             entry = merged.setdefault(
                 hit.fact_id,
-                RetrievedFact(fact_id=hit.fact_id, content=hit.content, citation=hit.citation, score=0.0),
+                RetrievedFact(fact_id=hit.fact_id, content=hit.content, citation=hit.citation, url=hit.url, score=0.0),
             )
+            if not entry.url and hit.url:
+                entry.url = hit.url
             entry.score += 1 / (k_rrf + rank)
             setattr(entry, rank_field, rank)
     # Bang diem thi xep theo fact_id de ket qua khong doi giua cac lan chay

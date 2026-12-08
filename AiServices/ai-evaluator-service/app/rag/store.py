@@ -24,18 +24,20 @@ def _md5_fact_text(text: str) -> str:
     return hashlib.md5(_normalize_fact_text(text).encode("utf-8")).hexdigest()
 
 _VECTOR_SEARCH_SQL = """
-    SELECT id, content, citation, 1 - (embedding <=> %(embedding)s) AS score
-    FROM fact_card
-    WHERE topic = %(topic)s AND status = 'approved' AND embedding IS NOT NULL
-    ORDER BY embedding <=> %(embedding)s
+    SELECT f.id, f.content, f.citation, 1 - (f.embedding <=> %(embedding)s) AS score, s.url
+    FROM fact_card f
+    LEFT JOIN knowledge_source s ON s.id = f.source_id
+    WHERE f.topic = %(topic)s AND f.status = 'approved' AND f.embedding IS NOT NULL
+    ORDER BY f.embedding <=> %(embedding)s
     LIMIT %(k)s
 """
 
 _VECTOR_SEARCH_ALL_TOPICS_SQL = """
-    SELECT id, content, citation, 1 - (embedding <=> %(embedding)s) AS score
-    FROM fact_card
-    WHERE status = 'approved' AND embedding IS NOT NULL
-    ORDER BY embedding <=> %(embedding)s
+    SELECT f.id, f.content, f.citation, 1 - (f.embedding <=> %(embedding)s) AS score, s.url
+    FROM fact_card f
+    LEFT JOIN knowledge_source s ON s.id = f.source_id
+    WHERE f.status = 'approved' AND f.embedding IS NOT NULL
+    ORDER BY f.embedding <=> %(embedding)s
     LIMIT %(k)s
 """
 
@@ -73,10 +75,11 @@ def _public_fact(row) -> dict:
 
 
 _KEYWORD_SEARCH_SQL = """
-    SELECT id, content, citation, ts_rank_cd(content_tsv, query) AS score
-    FROM fact_card, to_tsquery('simple', %(tsquery)s) AS query
-    WHERE topic = %(topic)s AND status = 'approved' AND content_tsv @@ query
-    ORDER BY score DESC, id
+    SELECT f.id, f.content, f.citation, ts_rank_cd(f.content_tsv, query) AS score, s.url
+    FROM fact_card f
+    LEFT JOIN knowledge_source s ON s.id = f.source_id, to_tsquery('simple', %(tsquery)s) AS query
+    WHERE f.topic = %(topic)s AND f.status = 'approved' AND f.content_tsv @@ query
+    ORDER BY score DESC, f.id
     LIMIT %(k)s
 """
 
@@ -295,7 +298,14 @@ class FactStore:
             self._conn.execute("SET LOCAL hnsw.iterative_scan = strict_order")
             rows = self._conn.execute(sql, params).fetchall()
         return [
-            RetrievedFact(fact_id=row[0], content=row[1], citation=row[2], score=float(row[3]), vector_rank=rank)
+            RetrievedFact(
+                fact_id=row[0],
+                content=row[1],
+                citation=row[2],
+                url=row[4] if len(row) > 4 else None,
+                score=float(row[3]),
+                vector_rank=rank,
+            )
             for rank, row in enumerate(rows, start=1)
         ]
 
@@ -305,7 +315,14 @@ class FactStore:
             return []
         rows = self._conn.execute(_KEYWORD_SEARCH_SQL, {"tsquery": tsquery, "topic": topic, "k": k}).fetchall()
         return [
-            RetrievedFact(fact_id=row[0], content=row[1], citation=row[2], score=float(row[3]), keyword_rank=rank)
+            RetrievedFact(
+                fact_id=row[0],
+                content=row[1],
+                citation=row[2],
+                url=row[4] if len(row) > 4 else None,
+                score=float(row[3]),
+                keyword_rank=rank,
+            )
             for rank, row in enumerate(rows, start=1)
         ]
 

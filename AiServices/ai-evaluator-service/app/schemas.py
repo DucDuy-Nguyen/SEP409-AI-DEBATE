@@ -123,6 +123,7 @@ class EvidenceCitation(BaseModel):
     fact_id: str
     content: str = Field(..., description="Noi dung fact rut gon toi da 300 ky tu")
     citation: Optional[str] = Field(default=None, description="Nguon cua fact (vd tac gia - url)")
+    url: Optional[str] = Field(default=None, description="Link bai bao / tai lieu goc tu knowledge_source")
     stance: Optional[Literal["supports", "contradicts"]] = Field(default=None, description="Fact xac nhan hay noi trai claim")
 
 

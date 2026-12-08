@@ -85,6 +85,14 @@ def _default_checker(argument_text: str, motion: str, topic: str, settings: Sett
     return check_evidence(argument_text, motion, topic, settings, embedder=get_default_embedder())
 
 
+def _format_citation_with_url(citation: Optional[str], url: Optional[str]) -> Optional[str]:
+    clean_cit = (citation or "").strip()
+    clean_url = (url or "").strip()
+    if clean_url and "http://" not in clean_cit and "https://" not in clean_cit:
+        return f"{clean_cit} - {clean_url}" if clean_cit else clean_url
+    return clean_cit or None
+
+
 def summarize(result) -> EvidenceCheckSummary:
     """EvidenceCheckResult (app/rag/schemas.py) -> EvidenceCheckSummary tra kem ket qua cham."""
     claims = []
@@ -92,7 +100,10 @@ def summarize(result) -> EvidenceCheckSummary:
         cited = {fact_id.lower() for fact_id in verification.fact_ids}
         citations = [
             EvidenceCitation(
-                fact_id=str(fact.fact_id), content=fact.content[:CITATION_MAX_CHARS], citation=fact.citation,
+                fact_id=str(fact.fact_id),
+                content=fact.content[:CITATION_MAX_CHARS],
+                citation=_format_citation_with_url(fact.citation, getattr(fact, "url", None)),
+                url=getattr(fact, "url", None),
                 stance=verification.fact_stances.get(str(fact.fact_id).lower()),
             )
             for fact in verification.retrieved

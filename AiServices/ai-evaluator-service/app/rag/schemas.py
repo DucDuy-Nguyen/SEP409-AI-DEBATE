@@ -27,6 +27,7 @@ class RetrievedFact(BaseModel):
     fact_id: UUID
     content: str
     citation: Optional[str] = None
+    url: Optional[str] = None
     score: float
     vector_rank: Optional[int] = None
     keyword_rank: Optional[int] = None

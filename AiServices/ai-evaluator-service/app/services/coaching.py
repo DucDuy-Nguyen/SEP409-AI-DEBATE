@@ -101,14 +101,24 @@ def _filter_by_llm_selection(retrieved_facts: list, parsed: dict) -> list:
 
 
 def _to_citations(retrieved_facts: list) -> list[EvidenceCitation]:
-    return [
-        EvidenceCitation(
-            fact_id=str(f.fact_id),
-            content=str(f.content)[:COACHING_CITATION_MAX_CHARS],
-            citation=getattr(f, "citation", None),
+    citations = []
+    for f in retrieved_facts:
+        raw_cit = (getattr(f, "citation", None) or "").strip()
+        raw_url = (getattr(f, "url", None) or "").strip()
+        full_cit = (
+            f"{raw_cit} - {raw_url}"
+            if raw_url and "http://" not in raw_cit and "https://" not in raw_cit and raw_cit
+            else (raw_cit or raw_url or None)
         )
-        for f in retrieved_facts
-    ]
+        citations.append(
+            EvidenceCitation(
+                fact_id=str(f.fact_id),
+                content=str(f.content)[:COACHING_CITATION_MAX_CHARS],
+                citation=full_cit,
+                url=raw_url or None,
+            )
+        )
+    return citations
 
 
 def _select_focus_criteria(criteria: list[CriterionScore]) -> list[CriterionScore]:

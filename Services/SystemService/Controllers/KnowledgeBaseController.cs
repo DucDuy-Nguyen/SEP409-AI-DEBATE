@@ -92,10 +92,14 @@ namespace SystemService.Controllers
             [FromBody] CreateKnowledgeSourceRequest request,
             CancellationToken cancellationToken)
         {
-            var (allowed, _, userId, denied) = await EnsureAdminOrTier2OrganizerAsync("thêm nguồn tri thức", cancellationToken);
+            var (allowed, isAdmin, userId, denied) = await EnsureAdminOrTier2OrganizerAsync("thêm nguồn tri thức", cancellationToken);
             if (!allowed) return denied!;
 
             request.CreatedByUserId = userId;
+            if (!isAdmin)
+            {
+                request.AutoApprove = false;
+            }
             var (code, body) = await _knowledgeBaseService.CreateSourceAsync(request, cancellationToken);
             return StatusCode(code, body);
         }
@@ -132,7 +136,7 @@ namespace SystemService.Controllers
             [FromForm] UploadKnowledgeSourceFormRequest form,
             CancellationToken cancellationToken = default)
         {
-            var (allowed, _, userId, denied) = await EnsureAdminOrTier2OrganizerAsync("tải lên nguồn tri thức", cancellationToken);
+            var (allowed, isAdmin, userId, denied) = await EnsureAdminOrTier2OrganizerAsync("tải lên nguồn tri thức", cancellationToken);
             if (!allowed) return denied!;
 
             if (form.File == null || form.File.Length == 0)
@@ -150,7 +154,7 @@ namespace SystemService.Controllers
                 form.Url,
                 form.Citation,
                 form.PublishedDate,
-                form.AutoApprove,
+                isAdmin && form.AutoApprove,
                 form.ChunkSentences,
                 form.ChunkOverlap,
                 userId,
