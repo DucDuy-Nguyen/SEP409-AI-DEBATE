@@ -48,6 +48,19 @@ namespace SystemService.Tests.Organizer
             Assert.True(before.CanWatch);
             Assert.True(before.CanForfeit);
 
+            int otherJudge; // on the panel but not on this match: sees no session of it
+            using (var context = _harness.CreateContext())
+            {
+                var user = new User { FullName = "Other Judge", Email = "other-judge@test.local", IsActive = true };
+                context.Users.Add(user);
+                context.SaveChanges();
+                otherJudge = user.UserId;
+                context.CompetitionJudges.Add(new CompetitionJudge { CompetitionId = _comp, UserId = otherJudge });
+                context.SaveChanges();
+            }
+            Assert.Empty((await Organizer().GetSessionsAsync(_comp, otherJudge)).Data!.Matches);
+            Assert.False((await Organizer().GetMatchForSessionAsync(_session, otherJudge)).Data!.IsStaff);
+
             _presence.Online[_session] = new[] { UserA, Owner };
             await CheckInAsync(UserA);
             var half = Assert.Single((await Organizer().GetSessionsAsync(_comp, Owner)).Data!.Matches);
@@ -131,7 +144,7 @@ namespace SystemService.Tests.Organizer
                 var round = new CompetitionRound { CompetitionId = _comp, RoundNumber = 1, RoundName = "Final", Status = "Ongoing" };
                 context.CompetitionRounds.Add(round);
                 context.SaveChanges();
-                var match = new CompetitionMatch { CompetitionId = _comp, CompetitionRoundId = round.CompetitionRoundId, MatchNumber = 1, BracketPosition = 1, Status = "Ready", RowVersion = new byte[8] };
+                var match = new CompetitionMatch { CompetitionId = _comp, CompetitionRoundId = round.CompetitionRoundId, MatchNumber = 1, BracketPosition = 1, Status = "Ready", RowVersion = new byte[8], AssignedJudgeUserId = _judge };
                 match.Participants.Add(new MatchParticipant { UserId = UserA, Side = "PRO" });
                 match.Participants.Add(new MatchParticipant { UserId = UserB, Side = "CON" });
                 context.CompetitionMatches.Add(match);

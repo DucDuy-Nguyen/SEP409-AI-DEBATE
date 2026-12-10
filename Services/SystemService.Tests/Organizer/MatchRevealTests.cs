@@ -59,7 +59,7 @@ namespace SystemService.Tests.Organizer
             var round1 = context.DebateRounds.Single(r => r.DebateSessionId == sessionId && r.RoundNumber == 1);
             var match = context.CompetitionMatches.Single(m => m.CompetitionMatchId == _match);
             Assert.Equal(SessionStatus.InProgress, session.Status);
-            Assert.Equal(("Ongoing", (int?)Owner), (match.Status, match.AssignedJudgeUserId));
+            Assert.Equal(("Ongoing", (int?)null), (match.Status, match.AssignedJudgeUserId)); // the organizer never judges
             Assert.Equal(360, session.RoundDurationSeconds); // 3-minute turns, two per round
             Assert.InRange((round1.StartTime!.Value - before).TotalSeconds, 299, 302); // default 5 minutes
 
@@ -75,6 +75,7 @@ namespace SystemService.Tests.Organizer
         [Fact]
         public async Task ReadyBeforeThePreparation_TheTopicIsRevealedWhenTheMatchIsPrepared()
         {
+            AssignJudge(_judge);
             await CheckInAsync(UserA);
             await CheckInAsync(UserB);
             int sessionId = await PrepareAsync(_judge);
@@ -85,13 +86,10 @@ namespace SystemService.Tests.Organizer
         }
 
         [Fact]
-        public async Task ThePreparerJudges_UnlessTheMatchAlreadyHasAJudge()
+        public async Task PreparingNeverChangesTheJudge_AndOnlyTheMatchJudgeOrOrganizerPrepares()
         {
-            using (var context = _harness.CreateContext())
-            {
-                context.CompetitionMatches.Single(m => m.CompetitionMatchId == _match).AssignedJudgeUserId = _judge;
-                context.SaveChanges();
-            }
+            Assert.Contains("giám khảo được phân công", (await TryPrepareAsync(_judge)).Message); // on the panel, not on this match
+            AssignJudge(_judge);
             await PrepareAsync(Owner);
             using var check = _harness.CreateContext();
             Assert.Equal((int?)_judge, check.CompetitionMatches.Single(m => m.CompetitionMatchId == _match).AssignedJudgeUserId);
@@ -100,10 +98,12 @@ namespace SystemService.Tests.Organizer
         [Fact]
         public async Task BeforeTheReveal_OnlyStaffSeeTheTopic()
         {
+            AssignJudge(_judge);
             int sessionId = await PrepareAsync(Owner);
             var spectator = AddUser("Spectator");
+            var otherJudge = AddPanelJudge(); // a panel judge sees other matches like a spectator
 
-            foreach (var viewer in new[] { UserA, spectator })
+            foreach (var viewer in new[] { UserA, spectator, otherJudge })
             {
                 var room = (await _harness.NewService().GetSessionDetailsAsync(viewer, sessionId)).Data!;
                 Assert.True(room.IsTopicHidden);
@@ -129,13 +129,15 @@ namespace SystemService.Tests.Organizer
         }
 
         [Fact]
-        public async Task MatchTiming_OwnerOrJudge_InRange_LockedAfterTheReveal()
+        public async Task MatchTiming_OwnerOnly_InRange_LockedAfterTheReveal()
         {
+            AssignJudge(_judge);
             Assert.Equal(CompetitionErrorCodes.Forbidden, (await Tournament().SetMatchTimingAsync(_comp, _match, UserA, 120, 90)).Errors);
+            Assert.Equal(CompetitionErrorCodes.Forbidden, (await Tournament().SetMatchTimingAsync(_comp, _match, _judge, 120, 90)).Errors);
             Assert.Equal(CompetitionErrorCodes.BadRequest, (await Tournament().SetMatchTimingAsync(_comp, _match, Owner, 30, null)).Errors);
             Assert.Equal(CompetitionErrorCodes.BadRequest, (await Tournament().SetMatchTimingAsync(_comp, _match, Owner, null, 601)).Errors);
 
-            var set = await Tournament().SetMatchTimingAsync(_comp, _match, _judge, 120, null);
+            var set = await Tournament().SetMatchTimingAsync(_comp, _match, Owner, 120, null);
             Assert.True(set.Success, set.Message);
             Assert.Equal((120, (int?)null, 120, 180), (set.Data!.PrepSeconds!.Value, set.Data.TurnSeconds, set.Data.EffectivePrepSeconds, set.Data.EffectiveTurnSeconds));
 
@@ -251,8 +253,9 @@ namespace SystemService.Tests.Organizer
         }
 
         [Fact]
-        public async Task JudgeStart_RetriesTheReveal_ThePreparerStaysTheJudge()
+        public async Task JudgeStart_RetriesTheReveal_OnlyTheMatchJudgeOrOrganizer()
         {
+            AssignJudge(_judge);
             int sessionId = await PrepareAsync(Owner);
             // Check-ins that cannot reveal (no starter), like a reveal that failed
             foreach (var player in new[] { UserA, UserB })
@@ -260,13 +263,14 @@ namespace SystemService.Tests.Organizer
             Assert.Equal(SessionStatus.Waiting, Session(sessionId).Status);
 
             Assert.False((await _harness.NewService().StartDebateSessionAsync(UserA, sessionId)).Success); // not staff
+            Assert.False((await _harness.NewService().StartDebateSessionAsync(AddPanelJudge(), sessionId)).Success); // not this match's judge
             var started = await _harness.NewService().StartDebateSessionAsync(_judge, sessionId);
             Assert.True(started.Success, started.Message);
             Assert.Equal(300, started.Data!.PreparationSeconds);
             Assert.False((await _harness.NewService().StartDebateSessionAsync(_judge, sessionId)).Success); // already revealed
 
             using var context = _harness.CreateContext();
-            Assert.Equal(("Ongoing", (int?)Owner), (context.CompetitionMatches.Single(m => m.CompetitionMatchId == _match) is var m ? (m.Status, m.AssignedJudgeUserId) : default));
+            Assert.Equal(("Ongoing", (int?)_judge), (context.CompetitionMatches.Single(m => m.CompetitionMatchId == _match) is var m ? (m.Status, m.AssignedJudgeUserId) : default));
         }
 
         [Fact]
@@ -306,12 +310,33 @@ namespace SystemService.Tests.Organizer
 
         private async Task<int> PrepareAsync(int actor)
         {
-            using var context = _harness.CreateContext();
-            var prepared = await new CompetitionDebateBridgeService(context, new DebateRepository(context), new CompetitionTeamRepository(context),
-                    starter: _harness.NewService())
-                .PrepareMatchDebateAsync(actor, _match, 1);
+            var prepared = await TryPrepareAsync(actor);
             Assert.True(prepared.Success, prepared.Message);
             return prepared.Data!.SessionId;
+        }
+
+        private async Task<SystemService.BLL.Common.Responses.ApiResponse<SystemService.BLL.DTOs.Debate.DebateSessionResponse>> TryPrepareAsync(int actor)
+        {
+            using var context = _harness.CreateContext();
+            return await new CompetitionDebateBridgeService(context, new DebateRepository(context), new CompetitionTeamRepository(context),
+                    starter: _harness.NewService())
+                .PrepareMatchDebateAsync(actor, _match, 1);
+        }
+
+        private void AssignJudge(int judgeId)
+        {
+            using var context = _harness.CreateContext();
+            context.CompetitionMatches.Single(m => m.CompetitionMatchId == _match).AssignedJudgeUserId = judgeId;
+            context.SaveChanges();
+        }
+
+        private int AddPanelJudge()
+        {
+            int judge = AddUser("Other Judge");
+            using var context = _harness.CreateContext();
+            context.CompetitionJudges.Add(new CompetitionJudge { CompetitionId = _comp, UserId = judge });
+            context.SaveChanges();
+            return judge;
         }
 
         private int AddUser(string name, string? role = null)

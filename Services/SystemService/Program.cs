@@ -119,6 +119,7 @@ builder.Services.AddScoped<ICompetitionJudgeService, CompetitionJudgeService>();
 builder.Services.AddScoped<ICompetitionDebateBridgeService, CompetitionDebateBridgeService>();
 builder.Services.AddScoped<ICompetitionTournamentService, CompetitionTournamentService>();
 builder.Services.AddScoped<ICompetitionOrganizerService, CompetitionOrganizerService>();
+builder.Services.AddScoped<SystemService.BLL.Services.Competition.Interfaces.IJudgeAccountService, SystemService.BLL.Services.Competition.Implementations.JudgeAccountService>();
 builder.Services.AddScoped<ICompetitionParticipationService, CompetitionParticipationService>();
 builder.Services.AddScoped<ICompetitionRealtimeNotifier, CompetitionRealtimeNotifier>();
 builder.Services.AddSingleton<IDebateRoomPresence, DebateRoomPresence>();
@@ -153,6 +154,7 @@ builder.Services.AddScoped<ICompetitionTopicService, SystemService.BLL.Services.
 builder.Services.AddScoped<SystemService.BLL.Services.Terms.ITermsService, SystemService.BLL.Services.Terms.TermsService>();
 builder.Services.AddHostedService<SystemService.HostedServices.CompetitionNoShowWorker>();
 builder.Services.AddHostedService<SystemService.HostedServices.DebateAbandonmentWorker>();
+builder.Services.AddHostedService<SystemService.HostedServices.JudgeAccountLockWorker>();
 
 builder.Services.Configure<SystemService.BLL.Services.Payment.Models.SePayOptions>(
     builder.Configuration.GetSection("SePay"));

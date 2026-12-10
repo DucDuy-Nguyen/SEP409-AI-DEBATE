@@ -135,7 +135,8 @@ public class AuditMonitoringTests
         db.Users.AddRange(
             new User { UserId = 1, Email = "org@test.local", FullName = "Org", PasswordHash = "x" },
             new User { UserId = 2, Email = "p1@test.local", FullName = "P1", PasswordHash = "x" },
-            new User { UserId = 3, Email = "p2@test.local", FullName = "P2", PasswordHash = "x" });
+            new User { UserId = 3, Email = "p2@test.local", FullName = "P2", PasswordHash = "x" },
+            new User { UserId = 4, Email = "judge@test.local", FullName = "Judge", PasswordHash = "x" });
         db.Topics.Add(new Topic { TopicId = 1, Title = "AI", Category = "Tech", Difficulty = "Medium" });
         db.DebateFormats.Add(new DebateFormat { FormatId = 2, FormatName = "1v1", MaxParticipants = 2, TotalRounds = 1 });
         db.DebateCriteria.Add(new DebateCriteria { CriteriaId = 1, CriterionCode = "LOGIC", CriteriaName = "Logic", Weight = 1.0m, MaxScore = 5, IsActive = true });
@@ -150,7 +151,7 @@ public class AuditMonitoringTests
         db.CompetitionMatches.Add(new CompetitionMatch
         {
             CompetitionMatchId = 100, CompetitionId = 1, CompetitionRoundId = 1, DebateSessionId = 10,
-            MatchNumber = 1, BracketPosition = 1, Status = "Evaluating", EvaluationStatus = "Completed"
+            MatchNumber = 1, BracketPosition = 1, Status = "Evaluating", EvaluationStatus = "Completed", AssignedJudgeUserId = 4
         });
         db.MatchParticipants.AddRange(
             new MatchParticipant { MatchParticipantId = 1, CompetitionMatchId = 100, UserId = 2, Side = "PRO" },
@@ -158,7 +159,7 @@ public class AuditMonitoringTests
         await db.SaveChangesAsync();
 
         var service = new CompetitionTournamentService(db);
-        var resp = await service.FinalizeMatchAsync(1, 100, 1, new FinalizeMatchRequest(
+        var resp = await service.FinalizeMatchAsync(1, 100, 4, new FinalizeMatchRequest(
             legacyScores: new List<ScoreInput>
             {
                 new(1, 1, 3, null),

@@ -107,7 +107,7 @@ namespace SystemService.BLL.Services.Debate.Implementations
 
         private enum Access { None, Own, All }
 
-        /// <summary>Competition: organizer / panel judges / assigned judge see all, the players their own. Practice: debaters and creator see all.</summary>
+        /// <summary>Competition: organizer / assigned judge see all, the players their own. Practice: debaters and creator see all.</summary>
         private async Task<Access> AccessAsync(int userId, int sessionId, CancellationToken ct)
         {
             if (userId <= 0) return Access.None;
@@ -116,8 +116,7 @@ namespace SystemService.BLL.Services.Debate.Implementations
             bool isDebater = await _db.DebateParticipants.AnyAsync(p => p.DebateSessionId == sessionId && p.UserId == userId, ct);
             if (match != null)
             {
-                if (match.CreatedBy == userId || match.AssignedJudgeUserId == userId
-                    || await _db.CompetitionJudges.AnyAsync(j => j.CompetitionId == match.CompetitionId && j.UserId == userId, ct))
+                if (match.CreatedBy == userId || match.AssignedJudgeUserId == userId)
                     return Access.All;
                 return isDebater ? Access.Own : Access.None;
             }

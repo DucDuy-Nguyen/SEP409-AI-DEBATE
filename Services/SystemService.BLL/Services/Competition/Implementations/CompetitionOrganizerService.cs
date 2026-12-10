@@ -58,8 +58,9 @@ namespace SystemService.BLL.Services.Competition.Implementations
             if (!isOwner && !await _db.CompetitionJudges.AnyAsync(j => j.CompetitionId == competitionId && j.UserId == actorId, ct))
                 return Fail<CompetitionSessionsDto>("Only the organizer or a judge of the competition may manage its sessions.", CompetitionErrorCodes.Forbidden);
 
+            // The owner watches every match; a judge only the matches assigned to them
             var matches = await _db.CompetitionMatches.AsNoTracking()
-                .Where(m => m.CompetitionId == competitionId && m.Status != "Bye")
+                .Where(m => m.CompetitionId == competitionId && m.Status != "Bye" && (isOwner || m.AssignedJudgeUserId == actorId))
                 .Include(m => m.Round).Include(m => m.DebateSession).Include(m => m.AssignedJudgeUser)
                 .Include(m => m.Participants).ThenInclude(p => p.Team)
                 .OrderBy(m => m.Round.RoundNumber).ThenBy(m => m.ScheduledAt == null).ThenBy(m => m.ScheduledAt).ThenBy(m => m.BracketPosition)
@@ -168,8 +169,7 @@ namespace SystemService.BLL.Services.Competition.Implementations
                 .Where(p => p.CompetitionMatchId == match.CompetitionMatchId
                     && (p.UserId == userId || (p.TeamId != null && (p.Team!.CaptainUserId == userId || p.Team.TeamMembers.Any(tm => tm.UserId == userId)))))
                 .Select(p => p.Side).FirstOrDefaultAsync(ct);
-            bool isStaff = match.Competition.CreatedBy == userId
-                || await _db.CompetitionJudges.AnyAsync(j => j.CompetitionId == match.CompetitionId && j.UserId == userId, ct);
+            bool isStaff = CompetitionStaff.CanRunMatch(match.Competition, match, userId);
             var checkIn = match.Status == "Ready" ? await new CompetitionTournamentService(_db).GetCheckInAsync(match.CompetitionId, match.CompetitionMatchId, ct) : null;
             bool myReady = await _db.CompetitionMatchCheckIns.AnyAsync(c => c.CompetitionMatchId == match.CompetitionMatchId && c.UserId == userId, ct);
             var now = DateTime.UtcNow;
@@ -262,8 +262,7 @@ namespace SystemService.BLL.Services.Competition.Implementations
         {
             query ??= new OrganizerMatchesQuery();
             var matches = _db.CompetitionMatches.AsNoTracking()
-                .Where(m => m.Competition.CreatedBy == actorId || m.AssignedJudgeUserId == actorId
-                    || m.Competition.Judges.Any(j => j.UserId == actorId));
+                .Where(m => m.Competition.CreatedBy == actorId || m.AssignedJudgeUserId == actorId);
             if (query.CompetitionId.HasValue)
                 matches = matches.Where(m => m.CompetitionId == query.CompetitionId.Value);
             var status = query.Status?.Trim();
@@ -290,7 +289,7 @@ namespace SystemService.BLL.Services.Competition.Implementations
             var result = rows.Select(m =>
             {
                 bool isOwner = m.Competition.CreatedBy == actorId;
-                bool canJudge = isOwner || m.AssignedJudgeUserId == actorId;
+                bool canJudge = CompetitionStaff.CanJudgeMatch(m, actorId);
                 var checkIn = checkIns.GetValueOrDefault(m.CompetitionMatchId);
                 bool completed = m.Status == "Completed";
                 return new OrganizerMatchDto
@@ -318,7 +317,7 @@ namespace SystemService.BLL.Services.Competition.Implementations
                     ScheduledAt = m.ScheduledAt,
                     DebateSessionStatus = m.DebateSession?.Status.ToString(),
                     CheckIn = checkIn,
-                    // Owner or any panel judge (all rows are one of them); both sides must have checked in
+                    // Owner or the match's judge (all rows are one of them); both sides must have checked in
                     CanStart = m.Status == "Ready" && m.Competition.Status == "Ongoing"
                         && m.DebateSession != null && m.DebateSession.Status == SessionStatus.Waiting
                         && checkIn is { ProReady: true, ConReady: true },
@@ -357,12 +356,11 @@ namespace SystemService.BLL.Services.Competition.Implementations
 
             if (mode == "judge")
             {
+                // Any active user except admins, organiser accounts (JudgeOnly excepted) and those taking part
                 users = users.Where(u =>
-                    (u.UserRoles.Any(ur => CompetitionStaff.OrganizerRoles.Contains(ur.Role.RoleName))
-                        || _db.Competitions.Any(c => c.CreatedBy == u.UserId))
-                    && (string.IsNullOrEmpty(u.OrganizerVerificationStatus)
-                        || u.OrganizerVerificationStatus == OrganizerVerificationStatuses.None
-                        || (u.OrganizerVerificationStatus == OrganizerVerificationStatuses.Verified && u.CanJudgeMatches))
+                    !u.UserRoles.Any(ur => ur.Role.RoleName == "Admin")
+                    && (u.OrganizerVerificationStatus == OrganizerVerificationStatuses.JudgeOnly
+                        || !u.UserRoles.Any(ur => CompetitionStaff.OrganizerRoles.Contains(ur.Role.RoleName)))
                     && !_db.CompetitionRegistrations.Any(r => r.CompetitionId == competitionId && r.UserId == u.UserId
                         && CompetitionStaff.ActiveRegistrationStatuses.Contains(r.Status))
                     && !_db.CompetitionTeams.Any(t => t.CompetitionId == competitionId
@@ -400,14 +398,15 @@ namespace SystemService.BLL.Services.Competition.Implementations
 
             var (user, error, code) = await ResolveUserAsync(request, ct);
             if (user == null) return Fail<CompetitionJudgeResponse>(error!, code);
-            if (user.UserId == competition.CreatedBy)
-                return Fail<CompetitionJudgeResponse>("The creator already judges every match.", CompetitionErrorCodes.Conflict);
-            if (!user.IsActive || !await CompetitionStaff.IsOrganizerAsync(_db, user.UserId, ct))
-                return Fail<CompetitionJudgeResponse>("A judge must be an active organizer (Organizer or Lecturer role, or someone who has created a competition).", CompetitionErrorCodes.Conflict);
-            if (OrganizerVerificationStatuses.IsBlockedFromJudgingOverride(user.OrganizerVerificationStatus, user.CanJudgeMatches))
-                return Fail<CompetitionJudgeResponse>("Giám khảo được mời cần có xác minh Bậc 2 (Thẩm quyền chấm điểm).", CompetitionErrorCodes.Conflict);
-            if (await CompetitionStaff.IsCompetitorAsync(_db, competitionId, user.UserId, ct))
-                return Fail<CompetitionJudgeResponse>("This user takes part in the competition and cannot judge it.", CompetitionErrorCodes.Conflict);
+            // A JudgeOnly account locked after its last competition comes back when it is invited again
+            bool reopen = !user.IsActive && OrganizerVerificationStatuses.IsJudgeOnly(user.OrganizerVerificationStatus);
+            if (reopen) user.IsActive = true;
+            if (await CompetitionStaff.JudgeIneligibilityAsync(_db, competition, user, ct) is { } ineligible)
+            {
+                if (reopen) user.IsActive = false;
+                return Fail<CompetitionJudgeResponse>(ineligible, CompetitionErrorCodes.Conflict);
+            }
+            if (reopen) user.UpdatedAt = DateTime.UtcNow;
             if (await _db.CompetitionJudges.AnyAsync(j => j.CompetitionId == competitionId && j.UserId == user.UserId, ct))
                 return Fail<CompetitionJudgeResponse>("This user is already a judge of the competition.", CompetitionErrorCodes.Conflict);
 
@@ -453,7 +452,7 @@ namespace SystemService.BLL.Services.Competition.Implementations
                 .Where(j => j.CompetitionId == competitionId && j.UserId == judgeUserId).ToListAsync(ct);
             if (judges.Count == 0) return Fail<object>("This user is not a judge of the competition.", CompetitionErrorCodes.NotFound);
 
-            // Their unfinished, unscored matches go back to the creator. Finished or scored ones keep who judged them.
+            // Their unfinished, unscored matches lose their judge (the owner assigns another). Finished or scored ones keep who judged them.
             var matches = await _db.CompetitionMatches
                 .Where(m => m.CompetitionId == competitionId && m.AssignedJudgeUserId == judgeUserId
                     && !CompetitionStaff.ClosedMatchStatuses.Contains(m.Status)

@@ -64,12 +64,11 @@ namespace SystemService.BLL.Services.Competition.Implementations
                 return ApiResponse<DebateSessionResponse>.FailureResponse("Giải đấu đang bị quản trị viên tạm khóa.", CompetitionErrorCodes.Conflict);
             }
 
-            // The organizer or a judge of the panel prepares the match, and judges it unless it already has a judge.
-            if (matchCheck.Competition.CreatedBy != userId
-                && !await _context.CompetitionJudges.AnyAsync(j => j.CompetitionId == matchCheck.CompetitionId && j.UserId == userId, cancellationToken))
+            // The organizer, or the judge assigned to this match, prepares its debate (other judges of the panel may not)
+            if (!CompetitionStaff.CanRunMatch(matchCheck.Competition, matchCheck, userId))
             {
                 return ApiResponse<DebateSessionResponse>.FailureResponse(
-                    "Chỉ Ban tổ chức giải đấu mới có quyền chuẩn bị phiên tranh biện cho trận đấu.");
+                    "Chỉ Ban tổ chức hoặc giám khảo được phân công cho trận này mới có quyền chuẩn bị phiên tranh biện.");
             }
 
             if (matchCheck.DebateSessionId.HasValue)
@@ -275,7 +274,6 @@ namespace SystemService.BLL.Services.Competition.Implementations
                 await _context.SaveChangesAsync(cancellationToken); // Generates session.DebateSessionId
 
                 match.DebateSessionId = session.DebateSessionId;
-                match.AssignedJudgeUserId ??= userId;
                 match.UpdatedAt = DateTime.UtcNow;
 
                 await _context.SaveChangesAsync(cancellationToken); // Evaluates RowVersion concurrency token

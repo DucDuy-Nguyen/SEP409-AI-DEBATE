@@ -11,9 +11,10 @@ namespace SystemService.BLL.Services.Competition
 {
     /// <summary>
     /// Who may organise and judge a competition.
-    /// The owner (creator) runs the competition and may judge every match. A judge is another organiser that the owner
-    /// added to the competition's panel (CompetitionJudges). That judge may review and score the matches the owner
-    /// assigned to them (CompetitionMatch.AssignedJudgeUserId).
+    /// The owner (creator) runs and watches the competition: bracket, schedule, timing, judges. The owner does not score.
+    /// A judge is a user the owner put on the competition's panel (CompetitionJudges), by account or by inviting an email
+    /// (a JudgeOnly account). A judge sees, prepares and scores only the matches the owner assigned to them
+    /// (CompetitionMatch.AssignedJudgeUserId); a match without a judge cannot be finalized.
     /// </summary>
     public static class CompetitionStaff
     {
@@ -63,9 +64,36 @@ namespace SystemService.BLL.Services.Competition
         /// <summary>Match statuses whose result is final. After that a match can no longer change judge.</summary>
         public static readonly string[] ClosedMatchStatuses = { "Bye", "Completed", "Cancelled" };
 
-        /// <summary>The owner, or the judge assigned to this match.</summary>
-        public static bool CanJudgeMatch(DAL.Entities.Competition.Competition competition, CompetitionMatch match, int actorId)
+        /// <summary>Review and score (finalize) a match: only the judge assigned to it, never the owner.</summary>
+        public static bool CanJudgeMatch(CompetitionMatch match, int actorId)
+            => match.AssignedJudgeUserId == actorId;
+
+        /// <summary>Run a match (prepare its debate, declare a forfeit): the owner, or the judge assigned to it.</summary>
+        public static bool CanRunMatch(DAL.Entities.Competition.Competition competition, CompetitionMatch match, int actorId)
             => competition.CreatedBy == actorId || match.AssignedJudgeUserId == actorId;
+
+        /// <summary>
+        /// Why this user cannot sit on the competition's panel, or null. Any active user may judge (the owner vouches
+        /// for them): not the owner, not an admin, not someone taking part. A locked JudgeOnly account is reopened by
+        /// the caller before this check.
+        /// </summary>
+        public static async Task<string?> JudgeIneligibilityAsync(SystemDbContext db, DAL.Entities.Competition.Competition competition,
+            DAL.Entities.Identity.User user, CancellationToken ct)
+        {
+            if (user.UserId == competition.CreatedBy)
+                return "Ban tổ chức không chấm điểm: hãy mời giám khảo khác.";
+            if (!user.IsActive)
+                return "Tài khoản này đang bị khóa nên không thể làm giám khảo.";
+            if (await db.UserRoles.AnyAsync(ur => ur.UserId == user.UserId && ur.Role.RoleName == "Admin", ct))
+                return "Quản trị viên không làm giám khảo giải đấu.";
+            // Two organiser tiers: JudgeOnly judges, every other Organizer account only organises and monitors
+            if (!DTOs.Identity.OrganizerVerificationStatuses.IsJudgeOnly(user.OrganizerVerificationStatus)
+                && await db.UserRoles.AnyAsync(ur => ur.UserId == user.UserId && OrganizerRoles.Contains(ur.Role.RoleName), ct))
+                return "Tài khoản Ban tổ chức chỉ tổ chức và theo dõi trận, không làm giám khảo: hãy mời bằng email cá nhân khác.";
+            if (await IsCompetitorAsync(db, competition.CompetitionId, user.UserId, ct))
+                return "Người này đang tham gia thi đấu trong giải nên không thể làm giám khảo.";
+            return null;
+        }
 
         public const string BlockedMessage = "Giải đấu đang bị quản trị viên tạm khóa.";
 

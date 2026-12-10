@@ -19,7 +19,7 @@ namespace SystemService.Tests.Organizer;
 /// <summary>The organizer sets how much (percent) each criterion counts in the competition's match totals.</summary>
 public class CompetitionCriteriaWeightTests
 {
-    private const int Owner = 1, Other = 4, Pro = 1, Con = 2, Logic = 1, Evidence = 2;
+    private const int Owner = 1, Other = 4, Judge = 5, Pro = 1, Con = 2, Logic = 1, Evidence = 2;
     private readonly string _dbName = $"CriteriaWeights_{Guid.NewGuid():N}";
 
     private SystemDbContext Db() => new(new DbContextOptionsBuilder<SystemDbContext>()
@@ -35,7 +35,8 @@ public class CompetitionCriteriaWeightTests
             new User { UserId = 1, Email = "org@test.local", FullName = "Org", PasswordHash = "x" },
             new User { UserId = 2, Email = "p1@test.local", FullName = "P1", PasswordHash = "x" },
             new User { UserId = 3, Email = "p2@test.local", FullName = "P2", PasswordHash = "x" },
-            new User { UserId = 4, Email = "other@test.local", FullName = "Other", PasswordHash = "x" });
+            new User { UserId = 4, Email = "other@test.local", FullName = "Other", PasswordHash = "x" },
+            new User { UserId = Judge, Email = "judge@test.local", FullName = "Judge", PasswordHash = "x" });
         db.DebateCriteria.AddRange(
             new DebateCriteria { CriteriaId = Logic, CriterionCode = "LOGIC", CriteriaName = "Logic", Weight = 1.0m, MaxScore = 5, IsActive = true },
             new DebateCriteria { CriteriaId = Evidence, CriterionCode = "EVIDENCE", CriteriaName = "Evidence", Weight = 1.0m, MaxScore = 5, IsActive = true },
@@ -53,7 +54,7 @@ public class CompetitionCriteriaWeightTests
         db.CompetitionMatches.Add(new CompetitionMatch
         {
             CompetitionMatchId = 100, CompetitionId = 1, CompetitionRoundId = 1, DebateSessionId = 10,
-            MatchNumber = 1, BracketPosition = 1, Status = "Evaluating", EvaluationStatus = "Completed"
+            MatchNumber = 1, BracketPosition = 1, Status = "Evaluating", EvaluationStatus = "Completed", AssignedJudgeUserId = Judge
         });
         db.MatchParticipants.AddRange(
             new MatchParticipant { MatchParticipantId = Pro, CompetitionMatchId = 100, UserId = 2, Side = "PRO" },
@@ -199,14 +200,14 @@ public class CompetitionCriteriaWeightTests
 
         await using (var db = Db())
         {
-            var review = (await new CompetitionTournamentService(db).GetReviewAsync(1, 100, Owner)).Data!;
+            var review = (await new CompetitionTournamentService(db).GetReviewAsync(1, 100, Judge)).Data!;
             Assert.Equal((8.4m, 3.6m, false), (review.AcceptScorePro, review.AcceptScoreCon, review.AcceptTooClose));
             Assert.Equal(new[] { 1.6m, 0.4m }, review.Criteria.Select(c => c.Weight));
         }
 
         await using (var db = Db())
         {
-            var finalized = await new CompetitionTournamentService(db).FinalizeMatchAsync(1, 100, Owner, new FinalizeMatchRequest(decisionType: "ACCEPT"));
+            var finalized = await new CompetitionTournamentService(db).FinalizeMatchAsync(1, 100, Judge, new FinalizeMatchRequest(decisionType: "ACCEPT"));
             Assert.True(finalized.Success, finalized.Message);
         }
 

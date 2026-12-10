@@ -344,7 +344,7 @@ public sealed class CompetitionTournamentService : ICompetitionTournamentService
 
     /// <summary>
     /// A side forfeits: the other side wins (DecisionType FORFEIT) and moves on; a prepared or running debate is
-    /// cancelled. actorId null = the automatic no-show rule. Manual: owner or panel judge, reason required.
+    /// cancelled. actorId null = the automatic no-show rule. Manual: the owner or the match's judge, reason required.
     /// </summary>
     public Task<ApiResponse<object>> ForfeitMatchAsync(int competitionId, int matchId, int? actorId, string forfeitSide, string? reason, CancellationToken ct = default)
         => ForfeitCoreAsync(competitionId, matchId, actorId, forfeitSide, reason, actorId.HasValue ? null : DateTime.UtcNow, ct);
@@ -366,9 +366,8 @@ public sealed class CompetitionTournamentService : ICompetitionTournamentService
         var match = await _db.CompetitionMatches.Include(m => m.Participants)
             .SingleOrDefaultAsync(m => m.CompetitionMatchId == matchId && m.CompetitionId == competitionId, ct);
         if (match == null) return ApiResponse<object>.FailureResponse("Match not found.", CompetitionErrorCodes.NotFound);
-        if (actorId.HasValue && competition.CreatedBy != actorId
-            && !await _db.CompetitionJudges.AnyAsync(j => j.CompetitionId == competitionId && j.UserId == actorId, ct))
-            return ApiResponse<object>.FailureResponse("Only the organizer or a judge of the competition may declare a forfeit.", CompetitionErrorCodes.Forbidden);
+        if (actorId.HasValue && !CompetitionStaff.CanRunMatch(competition, match, actorId.Value))
+            return ApiResponse<object>.FailureResponse("Only the organizer or the judge of this match may declare a forfeit.", CompetitionErrorCodes.Forbidden);
         if (competition.Status != "Ongoing" || match.Status is not ("Ready" or "Ongoing") || match.Participants.Count != 2)
             return ApiResponse<object>.FailureResponse("Only a match that is ready or being played can be forfeited.", CompetitionErrorCodes.Conflict);
         // A player left: only while the debate is still running (the last turn may have just ended it)
@@ -719,7 +718,7 @@ public sealed class CompetitionTournamentService : ICompetitionTournamentService
             return ApiResponse<MatchDetailResponse>.FailureResponse("You do not have permission to view this competition.", CompetitionErrorCodes.Forbidden);
 
         // Before the reveal (debate prepared, not started) only the organizer, the judges and the admins see the topic
-        bool topicHidden = match.DebateSession?.Status == SessionStatus.Waiting && !await IsStaffOrAdminAsync(match.Competition, actorId, ct);
+        bool topicHidden = match.DebateSession?.Status == SessionStatus.Waiting && !await IsStaffOrAdminAsync(match.Competition, match, actorId, ct);
 
         return ApiResponse<MatchDetailResponse>.SuccessResponse(new MatchDetailResponse(
             match.CompetitionMatchId,
@@ -749,11 +748,11 @@ public sealed class CompetitionTournamentService : ICompetitionTournamentService
             IsTimingLocked(match, match.DebateSession),
             match.TurnPrepSeconds, match.TurnPrepSeconds ?? competition.MatchTurnPrepSeconds);
 
-    private async Task<bool> IsStaffOrAdminAsync(SystemService.DAL.Entities.Competition.Competition competition, int? actorId, CancellationToken ct)
+    /// <summary>The organizer, the judge of this match or an admin (other panel judges see a match like anyone else).</summary>
+    private async Task<bool> IsStaffOrAdminAsync(SystemService.DAL.Entities.Competition.Competition competition, CompetitionMatch match, int? actorId, CancellationToken ct)
     {
         if (!actorId.HasValue) return false;
-        if (competition.CreatedBy == actorId.Value) return true;
-        if (await _db.CompetitionJudges.AnyAsync(j => j.CompetitionId == competition.CompetitionId && j.UserId == actorId.Value, ct)) return true;
+        if (CompetitionStaff.CanRunMatch(competition, match, actorId.Value)) return true;
         return await _db.UserRoles.AnyAsync(ur => ur.UserId == actorId.Value && ur.Role.RoleName == "Admin", ct);
     }
 
@@ -767,9 +766,8 @@ public sealed class CompetitionTournamentService : ICompetitionTournamentService
 
         var competition = await _db.Competitions.SingleOrDefaultAsync(c => c.CompetitionId == competitionId, ct);
         if (competition == null) return ApiResponse<MatchTimingResponse>.FailureResponse("Competition not found.", CompetitionErrorCodes.NotFound);
-        if (competition.CreatedBy != actorId
-            && !await _db.CompetitionJudges.AnyAsync(j => j.CompetitionId == competitionId && j.UserId == actorId, ct))
-            return ApiResponse<MatchTimingResponse>.FailureResponse("Only the organizer or a judge of the competition may set the match timing.", CompetitionErrorCodes.Forbidden);
+        if (competition.CreatedBy != actorId)
+            return ApiResponse<MatchTimingResponse>.FailureResponse("Only the organizer may set the match timing.", CompetitionErrorCodes.Forbidden);
         var match = await _db.CompetitionMatches.Include(m => m.DebateSession)
             .SingleOrDefaultAsync(m => m.CompetitionMatchId == matchId && m.CompetitionId == competitionId, ct);
         if (match == null) return ApiResponse<MatchTimingResponse>.FailureResponse("Match not found.", CompetitionErrorCodes.NotFound);
@@ -850,9 +848,7 @@ public sealed class CompetitionTournamentService : ICompetitionTournamentService
             return ApiResponse<object>.FailureResponse("Both opponents must be known before judge assignment.", CompetitionErrorCodes.Conflict);
         if (judgeUserId == competition.CreatedBy)
         {
-            if (await IsMatchParticipantAsync(competition, match, judgeUserId, ct))
-                return ApiResponse<object>.FailureResponse("Judge cannot score their own match.", CompetitionErrorCodes.Conflict);
-            // Hand the match back to the creator
+            // The owner does not judge: this takes the judge off the match (another one must be assigned to finalize it)
             match.AssignedJudgeUserId = null;
             match.UpdatedAt = DateTime.UtcNow;
             await _db.SaveChangesAsync(ct);
@@ -861,14 +857,10 @@ public sealed class CompetitionTournamentService : ICompetitionTournamentService
                 await _notifier.NotifyCompetitionUpdatedAsync(competitionId, "judges", new { matchId, judgeUserId }, ct);
             return ApiResponse<object>.SuccessResponse(new { match.CompetitionMatchId, match.AssignedJudgeUserId });
         }
-        if (!await CompetitionStaff.IsOrganizerAsync(_db, judgeUserId, ct))
-            return ApiResponse<object>.FailureResponse("Judge must be an active organizer (Organizer or Lecturer role, or someone who has created a competition).", CompetitionErrorCodes.Conflict);
-        var judgeUser = await _db.Users.AsNoTracking()
-            .Where(u => u.UserId == judgeUserId)
-            .Select(u => new { u.OrganizerVerificationStatus, u.CanJudgeMatches })
-            .FirstOrDefaultAsync(ct);
-        if (judgeUser != null && OrganizerVerificationStatuses.IsBlockedFromJudgingOverride(judgeUser.OrganizerVerificationStatus, judgeUser.CanJudgeMatches))
-            return ApiResponse<object>.FailureResponse("Giám khảo được phân công cần có xác minh Bậc 2 (Thẩm quyền chấm điểm).", CompetitionErrorCodes.Conflict);
+        var judgeUser = await _db.Users.AsNoTracking().SingleOrDefaultAsync(u => u.UserId == judgeUserId, ct);
+        if (judgeUser == null) return ApiResponse<object>.FailureResponse("User not found.", CompetitionErrorCodes.NotFound);
+        if (await CompetitionStaff.JudgeIneligibilityAsync(_db, competition, judgeUser, ct) is { } ineligible)
+            return ApiResponse<object>.FailureResponse(ineligible, CompetitionErrorCodes.Conflict);
         if (await IsMatchParticipantAsync(competition, match, judgeUserId, ct)
             || await CompetitionStaff.IsCompetitorAsync(_db, competitionId, judgeUserId, ct))
             return ApiResponse<object>.FailureResponse("Judge cannot score their own match.", CompetitionErrorCodes.Conflict);
@@ -909,8 +901,8 @@ public sealed class CompetitionTournamentService : ICompetitionTournamentService
             .SingleOrDefaultAsync(m => m.CompetitionMatchId == matchId && m.CompetitionId == competitionId, ct);
         if (match == null) return ApiResponse<MatchReviewResponse>.FailureResponse("Match not found.", CompetitionErrorCodes.NotFound);
         var competition = await _db.Competitions.AsNoTracking().SingleAsync(c => c.CompetitionId == competitionId, ct);
-        if (!CompetitionStaff.CanJudgeMatch(competition, match, actorId))
-            return ApiResponse<MatchReviewResponse>.FailureResponse("Only the competition creator or the judge assigned to this match may review it.", CompetitionErrorCodes.Forbidden);
+        if (!CompetitionStaff.CanJudgeMatch(match, actorId))
+            return ApiResponse<MatchReviewResponse>.FailureResponse("Only the judge assigned to this match may review it.", CompetitionErrorCodes.Forbidden);
         var ai = match.DebateSessionId.HasValue
             ? await _db.AIJudgements.AsNoTracking().Where(j => j.DebateSessionId == match.DebateSessionId)
                 .OrderByDescending(j => j.CreatedAt).FirstOrDefaultAsync(ct) : null;
@@ -1007,7 +999,7 @@ public sealed class CompetitionTournamentService : ICompetitionTournamentService
             return ApiResponse<MatchResultResponse>.FailureResponse("Match not found.", CompetitionErrorCodes.NotFound);
         bool isPlayer = actorId.HasValue && await IsMatchParticipantAsync(match.Competition, match, actorId.Value, ct);
         if (!isPlayer && !await CanViewCompetitionAsync(match.Competition, actorId, ct)
-            && !(actorId.HasValue && (CompetitionStaff.CanJudgeMatch(match.Competition, match, actorId.Value)
+            && !(actorId.HasValue && (CompetitionStaff.CanJudgeMatch(match, actorId.Value)
                 || await _db.CompetitionJudges.AnyAsync(j => j.CompetitionId == competitionId && j.UserId == actorId.Value, ct))))
             return ApiResponse<MatchResultResponse>.FailureResponse("You do not have permission to view this competition.", CompetitionErrorCodes.Forbidden);
         // Only an official result is published (until then the judge may still override the AI)
@@ -1158,8 +1150,10 @@ public sealed class CompetitionTournamentService : ICompetitionTournamentService
         var match = await _db.CompetitionMatches.Include(m => m.Participants)
             .SingleOrDefaultAsync(m => m.CompetitionMatchId == matchId && m.CompetitionId == competitionId, ct);
         if (match == null) return ApiResponse<object>.FailureResponse("Match not found.", CompetitionErrorCodes.NotFound);
-        if (!CompetitionStaff.CanJudgeMatch(competition, match, actorId))
-            return ApiResponse<object>.FailureResponse("Only the competition creator or the judge assigned to this match may confirm the result.", CompetitionErrorCodes.Forbidden);
+        if (!CompetitionStaff.CanJudgeMatch(match, actorId))
+            return ApiResponse<object>.FailureResponse(match.AssignedJudgeUserId.HasValue
+                ? "Only the judge assigned to this match may confirm the result."
+                : "This match has no judge yet: the organizer must assign one before the result can be confirmed.", CompetitionErrorCodes.Forbidden);
         if (competition.Status != "Ongoing" || match.Status != "Evaluating" || match.Participants.Count != 2 || !match.DebateSessionId.HasValue)
             return ApiResponse<object>.FailureResponse("Match is not ready for official review.", CompetitionErrorCodes.Conflict);
         if (await IsMatchParticipantAsync(competition, match, actorId, ct))
@@ -1173,20 +1167,7 @@ public sealed class CompetitionTournamentService : ICompetitionTournamentService
             return ApiResponse<object>.FailureResponse("Invalid DecisionType. Must be ACCEPT, OVERRIDE, or MANUAL_FINALIZE.");
         }
 
-        if (decisionType == "OVERRIDE" || decisionType == "MANUAL_FINALIZE")
-        {
-            var actorUser = await _db.Users.AsNoTracking()
-                .Where(u => u.UserId == actorId)
-                .Select(u => new { u.OrganizerVerificationStatus, u.CanJudgeMatches })
-                .FirstOrDefaultAsync(ct);
-
-            if (actorUser != null && OrganizerVerificationStatuses.IsBlockedFromJudgingOverride(actorUser.OrganizerVerificationStatus, actorUser.CanJudgeMatches))
-            {
-                return ApiResponse<object>.FailureWithCode(
-                    "Tài khoản cần được Admin xác minh thẩm quyền chuyên môn Giám khảo (Bậc 2) mới có thể chấm điểm thủ công hoặc ghi đè điểm AI.",
-                    "ORGANIZER_JUDGING_AUTHORITY_REQUIRED");
-            }
-        }
+        // The assigned judge may OVERRIDE or MANUAL_FINALIZE (with a reason): the owner vouched for them by assigning them
 
         // Prevent duplicate official judge scores
         if (await _db.JudgeScores.AnyAsync(s => s.CompetitionMatchId == matchId && s.ScoreSource == "JUDGE", ct))

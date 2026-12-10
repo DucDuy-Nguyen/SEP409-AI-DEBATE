@@ -18,7 +18,7 @@ namespace SystemService.Tests.Organizer;
 /// <summary>Totals within CompetitionStaff.CloseScoreMargin (0.5) do not decide a match: the judge must re-score.</summary>
 public class CloseScoreFinalizeTests
 {
-    private const int Organizer = 1, Pro = 1, Con = 2;
+    private const int Organizer = 1, Judge = 4, Pro = 1, Con = 2;
     private readonly string _dbName = $"CloseScore_{Guid.NewGuid():N}";
 
     // A new context per call, as per request in the API: a refused finalize leaves nothing behind
@@ -33,7 +33,8 @@ public class CloseScoreFinalizeTests
         db.Users.AddRange(
             new User { UserId = 1, Email = "org@test.local", FullName = "Org", PasswordHash = "x" },
             new User { UserId = 2, Email = "p1@test.local", FullName = "P1", PasswordHash = "x" },
-            new User { UserId = 3, Email = "p2@test.local", FullName = "P2", PasswordHash = "x" });
+            new User { UserId = 3, Email = "p2@test.local", FullName = "P2", PasswordHash = "x" },
+            new User { UserId = Judge, Email = "judge@test.local", FullName = "Judge", PasswordHash = "x" });
         db.Topics.Add(new Topic { TopicId = 1, Title = "AI", Category = "Tech", Difficulty = "Medium" });
         db.DebateFormats.Add(new DebateFormat { FormatId = 2, FormatName = "1v1", MaxParticipants = 2, TotalRounds = 1 });
         db.DebateCriteria.Add(new DebateCriteria { CriteriaId = 1, CriterionCode = "LOGIC", CriteriaName = "Logic", Weight = 1.0m, MaxScore = 5, IsActive = true });
@@ -48,7 +49,7 @@ public class CloseScoreFinalizeTests
         db.CompetitionMatches.Add(new CompetitionMatch
         {
             CompetitionMatchId = 100, CompetitionId = 1, CompetitionRoundId = 1, DebateSessionId = 10,
-            MatchNumber = 1, BracketPosition = 1, Status = "Evaluating", EvaluationStatus = "Completed"
+            MatchNumber = 1, BracketPosition = 1, Status = "Evaluating", EvaluationStatus = "Completed", AssignedJudgeUserId = Judge
         });
         db.MatchParticipants.AddRange(
             new MatchParticipant { MatchParticipantId = Pro, CompetitionMatchId = 100, UserId = 2, Side = "PRO" },
@@ -59,7 +60,7 @@ public class CloseScoreFinalizeTests
     private async Task<SystemService.BLL.Common.Responses.ApiResponse<object>> FinalizeAsync(FinalizeMatchRequest request)
     {
         await using var db = Db();
-        return await new CompetitionTournamentService(db).FinalizeMatchAsync(1, 100, Organizer, request);
+        return await new CompetitionTournamentService(db).FinalizeMatchAsync(1, 100, Judge, request);
     }
 
     private static FinalizeMatchRequest Override(decimal pro, decimal con) => new(
@@ -127,7 +128,7 @@ public class CloseScoreFinalizeTests
     {
         await SeedAsync((decimal)pro, (decimal)con);
         await using var db = Db();
-        var review = (await new CompetitionTournamentService(db).GetReviewAsync(1, 100, Organizer)).Data!;
+        var review = (await new CompetitionTournamentService(db).GetReviewAsync(1, 100, Judge)).Data!;
         Assert.Equal(((decimal)pro, (decimal)con, tooClose, 0.5m),
             (review.AcceptScorePro, review.AcceptScoreCon, review.AcceptTooClose, review.CloseScoreMargin));
     }
@@ -148,7 +149,7 @@ public class CloseScoreFinalizeTests
         }
         await using (var db = Db())
         {
-            var review = (await new CompetitionTournamentService(db).GetReviewAsync(1, 100, Organizer)).Data!;
+            var review = (await new CompetitionTournamentService(db).GetReviewAsync(1, 100, Judge)).Data!;
             Assert.Equal((5.0m, 4.5m, true), (review.AcceptScorePro, review.AcceptScoreCon, review.AcceptTooClose));
         }
         Assert.Equal(CompetitionErrorCodes.ScoresTooClose, (await FinalizeAsync(new FinalizeMatchRequest(decisionType: "ACCEPT"))).Errors);

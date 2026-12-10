@@ -13,8 +13,8 @@ using CompetitionEntity = SystemService.DAL.Entities.Competition.Competition;
 namespace SystemService.Tests.Organizer
 {
     /// <summary>
-    /// Match day: players check in; a match starts only when both sides are here and whoever starts it judges it;
-    /// a side absent ForfeitAfterMinutes after the scheduled time forfeits; a judge can also declare a forfeit.
+    /// Match day: players check in; a match starts only when both sides are here, run by the organizer or the match's judge;
+    /// a side absent ForfeitAfterMinutes after the scheduled time forfeits; the organizer or the match's judge can declare a forfeit.
     /// </summary>
     public class CheckInForfeitTests : IDisposable
     {
@@ -59,7 +59,7 @@ namespace SystemService.Tests.Organizer
         }
 
         [Fact]
-        public async Task Start_NeedsBothSides_AnyPanelJudgeMayStart_ThePreparerJudges()
+        public async Task Start_NeedsBothSides_OnlyTheMatchJudgeOrOrganizerMayStart()
         {
             int sessionId = await PrepareAsync(_semi, Owner);
 
@@ -69,17 +69,21 @@ namespace SystemService.Tests.Organizer
             await CheckInAsync(_semi, UserB);
 
             Assert.False((await _harness.NewService().StartDebateSessionAsync(_finalist, sessionId)).Success); // not staff
+            Assert.False((await _harness.NewService().StartDebateSessionAsync(_judge, sessionId)).Success); // panel judge, not this match's
+            AssignJudge(_semi, _judge);
             var started = await _harness.NewService().StartDebateSessionAsync(_judge, sessionId);
             Assert.True(started.Success, started.Message);
 
             using var context = _harness.CreateContext();
             var match = context.CompetitionMatches.Single(m => m.CompetitionMatchId == _semi);
-            Assert.Equal(("Ongoing", (int?)Owner), (match.Status, match.AssignedJudgeUserId)); // whoever prepared it
+            Assert.Equal(("Ongoing", (int?)_judge), (match.Status, match.AssignedJudgeUserId)); // starting never changes the judge
         }
 
         [Fact]
-        public async Task PanelJudge_MayPrepareTheDebate()
+        public async Task OnlyTheMatchJudge_AmongThePanel_MayPrepareTheDebate()
         {
+            Assert.False((await TryPrepareAsync(_semi, _judge)).Success);
+            AssignJudge(_semi, _judge);
             Assert.True(await PrepareAsync(_semi, _judge) > 0);
         }
 
@@ -87,6 +91,8 @@ namespace SystemService.Tests.Organizer
         public async Task ManualForfeit_OtherSideWins_AndMovesOn_SessionCancelled()
         {
             int sessionId = await PrepareAsync(_semi, Owner);
+            Assert.Equal(CompetitionErrorCodes.Forbidden, (await Tournament().ForfeitMatchAsync(_comp, _semi, _judge, "CON", "x")).Errors); // not this match's judge
+            AssignJudge(_semi, _judge);
             Assert.Equal(CompetitionErrorCodes.BadRequest, (await Tournament().ForfeitMatchAsync(_comp, _semi, _judge, "CON", " ")).Errors);
             Assert.Equal(CompetitionErrorCodes.BadRequest, (await Tournament().ForfeitMatchAsync(_comp, _semi, _judge, "BOTH", "x")).Errors);
             Assert.Equal(CompetitionErrorCodes.Forbidden, (await Tournament().ForfeitMatchAsync(_comp, _semi, UserA, "CON", "x")).Errors);
@@ -241,6 +247,7 @@ namespace SystemService.Tests.Organizer
 
         private async Task<int> StartAsync()
         {
+            AssignJudge(_semi, _judge);
             int sessionId = await PrepareAsync(_semi, Owner);
             await CheckInAsync(_semi, UserA);
             await CheckInAsync(_semi, UserB);
@@ -259,11 +266,23 @@ namespace SystemService.Tests.Organizer
 
         private async Task<int> PrepareAsync(int matchId, int actor)
         {
-            using var context = _harness.CreateContext();
-            var prepared = await new CompetitionDebateBridgeService(context, new DebateRepository(context), new CompetitionTeamRepository(context))
-                .PrepareMatchDebateAsync(actor, matchId, 1);
+            var prepared = await TryPrepareAsync(matchId, actor);
             Assert.True(prepared.Success, prepared.Message);
             return prepared.Data!.SessionId;
+        }
+
+        private async Task<SystemService.BLL.Common.Responses.ApiResponse<SystemService.BLL.DTOs.Debate.DebateSessionResponse>> TryPrepareAsync(int matchId, int actor)
+        {
+            using var context = _harness.CreateContext();
+            return await new CompetitionDebateBridgeService(context, new DebateRepository(context), new CompetitionTeamRepository(context))
+                .PrepareMatchDebateAsync(actor, matchId, 1);
+        }
+
+        private void AssignJudge(int matchId, int judgeId)
+        {
+            using var context = _harness.CreateContext();
+            context.CompetitionMatches.Single(m => m.CompetitionMatchId == matchId).AssignedJudgeUserId = judgeId;
+            context.SaveChanges();
         }
 
         private void Schedule(int matchId, DateTime when)

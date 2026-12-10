@@ -13,6 +13,15 @@ namespace SystemService.BLL.DTOs.Identity
         public const string Verified = "Verified";
         public const string Rejected = "Rejected";
         public const string Revoked = "Revoked";
+        /// <summary>
+        /// An account an organizer created by inviting a judge by email: it may only judge the matches it is assigned
+        /// in the competitions it was invited to. Not Verified, so every organizer action (creating competitions,
+        /// buying packages, the knowledge base) stays closed. Locked a few days after its last competition ends.
+        /// </summary>
+        public const string JudgeOnly = "JudgeOnly";
+
+        public static bool IsJudgeOnly(string? status)
+            => string.Equals(status, JudgeOnly, StringComparison.OrdinalIgnoreCase);
 
         public static bool IsBlockedFromOrganizerActions(string? status)
         {

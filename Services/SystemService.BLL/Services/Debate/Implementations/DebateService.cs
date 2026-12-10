@@ -3450,15 +3450,14 @@ namespace SystemService.BLL.Services.Debate.Implementations
 
                 if (linkedMatch != null)
                 {
-                    // The organizer or any judge of the panel starts it, and whoever starts it judges it
-                    bool isOrganizer = linkedMatch.Competition.CreatedBy == userId
-                        || await _debateRepository.IsCompetitionJudgeAsync(linkedMatch.CompetitionId, userId, cancellationToken);
+                    // Only the organizer or the judge assigned to this match runs it (CompetitionStaff.CanRunMatch)
+                    bool canRun = linkedMatch.Competition.CreatedBy == userId || linkedMatch.AssignedJudgeUserId == userId;
 
-                    if (!isOrganizer)
+                    if (!canRun)
                     {
                         await transaction.RollbackAsync(cancellationToken);
                         return ApiResponse<DebateSessionResponse>.FailureResponse(
-                            "Chỉ Ban tổ chức hoặc giám khảo của giải mới có quyền bắt đầu trận đấu giải đấu.");
+                            "Chỉ Ban tổ chức hoặc giám khảo được phân công cho trận này mới có quyền bắt đầu trận đấu.");
                     }
 
                     if (linkedMatch.Status != "Ready")
@@ -3476,10 +3475,10 @@ namespace SystemService.BLL.Services.Debate.Implementations
                     }
 
                     // A match starts by itself when its last player is ready (TryRevealTopicAsync). This call only
-                    // retries that reveal, e.g. after a failure; the caller judges the match when it has no judge.
+                    // retries that reveal, e.g. after a failure. It never assigns a judge: the organizer does.
                     await transaction.RollbackAsync(cancellationToken);
                     _debateRepository.ClearChangeTracker();
-                    if (!await TryRevealTopicAsync(sessionId, userId, cancellationToken))
+                    if (!await TryRevealTopicAsync(sessionId, null, cancellationToken))
                     {
                         return ApiResponse<DebateSessionResponse>.FailureResponse(
                             "Trận đấu đã được bắt đầu hoặc không còn ở trạng thái sẵn sàng.");
@@ -3695,8 +3694,7 @@ namespace SystemService.BLL.Services.Debate.Implementations
             bool isParticipant = session.Participants.Any(p => p.UserId == userId);
             bool isCreator = session.CreatedBy == userId;
             var linkedMatch = await _debateRepository.GetLinkedCompetitionMatchAsync(sessionId, cancellationToken);
-            bool isMatchJudge = linkedMatch != null && (linkedMatch.Competition?.CreatedBy == userId || linkedMatch.AssignedJudgeUserId == userId
-                || await _debateRepository.IsCompetitionJudgeAsync(linkedMatch.CompetitionId, userId, cancellationToken));
+            bool isMatchJudge = linkedMatch != null && (linkedMatch.Competition?.CreatedBy == userId || linkedMatch.AssignedJudgeUserId == userId);
 
             if (!isParticipant && !isCreator && !isMatchJudge)
             {
@@ -3726,15 +3724,14 @@ namespace SystemService.BLL.Services.Debate.Implementations
             "Cảm ơn bạn đã tham gia trận đấu! Phần chấm điểm do Ban tổ chức đảm nhận, kết quả sẽ được công bố sau.";
 
         /// <summary>
-        /// A competition match's AI evaluation is for the organiser, the panel judges and the assigned judge only.
+        /// A competition match's AI evaluation is for the organiser and the judge assigned to that match only.
         /// Everyone else (the players included) gets a thank-you. Practice rooms are not affected.
         /// </summary>
         private async Task<bool> IsCompetitionResultHiddenAsync(int sessionId, int userId, CancellationToken cancellationToken)
         {
             var linked = await _debateRepository.GetLinkedCompetitionMatchAsync(sessionId, cancellationToken);
             if (linked == null) return false;
-            if (linked.Competition?.CreatedBy == userId || linked.AssignedJudgeUserId == userId) return false;
-            return !await _debateRepository.IsCompetitionJudgeAsync(linked.CompetitionId, userId, cancellationToken);
+            return linked.Competition?.CreatedBy != userId && linked.AssignedJudgeUserId != userId;
         }
 
         public const string NoReportAccessMessage = "Bạn không có quyền xem báo cáo của phiên tranh biện này.";

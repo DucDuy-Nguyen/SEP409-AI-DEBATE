@@ -70,9 +70,9 @@ namespace SystemService.BLL.Services.Notifications
         public const string AiReportReady = "AI_REPORT_READY";
         /// <summary>Organizer and judges: the AI scored a competition match, its result waits for review.</summary>
         public const string MatchAiReviewReady = "COMPETITION_MATCH_AI_REVIEW_READY";
-        /// <summary>Tier-2 Organizer: invited to the judging panel of a competition.</summary>
+        /// <summary>A user (or a JudgeOnly account) put on the judging panel of a competition.</summary>
         public const string CompetitionJudgeAdded = "COMPETITION_JUDGE_ADDED";
-        /// <summary>Tier-2 Judge: assigned to judge a specific match.</summary>
+        /// <summary>A panel judge: assigned to judge a specific match.</summary>
         public const string CompetitionMatchJudgeAssigned = "COMPETITION_MATCH_JUDGE_ASSIGNED";
 
         // Tournament certificates
@@ -620,7 +620,7 @@ namespace SystemService.BLL.Services.Notifications
         public static NotificationMessage CompetitionJudgeAdded(int competitionId, string competitionTitle) => new(
             NotificationTypes.CompetitionJudgeAdded,
             "Bạn được mời làm Giám khảo",
-            $"Ban tổ chức giải \"{competitionTitle}\" đã thêm bạn vào danh sách Giám khảo Bậc 2 của giải đấu.",
+            $"Ban tổ chức giải \"{competitionTitle}\" đã thêm bạn vào danh sách giám khảo của giải đấu. Bạn sẽ chấm các trận được phân công.",
             $"/organizer/competitions/{competitionId}?tab=sessions",
             new { competitionId });
 

@@ -42,11 +42,11 @@ namespace SystemService.Tests.Debate
         }
 
         [Fact]
-        public async Task Competition_OrganizerAndJudgesSeeAll_PlayersTheirOwn_OthersNothing()
+        public async Task Competition_OrganizerAndMatchJudgeSeeAll_PlayersTheirOwn_OthersNothing()
         {
             var (session, argument) = await SessionWithFirstArgumentAsync();
-            int owner = AddUser("Owner"), judge = AddUser("Judge"), stranger = AddUser("Stranger");
-            LinkToCompetition(session, owner, judge);
+            int owner = AddUser("Owner"), judge = AddUser("Judge"), panelJudge = AddUser("Panel Judge"), stranger = AddUser("Stranger");
+            LinkToCompetition(session, owner, judge, panelJudge);
             var recording = (await UploadAsync(UserA, session, argument, "audio", "audio/webm")).Data!;
 
             foreach (var staff in new[] { owner, judge })
@@ -59,6 +59,7 @@ namespace SystemService.Tests.Debate
             Assert.Empty((await Service().ListAsync(UserB, session)).Data!); // the opponent: own recordings only
             Assert.Equal(DebateErrorCodes.NotParticipant, Code(await Service().OpenAsync(UserB, recording.RecordingId)));
             Assert.Equal(DebateErrorCodes.NotParticipant, Code(await Service().ListAsync(stranger, session)));
+            Assert.Equal(DebateErrorCodes.NotParticipant, Code(await Service().ListAsync(panelJudge, session))); // on the panel, not on this match
         }
 
         [Fact]
@@ -99,7 +100,8 @@ namespace SystemService.Tests.Debate
             return user.UserId;
         }
 
-        private void LinkToCompetition(int session, int owner, int judge)
+        /// <summary>A match of a competition by owner, judged by judge; panelJudge is on the panel but not on this match.</summary>
+        private void LinkToCompetition(int session, int owner, int judge, int panelJudge)
         {
             using var context = _harness.CreateContext();
             var now = DateTime.UtcNow;
@@ -109,9 +111,10 @@ namespace SystemService.Tests.Debate
                 RegistrationStart = now.AddDays(-3), RegistrationEnd = now.AddDays(-2), StartDate = now.AddDays(-1),
             };
             var round = new CompetitionRound { Competition = competition, RoundNumber = 1, RoundName = "Final", Status = "Ongoing" };
-            context.CompetitionMatches.Add(new CompetitionMatch { Competition = competition, Round = round, DebateSessionId = session, MatchNumber = 1, Status = "Ongoing", RowVersion = new byte[8] });
+            context.CompetitionMatches.Add(new CompetitionMatch { Competition = competition, Round = round, DebateSessionId = session, MatchNumber = 1, Status = "Ongoing", RowVersion = new byte[8], AssignedJudgeUserId = judge });
             context.SaveChanges();
             context.CompetitionJudges.Add(new CompetitionJudge { CompetitionId = competition.CompetitionId, UserId = judge });
+            context.CompetitionJudges.Add(new CompetitionJudge { CompetitionId = competition.CompetitionId, UserId = panelJudge });
             context.SaveChanges();
         }
 

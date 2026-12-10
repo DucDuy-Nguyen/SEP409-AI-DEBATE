@@ -22,27 +22,25 @@ namespace SystemService.Tests.Organizer
         public CompetitionOrganizerServiceTests()
         {
             _owner = AddUser("Owner", "Organizer");
-            _lecturer = AddUser("Judge Lecturer", "Organizer");
-            _otherLecturer = AddUser("Other Lecturer", "Organizer");
+            _lecturer = AddUser("Judge Lecturer", "Organizer", "JudgeOnly");
+            _otherLecturer = AddUser("Other Lecturer", "Organizer", "JudgeOnly");
         }
 
         public void Dispose() => _harness.Dispose();
 
         [Fact]
-        public async Task AddJudge_OnlyTheOwner_OnlyOrganizers_NotCompetitors_NoDuplicates()
+        public async Task AddJudge_OnlyTheOwner_AnyActiveNonCompetitor_NoDuplicates()
         {
             int comp = AddCompetition("OpenRegistration");
             AddRegistration(comp, UserA, "Pending");
 
             Assert.Equal(CompetitionErrorCodes.Forbidden, (await Service().AddJudgeAsync(comp, _lecturer, new() { UserId = _otherLecturer })).Errors);
-            Assert.Equal(CompetitionErrorCodes.Conflict, (await Service().AddJudgeAsync(comp, _owner, new() { UserId = UserB })).Errors); // a plain Member
             Assert.Equal(CompetitionErrorCodes.Conflict, (await Service().AddJudgeAsync(comp, _owner, new() { UserId = _owner })).Errors);
             Assert.Equal(CompetitionErrorCodes.BadRequest, (await Service().AddJudgeAsync(comp, _owner, new())).Errors);
             Assert.Equal(CompetitionErrorCodes.NotFound, (await Service().AddJudgeAsync(comp, _owner, new() { Email = "nobody@test.local" })).Errors);
             Assert.Equal(CompetitionErrorCodes.NotFound, (await Service().AddJudgeAsync(comp, _owner, new() { UserCode = "zz99z" })).Errors);
 
-            // A Member who has organised a competition counts as an organiser, but not while registered in this one
-            AddCompetition("Draft", owner: UserA);
+            // Anyone active may judge, but not while registered in this competition
             Assert.Equal(CompetitionErrorCodes.Conflict, (await Service().AddJudgeAsync(comp, _owner, new() { UserId = UserA })).Errors);
 
             var added = await Service().AddJudgeAsync(comp, _owner, new() { Email = $"{_lecturer}@test.local" });
@@ -54,6 +52,10 @@ namespace SystemService.Tests.Organizer
             var row = Assert.Single(mine);
             Assert.Equal((comp, "Judge", 1, 1), (row.CompetitionId, row.MyRole, row.JudgeCount, row.PendingRegistrations));
             Assert.Equal("Owner", Assert.Single((await Service().GetManagedCompetitionsAsync(_owner)).Data!).MyRole);
+
+            // A plain Member (no organiser tier) may be invited as a judge too
+            var member = await Service().AddJudgeAsync(comp, _owner, new() { UserId = UserB });
+            Assert.True(member.Success, member.Message);
         }
 
         [Fact]
@@ -71,16 +73,15 @@ namespace SystemService.Tests.Organizer
             Assert.Equal(CompetitionErrorCodes.Conflict, (await Tournament().AssignJudgeAsync(comp, match, _owner, UserB)).Errors);
 
             Assert.True((await Tournament().GetReviewAsync(comp, match, _lecturer)).Success);
-            Assert.True((await Tournament().GetReviewAsync(comp, match, _owner)).Success);
+            Assert.Equal(CompetitionErrorCodes.Forbidden, (await Tournament().GetReviewAsync(comp, match, _owner)).Errors); // the organiser does not score
             Assert.Equal(CompetitionErrorCodes.Forbidden, (await Tournament().GetReviewAsync(comp, match, _otherLecturer)).Errors);
 
             var queue = (await Service().GetMatchesToJudgeAsync(_lecturer, new())).Data!;
             var item = Assert.Single(queue);
             Assert.Equal((match, "Judge", true, "Learner A", "Learner B", "Judge Lecturer"),
                 (item.MatchId, item.MyRole, item.CanFinalize, item.ProName, item.ConName, item.AssignedJudgeName));
-            // another panel judge sees the match (any judge may start a match) but may not score it
-            var otherJudgeRow = Assert.Single((await Service().GetMatchesToJudgeAsync(_otherLecturer, new())).Data!);
-            Assert.Equal(("Judge", false), (otherJudgeRow.MyRole, otherJudgeRow.CanFinalize));
+            // another panel judge sees only the matches assigned to them
+            Assert.Empty((await Service().GetMatchesToJudgeAsync(_otherLecturer, new())).Data!);
             Assert.Equal(match, Assert.Single((await Service().GetMatchesToJudgeAsync(_owner, new() { Status = "" })).Data!).MatchId); // Completed is not open
             Assert.Single((await Service().GetMatchesToJudgeAsync(_owner, new() { Status = "Completed" })).Data!);
             Assert.Equal(1, (await Service().GetManagedCompetitionsAsync(_lecturer)).Data![0].MatchesAwaitingReview);
@@ -144,14 +145,14 @@ namespace SystemService.Tests.Organizer
         }
 
         [Fact]
-        public async Task Candidates_ForJudges_AreOrganizersNotTakingPart_OwnerOnly()
+        public async Task Candidates_ForJudges_AreActiveUsersNotTakingPart_OwnerOnly()
         {
             int comp = AddCompetition("OpenRegistration");
             AddRegistration(comp, UserA, "Approved");
             Assert.True((await Service().AddJudgeAsync(comp, _owner, new() { UserId = _otherLecturer })).Success);
 
             var judges = (await Service().SearchCandidatesAsync(comp, _owner, "judge", null, 20)).Data!;
-            Assert.Equal(new[] { _lecturer }, judges.Select(c => c.UserId));
+            Assert.Equal(new[] { UserB, Outsider, _lecturer }.OrderBy(x => x), judges.Select(c => c.UserId).OrderBy(x => x));
             var participants = (await Service().SearchCandidatesAsync(comp, _owner, "participant", "Learner", 20)).Data!;
             Assert.Equal(new[] { UserB }, participants.Select(c => c.UserId));
 
@@ -190,16 +191,25 @@ namespace SystemService.Tests.Organizer
         }
 
         [Fact]
-        public async Task Admin_IsNotAnOrganizer_ButTheOrganizerRoleIs()
+        public async Task AdminsAndOrganizerTierAccounts_DoNotJudge_JudgeOnlyAccountsDo()
         {
             int comp = AddCompetition("OpenRegistration");
             int admin = AddUser("Platform Admin", "Admin");
-            int organizer = AddUser("Organizer", "Organizer");
+            int organizer = AddUser("Organizer", "Organizer", "Verified");
+            int judgeOnly = AddUser("Invited Judge", "Organizer", "JudgeOnly");
 
             Assert.Equal(CompetitionErrorCodes.Conflict, (await Service().AddJudgeAsync(comp, _owner, new() { UserId = admin })).Errors);
-            Assert.True((await Service().AddJudgeAsync(comp, _owner, new() { UserId = organizer })).Success);
-            var candidates = (await Service().SearchCandidatesAsync(comp, _owner, "judge", null, 20)).Data!;
-            Assert.DoesNotContain(admin, candidates.Select(c => c.UserId));
+            Assert.Equal(CompetitionErrorCodes.Conflict, (await Service().AddJudgeAsync(comp, _owner, new() { UserId = organizer })).Errors); // organises only
+            var candidates = (await Service().SearchCandidatesAsync(comp, _owner, "judge", null, 20)).Data!.Select(c => c.UserId).ToList();
+            Assert.DoesNotContain(admin, candidates);
+            Assert.DoesNotContain(organizer, candidates);
+            Assert.Contains(judgeOnly, candidates);
+            Assert.True((await Service().AddJudgeAsync(comp, _owner, new() { UserId = judgeOnly })).Success);
+
+            int match = AddMatch(AddCompetition("Ongoing"), "Ready");
+            using (var context = _harness.CreateContext())
+                comp = context.CompetitionMatches.Single(m => m.CompetitionMatchId == match).CompetitionId;
+            Assert.Equal(CompetitionErrorCodes.Conflict, (await Tournament().AssignJudgeAsync(comp, match, _owner, organizer)).Errors);
         }
 
         [Fact]
@@ -273,7 +283,7 @@ namespace SystemService.Tests.Organizer
         }
 
         [Fact]
-        public async Task AssignedJudge_MayRequestTheAiEvaluation_OtherOrganizersMayNot()
+        public async Task AssignedJudge_MayRequestTheAiEvaluation_OtherJudgesMayNot()
         {
             int sessionId = await _harness.StartP2pSessionAsync(DebateSide.PRO);
             int comp = AddCompetition("Ongoing");
@@ -281,12 +291,12 @@ namespace SystemService.Tests.Organizer
             Assert.True((await Tournament().AssignJudgeAsync(comp, match, _owner, _lecturer)).Success);
             var evaluator = new SystemService.Tests.Debate.DebateAiEvaluatorIntegrationTests.FakeEvaluatorClient();
 
-            // Organizer, assigned judge and any panel judge may see the scoring; anyone else only gets the thank-you
+            // Organizer and the match's judge see the scoring; anyone else (other panel judges too) only gets the thank-you
             Assert.True((await Service().AddJudgeAsync(comp, _owner, new() { UserId = _otherLecturer })).Success);
             const string hidden = SystemService.BLL.Services.Debate.Implementations.DebateService.CompetitionResultHiddenMessage;
             Assert.NotEqual(hidden, (await _harness.NewService(evaluator).EvaluateSessionAsync(_lecturer, sessionId)).Message);
             Assert.NotEqual(hidden, (await _harness.NewService(evaluator).EvaluateSessionAsync(_owner, sessionId)).Message);
-            Assert.NotEqual(hidden, (await _harness.NewService(evaluator).EvaluateSessionAsync(_otherLecturer, sessionId)).Message);
+            Assert.Equal(hidden, (await _harness.NewService(evaluator).EvaluateSessionAsync(_otherLecturer, sessionId)).Message);
             Assert.Equal(hidden, (await _harness.NewService(evaluator).EvaluateSessionAsync(UserA, sessionId)).Message); // a player
             Assert.Equal(hidden, (await _harness.NewService(evaluator).EvaluateSessionAsync(AddUser("Stranger", "Organizer"), sessionId)).Message);
         }
@@ -295,10 +305,10 @@ namespace SystemService.Tests.Organizer
 
         private CompetitionTournamentService Tournament() => new(_harness.CreateContext());
 
-        private int AddUser(string name, string role)
+        private int AddUser(string name, string role, string? organizerStatus = null)
         {
             using var context = _harness.CreateContext();
-            var user = new User { FullName = name, Email = "pending@test.local", IsActive = true };
+            var user = new User { FullName = name, Email = "pending@test.local", IsActive = true, OrganizerVerificationStatus = organizerStatus ?? "None" };
             context.Users.Add(user);
             context.SaveChanges();
             user.Email = $"{user.UserId}@test.local";

@@ -361,27 +361,23 @@ namespace SystemService.DAL.Repositories.Debate.Implementations
             var matches = await _context.CompetitionMatches.AsNoTracking()
                 .Where(m => m.DebateSessionId != null && waitingSessionIds.Contains(m.DebateSessionId.Value)
                     && m.DebateSession!.Status == SessionStatus.Waiting)
-                .Select(m => new { SessionId = m.DebateSessionId!.Value, m.CompetitionId, m.Competition.CreatedBy })
+                .Select(m => new { SessionId = m.DebateSessionId!.Value, m.AssignedJudgeUserId, m.Competition.CreatedBy })
                 .ToListAsync(cancellationToken);
             if (matches.Count == 0) return new HashSet<int>();
             if (await _context.UserRoles.AnyAsync(ur => ur.UserId == userId && ur.Role.RoleName == "Admin", cancellationToken))
                 return new HashSet<int>();
-            var competitionIds = matches.Select(m => m.CompetitionId).Distinct().ToList();
-            var judging = (await _context.CompetitionJudges
-                .Where(j => j.UserId == userId && competitionIds.Contains(j.CompetitionId))
-                .Select(j => j.CompetitionId).ToListAsync(cancellationToken)).ToHashSet();
-            return matches.Where(m => m.CreatedBy != userId && !judging.Contains(m.CompetitionId)).Select(m => m.SessionId).ToHashSet();
+            // Only the organizer and the judge of the match see its topic before the reveal
+            return matches.Where(m => m.CreatedBy != userId && m.AssignedJudgeUserId != userId).Select(m => m.SessionId).ToHashSet();
         }
 
         public async Task<(int CompetitionId, int CompetitionMatchId, bool TopicHidden)?> GetCompetitionTopicViewAsync(int debateSessionId, int userId, CancellationToken cancellationToken = default)
         {
             var match = await _context.CompetitionMatches.AsNoTracking()
                 .Where(m => m.DebateSessionId == debateSessionId)
-                .Select(m => new { m.CompetitionId, m.CompetitionMatchId, m.Competition.CreatedBy, Waiting = m.DebateSession!.Status == SessionStatus.Waiting })
+                .Select(m => new { m.CompetitionId, m.CompetitionMatchId, m.AssignedJudgeUserId, m.Competition.CreatedBy, Waiting = m.DebateSession!.Status == SessionStatus.Waiting })
                 .FirstOrDefaultAsync(cancellationToken);
             if (match == null) return null;
-            bool hidden = match.Waiting && match.CreatedBy != userId
-                && !await _context.CompetitionJudges.AnyAsync(j => j.CompetitionId == match.CompetitionId && j.UserId == userId, cancellationToken)
+            bool hidden = match.Waiting && match.CreatedBy != userId && match.AssignedJudgeUserId != userId
                 && !await _context.UserRoles.AnyAsync(ur => ur.UserId == userId && ur.Role.RoleName == "Admin", cancellationToken);
             return (match.CompetitionId, match.CompetitionMatchId, hidden);
         }
