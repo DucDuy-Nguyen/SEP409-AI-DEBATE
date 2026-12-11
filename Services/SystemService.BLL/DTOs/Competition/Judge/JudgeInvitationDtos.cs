@@ -53,7 +53,7 @@ namespace SystemService.BLL.DTOs.Competition.Judge
         public List<InviteJudgeResult> Results { get; set; } = new();
     }
 
-    /// <summary>GET api/judge-accounts/setup?token=: who the link is for, so the page can greet them.</summary>
+    /// <summary>GET api/auth/judge-setup?token=: who the link is for, so the page can greet them.</summary>
     public sealed class JudgeSetupInfoResponse
     {
         public string Email { get; set; } = string.Empty;
@@ -74,7 +74,7 @@ namespace SystemService.BLL.DTOs.Competition.Judge
         public string OrganizerName { get; set; } = string.Empty;
     }
 
-    /// <summary>POST api/judge-accounts/setup: the invited judge sets their password with the emailed link.</summary>
+    /// <summary>POST api/auth/judge-setup: the invited judge sets their password with the emailed link.</summary>
     public sealed class CompleteJudgeSetupRequest
     {
         [Required(ErrorMessage = "Token is required.")]

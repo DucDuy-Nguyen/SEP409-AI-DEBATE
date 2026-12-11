@@ -76,7 +76,7 @@ namespace SystemService.Controllers.Competition
         }
 
         /// <summary>The set-password page checks its link and shows who it is for.</summary>
-        [HttpGet("api/judge-accounts/setup")]
+        [HttpGet("api/auth/judge-setup")]
         [AllowAnonymous]
         public async Task<IActionResult> GetSetup([FromQuery] string? token, CancellationToken ct)
         {
@@ -85,7 +85,7 @@ namespace SystemService.Controllers.Competition
         }
 
         /// <summary>{ token, newPassword }: sets the password of the invited judge's account (the link then stops working).</summary>
-        [HttpPost("api/judge-accounts/setup")]
+        [HttpPost("api/auth/judge-setup")]
         [AllowAnonymous]
         public async Task<IActionResult> CompleteSetup([FromBody] CompleteJudgeSetupRequest request, CancellationToken ct)
         {
