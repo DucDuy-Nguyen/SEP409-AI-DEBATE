@@ -5,6 +5,7 @@
     .\run-all.ps1 -Azure          # DB trên Azure: đọc connection string từ .azure-db.env (không commit)
     .\run-all.ps1 -Stop           # tắt mọi service đã chạy bằng script này
     .\run-all.ps1 -NoFrontend     # không chạy FE
+    .\run-all.ps1 -LocalDb ADPP_Local   # DB local khác (mặc định DebatePracticePlatformDB, hoặc biến môi trường ADPP_LOCAL_DB)
 
   Cổng: Opponent 8002 · Evaluator 8000 · Multimodal 8003 · SystemService 5001 · Gateway 5000 · FE 5173.
   FE nằm ở ..\frontend\frontend-adpp (đổi bằng -FrontendPath).
@@ -18,6 +19,7 @@ param(
   [switch]$Azure,
   [switch]$Stop,
   [switch]$NoFrontend,
+  [string]$LocalDb = $(if ($env:ADPP_LOCAL_DB) { $env:ADPP_LOCAL_DB } else { "DebatePracticePlatformDB" }),
   [string]$FrontendPath = (Join-Path $PSScriptRoot "..\frontend\frontend-adpp")
 )
 
@@ -49,7 +51,7 @@ if ($busy) {
 }
 
 # ---- Connection string theo chế độ DB (chỉ đặt cho tiến trình con, không sửa .env của service) ----
-$sqlConnection = "Server=localhost;Database=DebatePracticePlatformDB;Trusted_Connection=True;TrustServerCertificate=True"
+$sqlConnection = "Server=localhost;Database=$LocalDb;Trusted_Connection=True;TrustServerCertificate=True"
 $opponentDb = $null   # null = dùng DATABASE_URL trong .env của opponent
 $ragDb = $null
 if ($Azure) {

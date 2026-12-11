@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
 using System.Data;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -178,6 +179,31 @@ namespace SystemService.BLL.Services.Competition.Implementations
                 $"Đã xử lý {ok}/{results.Count} giám khảo.");
         }
 
+        public async Task<ApiResponse<InviteJudgesResponse>> InviteFromExcelAsync(int competitionId, int actorId, Stream file,
+            string? frontendOrigin, CancellationToken ct = default)
+        {
+            // Who may invite first, so a stranger learns nothing from reading their file
+            var owner = await _db.Competitions.AsNoTracking().Where(c => c.CompetitionId == competitionId)
+                .Select(c => (int?)c.CreatedBy).SingleOrDefaultAsync(ct);
+            if (owner == null) return Fail("Competition not found.", CompetitionErrorCodes.NotFound);
+            if (owner != actorId) return Fail("Only the competition creator may manage judges.", CompetitionErrorCodes.Forbidden);
+
+            var parsed = JudgeInviteExcel.Parse(file, MaxInvitesPerRequest);
+            if (parsed.Error != null) return Fail(parsed.Error, CompetitionErrorCodes.BadRequest);
+
+            var request = new InviteJudgesRequest
+            {
+                Judges = parsed.Rows.Select(r => new InviteJudgeItem { Email = r.Email, FullName = r.FullName }).ToList(),
+                FrontendOrigin = frontendOrigin,
+            };
+            var response = await InviteAsync(competitionId, actorId, request, ct);
+            // InviteAsync gives one result per item, in order: the rows are only tagged while that holds
+            if (response.Success && response.Data!.Results.Count == parsed.Rows.Count)
+                for (int i = 0; i < parsed.Rows.Count; i++)
+                    response.Data.Results[i].Row = parsed.Rows[i].RowNumber;
+            return response;
+        }
+
         private static void Failed(InviteJudgeResult result, string message)
         {
             result.Outcome = InviteJudgeOutcomes.Failed;
@@ -199,9 +225,26 @@ namespace SystemService.BLL.Services.Competition.Implementations
         public async Task<ApiResponse<JudgeSetupInfoResponse>> GetSetupInfoAsync(string? token, CancellationToken ct = default)
         {
             var user = await UserForTokenAsync(token, ct);
-            return user == null
-                ? ApiResponse<JudgeSetupInfoResponse>.FailureResponse(InvalidLink, CompetitionErrorCodes.BadRequest)
-                : ApiResponse<JudgeSetupInfoResponse>.SuccessResponse(new JudgeSetupInfoResponse { Email = user.Email, FullName = user.FullName });
+            if (user == null) return ApiResponse<JudgeSetupInfoResponse>.FailureResponse(InvalidLink, CompetitionErrorCodes.BadRequest);
+
+            // Cancelled competitions are left out; finished ones stay (results may still be looked at)
+            var competitions = await _db.CompetitionJudges.AsNoTracking()
+                .Where(j => j.UserId == user.UserId && j.Competition.Status != "Cancelled")
+                .OrderBy(j => j.Competition.StartDate).ThenBy(j => j.CompetitionId)
+                .Select(j => new JudgeCompetitionItem
+                {
+                    CompetitionId = j.CompetitionId,
+                    Title = j.Competition.Title,
+                    Status = j.Competition.Status,
+                    StartDate = j.Competition.StartDate,
+                    EndDate = j.Competition.EndDate,
+                    OrganizerName = _db.Users.Where(u => u.UserId == j.Competition.CreatedBy).Select(u => u.FullName).FirstOrDefault() ?? string.Empty,
+                })
+                .ToListAsync(ct);
+            return ApiResponse<JudgeSetupInfoResponse>.SuccessResponse(new JudgeSetupInfoResponse
+            {
+                Email = user.Email, FullName = user.FullName, Competitions = competitions,
+            });
         }
 
         public async Task<ApiResponse<object>> CompleteSetupAsync(CompleteJudgeSetupRequest request, CancellationToken ct = default)

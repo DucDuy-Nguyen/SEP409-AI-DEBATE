@@ -99,7 +99,7 @@ public class JudgeAccountServiceTests
     }
 
     [Fact]
-    public async Task Invite_ExistingAccounts_AreReused_NoLinkForThemAndNoDuplicates()
+    public async Task Invite_ExistingNonJudgeAccounts_AndInvalidRows_AreRefused()
     {
         await SeedAsync();
         var response = (await With(s => s.InviteAsync(Comp, Owner, Invite(
@@ -112,18 +112,35 @@ public class JudgeAccountServiceTests
             ("nobody@test.local", null)))))    // new email without a name
             .Data!.Results;
 
-        Assert.Equal(new[] { InviteJudgeOutcomes.Added, InviteJudgeOutcomes.Failed, InviteJudgeOutcomes.Failed, InviteJudgeOutcomes.Failed,
-            InviteJudgeOutcomes.Failed, InviteJudgeOutcomes.Failed, InviteJudgeOutcomes.Failed }, response.Select(r => r.Outcome));
-        Assert.Equal((Member, false), (response[0].UserId, response[0].SetupLinkSent));
-
-        var again = Assert.Single((await With(s => s.InviteAsync(Comp, Owner, Invite(("member@test.local", null))))).Data!.Results);
-        Assert.Equal(InviteJudgeOutcomes.AlreadyJudge, again.Outcome);
+        // A debater account (member) does not judge either: judging needs its own judge account
+        Assert.All(response, r => Assert.Equal(InviteJudgeOutcomes.Failed, r.Outcome));
+        Assert.Contains("tài khoản giám khảo", response[0].Message);
 
         await using var db = Db();
-        Assert.Equal(1, await db.CompetitionJudges.CountAsync());
+        Assert.Equal(0, await db.CompetitionJudges.CountAsync());
         Assert.False(await db.Users.AnyAsync(u => u.Email == "nobody@test.local"));
-        var mail = Assert.Single(_email.Sent); // only the first invitation of the member
-        Assert.Null(mail.Link);
+        Assert.Empty(_email.Sent);
+    }
+
+    [Fact]
+    public async Task Invite_AnExistingJudgeAccount_IsReused_WithoutANewLink_AndNotTwice()
+    {
+        await SeedAsync();
+        await using (var db = Db())
+        {
+            db.Users.Add(new User { UserId = 6, Email = "judge@test.local", FullName = "Judge", PasswordHash = "x", IsActive = true,
+                OrganizerVerificationStatus = OrganizerVerificationStatuses.JudgeOnly });
+            await db.SaveChangesAsync();
+        }
+        var first = (await With(s => s.InviteAsync(Comp, Owner, Invite(("judge@test.local", null), ("JUDGE@test.local", null))))).Data!.Results;
+        Assert.Equal(new[] { InviteJudgeOutcomes.Added, InviteJudgeOutcomes.Failed }, first.Select(r => r.Outcome)); // duplicate in the list
+        Assert.Equal((6, false), (first[0].UserId!.Value, first[0].SetupLinkSent));
+
+        var again = Assert.Single((await With(s => s.InviteAsync(Comp, Owner, Invite(("judge@test.local", null))))).Data!.Results);
+        Assert.Equal(InviteJudgeOutcomes.AlreadyJudge, again.Outcome);
+        await using var check = Db();
+        Assert.Equal(1, await check.CompetitionJudges.CountAsync());
+        Assert.Null(Assert.Single(_email.Sent).Link); // one invitation mail, no link: the password is set
     }
 
     [Fact]
@@ -139,7 +156,7 @@ public class JudgeAccountServiceTests
         }
         var result = Assert.Single((await With(s => s.InviteAsync(Comp, Owner, Invite(("org2@test.local", null))))).Data!.Results);
         Assert.Equal(InviteJudgeOutcomes.Failed, result.Outcome);
-        Assert.Contains("chỉ tổ chức", result.Message);
+        Assert.Contains("Chỉ tài khoản giám khảo", result.Message);
         await using var check = Db();
         Assert.False(await check.CompetitionJudges.AnyAsync());
     }
@@ -195,6 +212,34 @@ public class JudgeAccountServiceTests
         }
         var second = Assert.Single((await With(s => s.InviteAsync(11, Owner, Invite(("judge@mail.com", null))))).Data!.Results);
         Assert.Equal((InviteJudgeOutcomes.Added, false), (second.Outcome, second.SetupLinkSent));
+    }
+
+    [Fact]
+    public async Task SetupInfo_ListsEveryCompetitionTheJudgeIsInvitedTo_SoonestFirst_NotCancelledOnes()
+    {
+        await SeedAsync();
+        await using (var db = Db())
+        {
+            db.Competitions.AddRange(
+                new CompetitionEntity { CompetitionId = 11, Title = "Cup sớm", CompetitionType = "INDIVIDUAL", CreatedBy = Owner, Status = "OpenRegistration",
+                    RegistrationStart = DateTime.UtcNow, RegistrationEnd = DateTime.UtcNow.AddDays(1), StartDate = DateTime.UtcNow.AddDays(1) },
+                new CompetitionEntity { CompetitionId = 12, Title = "Cup hủy", CompetitionType = "INDIVIDUAL", CreatedBy = Owner, Status = "OpenRegistration",
+                    RegistrationStart = DateTime.UtcNow, RegistrationEnd = DateTime.UtcNow.AddDays(1), StartDate = DateTime.UtcNow.AddDays(5) });
+            await db.SaveChangesAsync();
+        }
+        foreach (var comp in new[] { Comp, 11, 12 })
+            await With(s => s.InviteAsync(comp, Owner, Invite(("judge@mail.com", "Judge"))));
+        await using (var db = Db())
+        {
+            db.Competitions.Single(c => c.CompetitionId == 12).Status = "Cancelled";
+            await db.SaveChangesAsync();
+        }
+
+        // each invitation mailed a link; any of them shows every competition
+        var token = TokenOf(_email.Sent.Last(m => m.Link != null).Link!);
+        var info = (await With(s => s.GetSetupInfoAsync(token))).Data!;
+        Assert.Equal(new[] { (11, "Cup sớm"), (Comp, "Cup") }, info.Competitions.Select(c => (c.CompetitionId, c.Title)));
+        Assert.All(info.Competitions, c => Assert.Equal("Owner", c.OrganizerName));
     }
 
     [Fact]
@@ -266,6 +311,96 @@ public class JudgeAccountServiceTests
             await db.SaveChangesAsync();
         }
         Assert.Equal(0, await With(s => s.LockFinishedJudgeAccountsAsync(DateTime.UtcNow)));
+    }
+
+    private static System.IO.MemoryStream Xlsx(Action<ClosedXML.Excel.IXLWorksheet> fill)
+    {
+        using var workbook = new ClosedXML.Excel.XLWorkbook();
+        fill(workbook.Worksheets.Add("Sheet1"));
+        var stream = new System.IO.MemoryStream();
+        workbook.SaveAs(stream);
+        stream.Position = 0;
+        return stream;
+    }
+
+    [Fact]
+    public void Template_HasTheNameAndEmailColumns_AndReadsBackItsSampleRows()
+    {
+        var parsed = JudgeInviteExcel.Parse(new System.IO.MemoryStream(JudgeInviteExcel.BuildTemplate()), 50);
+        Assert.Null(parsed.Error);
+        Assert.Equal(new[] { (2, "Nguyễn Văn A", "nguyenvana@example.com"), (3, "Trần Thị B", "tranthib@example.com") },
+            parsed.Rows.Select(r => (r.RowNumber, r.FullName!, r.Email!)));
+    }
+
+    [Fact]
+    public void Parse_FindsTheColumnsByTheirTitles_OrReadsAAndBWithoutAHeader()
+    {
+        // Columns swapped, a title row above the header, an empty row and a mailto link
+        var swapped = JudgeInviteExcel.Parse(Xlsx(s =>
+        {
+            s.Cell(1, 1).Value = "Danh sách giám khảo";
+            s.Cell(2, 1).Value = "E-mail"; s.Cell(2, 2).Value = "Tên giám khảo";
+            s.Cell(3, 1).Value = " a@x.com "; s.Cell(3, 2).Value = "An";
+            s.Cell(5, 1).Value = "mailto:b@x.com"; s.Cell(5, 2).Value = "Bình";
+        }), 50);
+        Assert.Null(swapped.Error);
+        Assert.Equal(new[] { (3, "An", "a@x.com"), (5, "Bình", "b@x.com") }, swapped.Rows.Select(r => (r.RowNumber, r.FullName!, r.Email!)));
+
+        // "Hoạt động" is not a name column: only whole words count
+        var loose = JudgeInviteExcel.Parse(Xlsx(s =>
+        {
+            s.Cell(1, 1).Value = "Hoạt động"; s.Cell(1, 2).Value = "Họ và tên"; s.Cell(1, 3).Value = "Email";
+            s.Cell(2, 1).Value = "x"; s.Cell(2, 2).Value = "Dung"; s.Cell(2, 3).Value = "d@x.com";
+        }), 50);
+        Assert.Equal(("Dung", "d@x.com"), (loose.Rows.Single().FullName!, loose.Rows.Single().Email!));
+
+        var bare = JudgeInviteExcel.Parse(Xlsx(s => { s.Cell(1, 1).Value = "Chi"; s.Cell(1, 2).Value = "c@x.com"; }), 50);
+        Assert.Equal((1, "Chi", "c@x.com"), (bare.Rows.Single().RowNumber, bare.Rows.Single().FullName!, bare.Rows.Single().Email!));
+    }
+
+    [Fact]
+    public void Parse_RefusesTooManyRows_EmptySheets_FilesThatAreNotExcel_AndZipBombs()
+    {
+        var bomb = new System.IO.MemoryStream();
+        using (var zip = new System.IO.Compression.ZipArchive(bomb, System.IO.Compression.ZipArchiveMode.Create, leaveOpen: true))
+        using (var entry = zip.CreateEntry("xl/sheet.xml").Open())
+        {
+            var zeros = new byte[1024 * 1024];
+            for (int i = 0; i < 21; i++) entry.Write(zeros, 0, zeros.Length); // 21 MB of zeros, a few KB zipped
+        }
+        bomb.Position = 0;
+        Assert.Contains("quá lớn", JudgeInviteExcel.Parse(bomb, 50).Error);
+
+        Assert.Contains("tối đa 3", JudgeInviteExcel.Parse(Xlsx(s =>
+        {
+            s.Cell(1, 1).Value = "Họ tên"; s.Cell(1, 2).Value = "Email";
+            for (int r = 2; r <= 5; r++) { s.Cell(r, 1).Value = $"N{r}"; s.Cell(r, 2).Value = $"n{r}@x.com"; }
+        }), 3).Error);
+        Assert.NotNull(JudgeInviteExcel.Parse(Xlsx(s => { s.Cell(1, 1).Value = "Họ tên"; s.Cell(1, 2).Value = "Email"; }), 50).Error);
+        Assert.NotNull(JudgeInviteExcel.Parse(new System.IO.MemoryStream(System.Text.Encoding.UTF8.GetBytes("name,email\nA,a@x.com")), 50).Error);
+    }
+
+    [Fact]
+    public async Task InviteFromExcel_InvitesEachRow_AndTellsTheRowOfEachResult()
+    {
+        await SeedAsync();
+        System.IO.MemoryStream File() => Xlsx(s =>
+        {
+            s.Cell(1, 1).Value = "Họ tên"; s.Cell(1, 2).Value = "Email";
+            s.Cell(2, 1).Value = "Giám khảo Mới"; s.Cell(2, 2).Value = "moi@mail.com";
+            s.Cell(4, 1).Value = "Member"; s.Cell(4, 2).Value = "member@test.local";
+            s.Cell(5, 1).Value = "Sai"; s.Cell(5, 2).Value = "khong-phai-email";
+            s.Cell(6, 1).Value = "Thiếu Email";
+            s.Cell(7, 2).Value = "khongten@mail.com"; // new email without a name
+        });
+
+        Assert.Equal(CompetitionErrorCodes.Forbidden, (await With(s => s.InviteFromExcelAsync(Comp, Member, File(), null))).Errors);
+
+        var results = (await With(s => s.InviteFromExcelAsync(Comp, Owner, File(), null))).Data!.Results;
+        Assert.Equal(new[] { (2, InviteJudgeOutcomes.AccountCreated), (4, InviteJudgeOutcomes.Failed), (5, InviteJudgeOutcomes.Failed),
+                (6, InviteJudgeOutcomes.Failed), (7, InviteJudgeOutcomes.Failed) },
+            results.Select(r => (r.Row!.Value, r.Outcome)));
+        Assert.Equal("moi@mail.com", Assert.Single(_email.Sent, m => m.Link != null).To);
     }
 
     private sealed class FakeEmail : IEmailService

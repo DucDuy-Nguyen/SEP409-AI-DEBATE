@@ -63,7 +63,7 @@ namespace SystemService.Tests.Payment
             var memberRole = new Role { RoleId = 3, RoleName = "Member" };
             ctx.Roles.AddRange(adminRole, lecturerRole, memberRole);
 
-            var lecturer = new User { UserId = LecturerId, FullName = "Lecturer", Email = "lec@test.local", IsActive = true };
+            var lecturer = new User { UserId = LecturerId, FullName = "Lecturer", Email = "lec@test.local", IsActive = true, OrganizerVerificationStatus = "Verified" };
             var m1 = new User { UserId = Member1Id, FullName = "Member 1", Email = "m1@test.local", IsActive = true };
             var m2 = new User { UserId = Member2Id, FullName = "Member 2", Email = "m2@test.local", IsActive = true };
             var m3 = new User { UserId = Member3Id, FullName = "Member 3", Email = "m3@test.local", IsActive = true };

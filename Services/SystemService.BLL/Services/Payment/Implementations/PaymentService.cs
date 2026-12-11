@@ -202,7 +202,10 @@ namespace SystemService.BLL.Services.Payment.Implementations
                         "Chỉ tài khoản Người tổ chức (Organizer) mới có thể mua gói tổ chức cuộc thi.",
                         "FORBIDDEN_PACKAGE_WORKSPACE");
                 }
-                if (OrganizerVerificationStatuses.IsBlockedFromOrganizerActions(user.OrganizerVerificationStatus))
+                if (OrganizerVerificationStatuses.IsJudgeOnly(user.OrganizerVerificationStatus))
+                    return ApiResponse<PaymentLinkResponse>.FailureWithCode(OrganizerVerificationStatuses.JudgeOnlyCannotOrganizeMessage,
+                        "JUDGE_ACCOUNT_CANNOT_ORGANIZE");
+                if (!string.Equals(user.OrganizerVerificationStatus, OrganizerVerificationStatuses.Verified, StringComparison.OrdinalIgnoreCase))
                 {
                     return ApiResponse<PaymentLinkResponse>.FailureWithCode(
                         "Tài khoản Organizer cần hoàn tất xác minh hồ sơ và được Quản trị viên phê duyệt trước khi mua gói tổ chức giải.",

@@ -34,7 +34,7 @@ public class CloseScoreFinalizeTests
             new User { UserId = 1, Email = "org@test.local", FullName = "Org", PasswordHash = "x" },
             new User { UserId = 2, Email = "p1@test.local", FullName = "P1", PasswordHash = "x" },
             new User { UserId = 3, Email = "p2@test.local", FullName = "P2", PasswordHash = "x" },
-            new User { UserId = Judge, Email = "judge@test.local", FullName = "Judge", PasswordHash = "x" });
+            new User { UserId = Judge, Email = "judge@test.local", FullName = "Judge", PasswordHash = "x", OrganizerVerificationStatus = "JudgeOnly" });
         db.Topics.Add(new Topic { TopicId = 1, Title = "AI", Category = "Tech", Difficulty = "Medium" });
         db.DebateFormats.Add(new DebateFormat { FormatId = 2, FormatName = "1v1", MaxParticipants = 2, TotalRounds = 1 });
         db.DebateCriteria.Add(new DebateCriteria { CriteriaId = 1, CriterionCode = "LOGIC", CriteriaName = "Logic", Weight = 1.0m, MaxScore = 5, IsActive = true });
@@ -66,6 +66,21 @@ public class CloseScoreFinalizeTests
     private static FinalizeMatchRequest Override(decimal pro, decimal con) => new(
         legacyScores: new List<ScoreInput> { new(Pro, 1, pro, null), new(Con, 1, con, null) },
         winnerMatchParticipantId: Con, decisionReason: "Judge re-scored");
+
+    [Fact]
+    public async Task AMatchAssignedBeforeTheRule_ToAnAccountThatIsNotAJudgeAccount_CannotBeScored()
+    {
+        await SeedAsync(8.5m, 7.0m);
+        await using (var db = Db())
+        {
+            db.Users.Single(u => u.UserId == Judge).OrganizerVerificationStatus = "Verified"; // an organizer, assigned earlier
+            await db.SaveChangesAsync();
+        }
+        Assert.Equal(CompetitionErrorCodes.Forbidden, (await FinalizeAsync(new FinalizeMatchRequest(decisionType: "ACCEPT"))).Errors);
+        await using (var db = Db())
+            Assert.Equal(CompetitionErrorCodes.Forbidden, (await new CompetitionTournamentService(db).GetReviewAsync(1, 100, Judge)).Errors);
+        await AssertStillOpenAsync();
+    }
 
     private async Task AssertStillOpenAsync()
     {

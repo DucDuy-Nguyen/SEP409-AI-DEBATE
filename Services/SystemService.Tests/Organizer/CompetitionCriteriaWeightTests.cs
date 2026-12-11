@@ -36,7 +36,7 @@ public class CompetitionCriteriaWeightTests
             new User { UserId = 2, Email = "p1@test.local", FullName = "P1", PasswordHash = "x" },
             new User { UserId = 3, Email = "p2@test.local", FullName = "P2", PasswordHash = "x" },
             new User { UserId = 4, Email = "other@test.local", FullName = "Other", PasswordHash = "x" },
-            new User { UserId = Judge, Email = "judge@test.local", FullName = "Judge", PasswordHash = "x" });
+            new User { UserId = Judge, Email = "judge@test.local", FullName = "Judge", PasswordHash = "x", OrganizerVerificationStatus = "JudgeOnly" });
         db.DebateCriteria.AddRange(
             new DebateCriteria { CriteriaId = Logic, CriterionCode = "LOGIC", CriteriaName = "Logic", Weight = 1.0m, MaxScore = 5, IsActive = true },
             new DebateCriteria { CriteriaId = Evidence, CriterionCode = "EVIDENCE", CriteriaName = "Evidence", Weight = 1.0m, MaxScore = 5, IsActive = true },

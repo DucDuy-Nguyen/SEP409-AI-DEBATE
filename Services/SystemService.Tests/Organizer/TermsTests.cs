@@ -45,6 +45,12 @@ namespace SystemService.Tests.Organizer
             var context = _harness.CreateContext();
             var competitions = new CompetitionService(new CompetitionRepository(context), new DebateFormatRepository(context), new UserRepository(context),
                 new CompetitionRegistrationRepository(context), new CompetitionTeamRepository(context), terms: Terms());
+            using (var setup = _harness.CreateContext()) // a verified Organizer: the terms are the only thing missing
+            {
+                setup.UserRoles.Add(new SystemService.DAL.Entities.Identity.UserRole { UserId = Outsider, Role = new SystemService.DAL.Entities.Identity.Role { RoleName = "Organizer" } });
+                setup.Users.Single(u => u.UserId == Outsider).OrganizerVerificationStatus = "Verified";
+                setup.SaveChanges();
+            }
             var request = new CreateCompetitionRequest
             {
                 Title = "Cup", CompetitionType = "INDIVIDUAL", MaxParticipants = 8,

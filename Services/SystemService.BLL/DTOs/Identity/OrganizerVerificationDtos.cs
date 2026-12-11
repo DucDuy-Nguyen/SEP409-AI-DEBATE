@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 
 namespace SystemService.BLL.DTOs.Identity
 {
@@ -22,6 +23,17 @@ namespace SystemService.BLL.DTOs.Identity
 
         public static bool IsJudgeOnly(string? status)
             => string.Equals(status, JudgeOnly, StringComparison.OrdinalIgnoreCase);
+
+        public const string JudgeOnlyCannotOrganizeMessage = "Tài khoản giám khảo chỉ dùng để chấm điểm, không tạo giải hay mua gói tổ chức.";
+
+        /// <summary>
+        /// Creating a competition and buying an organizer package: an Organizer account whose documents an admin
+        /// approved (Verified). Judge accounts and accounts that never sent their documents may not.
+        /// </summary>
+        public static bool CanOrganize(string? status, IEnumerable<string> roleNames)
+            => string.Equals(status, Verified, StringComparison.OrdinalIgnoreCase)
+               && roleNames.Any(r => string.Equals(r, "Organizer", StringComparison.OrdinalIgnoreCase)
+                   || string.Equals(r, "Lecturer", StringComparison.OrdinalIgnoreCase));
 
         public static bool IsBlockedFromOrganizerActions(string? status)
         {

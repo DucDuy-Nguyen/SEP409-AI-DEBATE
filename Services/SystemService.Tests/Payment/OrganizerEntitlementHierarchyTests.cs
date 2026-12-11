@@ -66,8 +66,8 @@ namespace SystemService.Tests.Payment
                 new Role { RoleId = 3, RoleName = "Member" });
 
             ctx.Users.AddRange(
-                new User { UserId = Organizer1Id, FullName = "Organizer 1", Email = "org1@test.local", IsActive = true },
-                new User { UserId = Organizer2Id, FullName = "Organizer 2", Email = "org2@test.local", IsActive = true },
+                new User { UserId = Organizer1Id, FullName = "Organizer 1", Email = "org1@test.local", IsActive = true, OrganizerVerificationStatus = "Verified" },
+                new User { UserId = Organizer2Id, FullName = "Organizer 2", Email = "org2@test.local", IsActive = true, OrganizerVerificationStatus = "Verified" },
                 new User { UserId = Debater1Id, FullName = "Debater 1", Email = "deb1@test.local", IsActive = true });
 
             ctx.UserRoles.AddRange(

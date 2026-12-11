@@ -84,7 +84,13 @@ namespace SystemService.BLL.Services.Competition.Implementations
                 return ApiResponse<CompetitionResponse>.FailureResponse("User account is inactive.", CompetitionErrorCodes.Forbidden);
             }
 
-            if (OrganizerVerificationStatuses.IsBlockedFromOrganizerActions(creator.OrganizerVerificationStatus))
+            if (OrganizerVerificationStatuses.IsJudgeOnly(creator.OrganizerVerificationStatus))
+                return ApiResponse<CompetitionResponse>.FailureWithCode(OrganizerVerificationStatuses.JudgeOnlyCannotOrganizeMessage,
+                    "JUDGE_ACCOUNT_CANNOT_ORGANIZE", CompetitionErrorCodes.Forbidden);
+
+            // Only an Organizer account whose verification documents an admin approved creates competitions
+            if (!OrganizerVerificationStatuses.CanOrganize(creator.OrganizerVerificationStatus,
+                    creator.UserRoles.Where(ur => ur.Role != null).Select(ur => ur.Role.RoleName)))
             {
                 return ApiResponse<CompetitionResponse>.FailureWithCode(
                     "Tài khoản Organizer cần hoàn tất xác minh hồ sơ và được Quản trị viên phê duyệt trước khi tạo giải đấu.",
@@ -230,21 +236,8 @@ namespace SystemService.BLL.Services.Competition.Implementations
                     await _dbContext.Competitions.AddAsync(competition, cancellationToken);
                     await _dbContext.SaveChangesAsync(cancellationToken);
 
-                    // Only auto-assign creator as CompetitionJudge if creator already holds Organizer or Admin role.
-                    // Regular Debater accounts are not default-qualified as Judges.
-                    bool isQualifiedJudge = creator.UserRoles.Any(ur =>
-                        ur.Role != null && (ur.Role.RoleName == "Organizer" || ur.Role.RoleName == "Admin"));
-                    if (isQualifiedJudge)
-                    {
-                        var judge = new CompetitionJudge
-                        {
-                            CompetitionId = competition.CompetitionId,
-                            UserId = createdByUserId,
-                            AssignedAt = DateTime.UtcNow
-                        };
-                        await _dbContext.CompetitionJudges.AddAsync(judge, cancellationToken);
-                        await _dbContext.SaveChangesAsync(cancellationToken);
-                    }
+                    // The creator is not put on the judge panel: organizers organize and monitor, judges are invited
+                    // judge accounts (JudgeAccountService)
 
                     EntitlementConsumptionResult? consumption = null;
                     if (_entitlementService != null)
@@ -318,13 +311,7 @@ namespace SystemService.BLL.Services.Competition.Implementations
                 CreatedAt = DateTime.UtcNow
             };
 
-            var fallbackJudge = new CompetitionJudge
-            {
-                UserId = createdByUserId,
-                AssignedAt = DateTime.UtcNow
-            };
-
-            await _competitionRepository.CreateWithJudgeAsync(fallbackCompetition, fallbackJudge, cancellationToken);
+            await _competitionRepository.AddAsync(fallbackCompetition, cancellationToken);
 
             var fallbackResponse = MapToResponse(fallbackCompetition, scale, 0, null);
             return ApiResponse<CompetitionResponse>.SuccessResponse(fallbackResponse, "Competition created successfully.");

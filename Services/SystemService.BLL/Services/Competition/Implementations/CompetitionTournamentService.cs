@@ -820,6 +820,9 @@ public sealed class CompetitionTournamentService : ICompetitionTournamentService
         if (competition.IsPublic) return true;
         if (!actorId.HasValue) return false;
         if (competition.CreatedBy == actorId.Value) return true;
+        // A judge of the panel sees the whole bracket, not only the matches assigned to them
+        if (await _db.CompetitionJudges.AnyAsync(j => j.CompetitionId == competition.CompetitionId && j.UserId == actorId.Value, ct))
+            return true;
         if (await _db.CompetitionRegistrations.AnyAsync(r => r.CompetitionId == competition.CompetitionId && r.UserId == actorId.Value && r.Status == "Approved", ct))
             return true;
         return await _db.CompetitionTeams.AnyAsync(t => t.CompetitionId == competition.CompetitionId && t.Status == "Active"
@@ -903,6 +906,8 @@ public sealed class CompetitionTournamentService : ICompetitionTournamentService
         var competition = await _db.Competitions.AsNoTracking().SingleAsync(c => c.CompetitionId == competitionId, ct);
         if (!CompetitionStaff.CanJudgeMatch(match, actorId))
             return ApiResponse<MatchReviewResponse>.FailureResponse("Only the judge assigned to this match may review it.", CompetitionErrorCodes.Forbidden);
+        if (!await CompetitionStaff.IsJudgeAccountAsync(_db, actorId, ct))
+            return ApiResponse<MatchReviewResponse>.FailureResponse(CompetitionStaff.NotAJudgeAccountMessage, CompetitionErrorCodes.Forbidden);
         var ai = match.DebateSessionId.HasValue
             ? await _db.AIJudgements.AsNoTracking().Where(j => j.DebateSessionId == match.DebateSessionId)
                 .OrderByDescending(j => j.CreatedAt).FirstOrDefaultAsync(ct) : null;
@@ -1154,6 +1159,8 @@ public sealed class CompetitionTournamentService : ICompetitionTournamentService
             return ApiResponse<object>.FailureResponse(match.AssignedJudgeUserId.HasValue
                 ? "Only the judge assigned to this match may confirm the result."
                 : "This match has no judge yet: the organizer must assign one before the result can be confirmed.", CompetitionErrorCodes.Forbidden);
+        if (!await CompetitionStaff.IsJudgeAccountAsync(_db, actorId, ct))
+            return ApiResponse<object>.FailureResponse(CompetitionStaff.NotAJudgeAccountMessage, CompetitionErrorCodes.Forbidden);
         if (competition.Status != "Ongoing" || match.Status != "Evaluating" || match.Participants.Count != 2 || !match.DebateSessionId.HasValue)
             return ApiResponse<object>.FailureResponse("Match is not ready for official review.", CompetitionErrorCodes.Conflict);
         if (await IsMatchParticipantAsync(competition, match, actorId, ct))

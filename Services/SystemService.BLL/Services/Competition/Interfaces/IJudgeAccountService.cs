@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using SystemService.BLL.Common.Responses;
@@ -14,6 +15,10 @@ namespace SystemService.BLL.Services.Competition.Interfaces
     public interface IJudgeAccountService
     {
         Task<ApiResponse<InviteJudgesResponse>> InviteAsync(int competitionId, int actorId, InviteJudgesRequest request, CancellationToken ct = default);
+
+        /// <summary>The same invitation from an Excel file (columns: full name, email; see JudgeInviteExcel). Each result carries its row.</summary>
+        Task<ApiResponse<InviteJudgesResponse>> InviteFromExcelAsync(int competitionId, int actorId, Stream file, string? frontendOrigin,
+            CancellationToken ct = default);
 
         Task<ApiResponse<JudgeSetupInfoResponse>> GetSetupInfoAsync(string? token, CancellationToken ct = default);
 

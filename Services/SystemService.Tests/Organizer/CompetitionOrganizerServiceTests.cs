@@ -29,7 +29,7 @@ namespace SystemService.Tests.Organizer
         public void Dispose() => _harness.Dispose();
 
         [Fact]
-        public async Task AddJudge_OnlyTheOwner_AnyActiveNonCompetitor_NoDuplicates()
+        public async Task AddJudge_OnlyTheOwner_OnlyJudgeAccounts_NotCompetitors_NoDuplicates()
         {
             int comp = AddCompetition("OpenRegistration");
             AddRegistration(comp, UserA, "Pending");
@@ -53,9 +53,8 @@ namespace SystemService.Tests.Organizer
             Assert.Equal((comp, "Judge", 1, 1), (row.CompetitionId, row.MyRole, row.JudgeCount, row.PendingRegistrations));
             Assert.Equal("Owner", Assert.Single((await Service().GetManagedCompetitionsAsync(_owner)).Data!).MyRole);
 
-            // A plain Member (no organiser tier) may be invited as a judge too
-            var member = await Service().AddJudgeAsync(comp, _owner, new() { UserId = UserB });
-            Assert.True(member.Success, member.Message);
+            // A debater account does not judge: judging needs its own judge account
+            Assert.Equal(CompetitionErrorCodes.Conflict, (await Service().AddJudgeAsync(comp, _owner, new() { UserId = UserB })).Errors);
         }
 
         [Fact]
@@ -145,14 +144,14 @@ namespace SystemService.Tests.Organizer
         }
 
         [Fact]
-        public async Task Candidates_ForJudges_AreActiveUsersNotTakingPart_OwnerOnly()
+        public async Task Candidates_ForJudges_AreJudgeAccountsNotOnThePanel_OwnerOnly()
         {
             int comp = AddCompetition("OpenRegistration");
             AddRegistration(comp, UserA, "Approved");
             Assert.True((await Service().AddJudgeAsync(comp, _owner, new() { UserId = _otherLecturer })).Success);
 
             var judges = (await Service().SearchCandidatesAsync(comp, _owner, "judge", null, 20)).Data!;
-            Assert.Equal(new[] { UserB, Outsider, _lecturer }.OrderBy(x => x), judges.Select(c => c.UserId).OrderBy(x => x));
+            Assert.Equal(new[] { _lecturer }, judges.Select(c => c.UserId)); // debaters are not judge accounts
             var participants = (await Service().SearchCandidatesAsync(comp, _owner, "participant", "Learner", 20)).Data!;
             Assert.Equal(new[] { UserB }, participants.Select(c => c.UserId));
 
@@ -299,6 +298,47 @@ namespace SystemService.Tests.Organizer
             Assert.Equal(hidden, (await _harness.NewService(evaluator).EvaluateSessionAsync(_otherLecturer, sessionId)).Message);
             Assert.Equal(hidden, (await _harness.NewService(evaluator).EvaluateSessionAsync(UserA, sessionId)).Message); // a player
             Assert.Equal(hidden, (await _harness.NewService(evaluator).EvaluateSessionAsync(AddUser("Stranger", "Organizer"), sessionId)).Message);
+        }
+
+        [Fact]
+        public async Task PanelJudge_SeesThePrivateBracket_AndTheirMatches_SoonestFirst_WithWatchableRooms()
+        {
+            int comp = AddCompetition("Ongoing");
+            var now = DateTime.UtcNow;
+            int evaluating = AddMatch(comp, "Evaluating");
+            int later = AddMatch(comp, "Ready");
+            int sooner = AddMatch(comp, "Scheduled");
+            int live = AddMatch(comp, "Ongoing");
+            int unscheduled = AddMatch(comp, "Ready");
+            int notMine = AddMatch(comp, "Ready");
+            Assert.True((await Service().AddJudgeAsync(comp, _owner, new() { UserId = _lecturer })).Success);
+            using (var context = _harness.CreateContext())
+            {
+                context.Competitions.Single(c => c.CompetitionId == comp).IsPublic = false;
+                foreach (var m in context.CompetitionMatches.Where(m => m.CompetitionId == comp && m.CompetitionMatchId != notMine))
+                    m.AssignedJudgeUserId = _lecturer;
+                context.CompetitionMatches.Single(m => m.CompetitionMatchId == later).ScheduledAt = now.AddHours(3);
+                context.CompetitionMatches.Single(m => m.CompetitionMatchId == sooner).ScheduledAt = now.AddHours(1);
+                context.CompetitionMatches.Single(m => m.CompetitionMatchId == notMine).AssignedJudgeUserId = _otherLecturer;
+                // a bracket ends with a single final
+                var final = new CompetitionRound { CompetitionId = comp, RoundNumber = 2, RoundName = "Final", Status = "Pending" };
+                final.Matches.Add(new CompetitionMatch { CompetitionId = comp, MatchNumber = 1, Status = "Scheduled" });
+                context.CompetitionRounds.Add(final);
+                context.SaveChanges();
+            }
+
+            // the whole bracket, with every match's judge so the judge's own can be highlighted
+            var bracket = await Tournament().GetBracketAsync(comp, default, _lecturer);
+            Assert.True(bracket.Success, bracket.Message);
+            var all = bracket.Data!.Rounds.SelectMany(r => r.Matches).ToList();
+            Assert.Equal(7, all.Count);
+            Assert.Equal(_otherLecturer, all.Single(m => m.MatchId == notMine).AssignedJudgeUserId);
+            // a judge of another panel does not see a private competition
+            Assert.Equal(CompetitionErrorCodes.Forbidden, (await Tournament().GetBracketAsync(comp, default, AddUser("Stranger", "Organizer", "JudgeOnly"))).Errors);
+
+            var queue = (await Service().GetMatchesToJudgeAsync(_lecturer, new() { CompetitionId = comp })).Data!;
+            Assert.Equal(new[] { live, sooner, later, unscheduled, evaluating }, queue.Select(m => m.MatchId));
+            Assert.Equal(new[] { true, false, true, true, false }, queue.Select(m => m.CanWatch));
         }
 
         private CompetitionOrganizerService Service() => new(_harness.CreateContext());

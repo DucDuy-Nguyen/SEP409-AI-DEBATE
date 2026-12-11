@@ -69,6 +69,16 @@ namespace SystemService.BLL.Services.Competition
             => match.AssignedJudgeUserId == actorId;
 
         /// <summary>Run a match (prepare its debate, declare a forfeit): the owner, or the judge assigned to it.</summary>
+        public const string NotAJudgeAccountMessage =
+            "Chỉ tài khoản giám khảo mới được chấm điểm. Ban tổ chức hãy phân công trận này cho một tài khoản giám khảo.";
+
+        /// <summary>
+        /// Scoring needs a judge account (JudgeOnly), also for a match assigned before that rule (e.g. to an organizer).
+        /// </summary>
+        public static Task<bool> IsJudgeAccountAsync(SystemDbContext db, int userId, CancellationToken ct)
+            => db.Users.AnyAsync(u => u.UserId == userId && u.IsActive
+                && u.OrganizerVerificationStatus == DTOs.Identity.OrganizerVerificationStatuses.JudgeOnly, ct);
+
         public static bool CanRunMatch(DAL.Entities.Competition.Competition competition, CompetitionMatch match, int actorId)
             => competition.CreatedBy == actorId || match.AssignedJudgeUserId == actorId;
 
@@ -86,10 +96,10 @@ namespace SystemService.BLL.Services.Competition
                 return "Tài khoản này đang bị khóa nên không thể làm giám khảo.";
             if (await db.UserRoles.AnyAsync(ur => ur.UserId == user.UserId && ur.Role.RoleName == "Admin", ct))
                 return "Quản trị viên không làm giám khảo giải đấu.";
-            // Two organiser tiers: JudgeOnly judges, every other Organizer account only organises and monitors
-            if (!DTOs.Identity.OrganizerVerificationStatuses.IsJudgeOnly(user.OrganizerVerificationStatus)
-                && await db.UserRoles.AnyAsync(ur => ur.UserId == user.UserId && OrganizerRoles.Contains(ur.Role.RoleName), ct))
-                return "Tài khoản Ban tổ chức chỉ tổ chức và theo dõi trận, không làm giám khảo: hãy mời bằng email cá nhân khác.";
+            // Judging needs its own judge account (JudgeOnly, created by an invitation): organisers only organise and
+            // monitor, debaters only play
+            if (!DTOs.Identity.OrganizerVerificationStatuses.IsJudgeOnly(user.OrganizerVerificationStatus))
+                return "Chỉ tài khoản giám khảo mới được chấm điểm. Email này đã là tài khoản khác: hãy mời bằng một email chưa có tài khoản để hệ thống tạo tài khoản giám khảo riêng.";
             if (await IsCompetitorAsync(db, competition.CompetitionId, user.UserId, ct))
                 return "Người này đang tham gia thi đấu trong giải nên không thể làm giám khảo.";
             return null;

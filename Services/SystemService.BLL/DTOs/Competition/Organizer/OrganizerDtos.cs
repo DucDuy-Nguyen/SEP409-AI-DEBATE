@@ -94,6 +94,8 @@ namespace SystemService.BLL.DTOs.Competition.Organizer
         public SystemService.BLL.DTOs.Competition.Tournament.MatchCheckInResponse? CheckIn { get; set; }
         /// <summary>POST matches/{id}/forfeit is allowed (Ready or Ongoing).</summary>
         public bool CanForfeit { get; set; }
+        /// <summary>The match room is open (Ready or Ongoing) and may be watched live.</summary>
+        public bool CanWatch { get; set; }
         public string? DebateSessionStatus { get; set; }
     }
 

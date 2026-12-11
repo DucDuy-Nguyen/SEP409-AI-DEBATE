@@ -56,7 +56,7 @@ namespace SystemService.Tests.Payment
                 new Role { RoleId = 3, RoleName = "Member" });
 
             ctx.Users.AddRange(
-                new User { UserId = LecturerId, FullName = "Lecturer", Email = "lec@test.local", IsActive = true },
+                new User { UserId = LecturerId, FullName = "Lecturer", Email = "lec@test.local", IsActive = true, OrganizerVerificationStatus = "Verified" },
                 new User { UserId = Member1Id, FullName = "Member 1", Email = "m1@test.local", IsActive = true },
                 new User { UserId = Member2Id, FullName = "Member 2", Email = "m2@test.local", IsActive = true });
 
@@ -288,15 +288,15 @@ namespace SystemService.Tests.Payment
 
             // Buy LARGE (99k) and SMALL (19k)
             var pLarge = await paymentService.CreatePackagePurchasePaymentAsync(
-                Member1Id, new PackagePurchaseRequest { PackageCode = "ORGANIZER_LARGE" });
+                LecturerId, new PackagePurchaseRequest { PackageCode = "ORGANIZER_LARGE" });
             await paymentService.ProcessPayOSWebhookAsync(BuildWebhook(pLarge.Data!.ProviderOrderCode, 99000m));
 
             var pSmall = await paymentService.CreatePackagePurchasePaymentAsync(
-                Member1Id, new PackagePurchaseRequest { PackageCode = "ORGANIZER_SMALL" });
+                LecturerId, new PackagePurchaseRequest { PackageCode = "ORGANIZER_SMALL" });
             await paymentService.ProcessPayOSWebhookAsync(BuildWebhook(pSmall.Data!.ProviderOrderCode, 19000m));
 
             // Create a SMALL competition -> must consume SMALL first, leaving LARGE intact!
-            var createSmallComp = await compService.CreateAsync(Member1Id, new CreateCompetitionRequest
+            var createSmallComp = await compService.CreateAsync(LecturerId, new CreateCompetitionRequest
             {
                 Title = "Small Cup",
                 CompetitionType = "INDIVIDUAL",
@@ -307,12 +307,12 @@ namespace SystemService.Tests.Payment
             });
             Assert.True(createSmallComp.Success);
 
-            var remaining = await entitlementService.GetMyOrganizerEntitlementsAsync(Member1Id);
+            var remaining = await entitlementService.GetMyOrganizerEntitlementsAsync(LecturerId);
             Assert.Equal(0, remaining.Data!.RemainingByScale["SMALL"]);
             Assert.Equal(1, remaining.Data.RemainingByScale["LARGE"]);
 
             // Create a MEDIUM competition -> can use LARGE when MEDIUM is unavailable
-            var createMedComp = await compService.CreateAsync(Member1Id, new CreateCompetitionRequest
+            var createMedComp = await compService.CreateAsync(LecturerId, new CreateCompetitionRequest
             {
                 Title = "Medium Cup",
                 CompetitionType = "TEAM",
@@ -323,7 +323,7 @@ namespace SystemService.Tests.Payment
             });
             Assert.True(createMedComp.Success);
 
-            remaining = await entitlementService.GetMyOrganizerEntitlementsAsync(Member1Id);
+            remaining = await entitlementService.GetMyOrganizerEntitlementsAsync(LecturerId);
             Assert.Equal(0, remaining.Data!.TotalRemainingRights);
         }
 
@@ -338,12 +338,12 @@ namespace SystemService.Tests.Payment
             using var ctx = CreateContext();
             ctx.UserPackageEntitlements.Add(new UserPackageEntitlement
             {
-                UserId = Member1Id, PackageId = 6, GrantSource = "ADMIN_GRANT", EntitlementType = "ORGANIZER_RIGHT",
+                UserId = LecturerId, PackageId = 6, GrantSource = "ADMIN_GRANT", EntitlementType = "ORGANIZER_RIGHT",
                 GrantedUses = 1, RemainingUses = 1, CompetitionScale = "LARGE", PurchasedAt = DateTime.UtcNow
             });
             await ctx.SaveChangesAsync();
 
-            var created = await CreateCompetitionService(ctx).CreateAsync(Member1Id, new CreateCompetitionRequest
+            var created = await CreateCompetitionService(ctx).CreateAsync(LecturerId, new CreateCompetitionRequest
             {
                 Title = "Format Cup",
                 CompetitionType = type,
@@ -359,35 +359,40 @@ namespace SystemService.Tests.Payment
             Assert.Equal(expectedFormat, ctx.DebateFormats.Single(f => f.FormatId == formatId).FormatName);
         }
 
-        // 5. Member thường tạo Competition được khi có Organizer entitlement (và không mặc định làm Judge)
+        // 5. Chỉ Organizer đã được duyệt hồ sơ mới tạo giải: Member hay tài khoản giám khảo có gói cũng không được
         [Fact]
-        public async Task Test05_RegularMember_WithOrganizerEntitlement_CanCreateCompetition_NotAutoJudge()
+        public async Task Test05_OnlyAVerifiedOrganizer_CreatesCompetitions_NotAMemberOrAJudgeAccount_EvenWithAnEntitlement()
         {
             using var ctx = CreateContext();
-            var gateway = new FakePayOSGateway();
-            var paymentService = CreatePaymentService(ctx, gateway);
+            ctx.Users.Add(new User { UserId = 50, FullName = "Judge", Email = "judge@test.local", IsActive = true, OrganizerVerificationStatus = "JudgeOnly" });
+            ctx.UserRoles.Add(new UserRole { UserId = 50, RoleId = 2 });
+            foreach (var userId in new[] { Member1Id, 50 })
+                ctx.UserPackageEntitlements.Add(new UserPackageEntitlement
+                {
+                    UserId = userId, PackageId = 6, GrantSource = "ADMIN_GRANT", EntitlementType = "ORGANIZER_RIGHT",
+                    GrantedUses = 1, RemainingUses = 1, CompetitionScale = "LARGE", PurchasedAt = DateTime.UtcNow
+                });
+            await ctx.SaveChangesAsync();
             var compService = CreateCompetitionService(ctx);
-
-            var buy = await paymentService.CreatePackagePurchasePaymentAsync(
-                Member1Id, new PackagePurchaseRequest { PackageCode = "ORGANIZER_MEDIUM" });
-            await paymentService.ProcessPayOSWebhookAsync(BuildWebhook(buy.Data!.ProviderOrderCode, 49000m));
-
-            var resp = await compService.CreateAsync(Member1Id, new CreateCompetitionRequest
+            CreateCompetitionRequest Request() => new()
             {
-                Title = "Member Hosted Tournament",
+                Title = "Hosted Tournament",
                 CompetitionType = "INDIVIDUAL",
                 MaxParticipants = 16,
                 RegistrationStart = DateTime.UtcNow.AddDays(1),
                 RegistrationEnd = DateTime.UtcNow.AddDays(2),
                 StartDate = DateTime.UtcNow.AddDays(3)
-            });
+            };
 
-            Assert.True(resp.Success);
-            Assert.Equal("MEDIUM", resp.Data!.Scale);
-            Assert.False(await ctx.CompetitionJudges.AnyAsync(j => j.CompetitionId == resp.Data.CompetitionId && j.UserId == Member1Id));
+            Assert.Equal("ORGANIZER_VERIFICATION_REQUIRED", (await compService.CreateAsync(Member1Id, Request())).Code);
+            Assert.Equal("JUDGE_ACCOUNT_CANNOT_ORGANIZE", (await compService.CreateAsync(50, Request())).Code);
+            Assert.Empty(ctx.Competitions);
+
+            var resp = await compService.CreateAsync(LecturerId, Request()); // Verified organizer
+            Assert.False(resp.Success); // no entitlement of their own
+            Assert.Equal(PackageConstants.ErrorInsufficientOrganizerEntitlement, resp.Code);
         }
 
-        // 6. Không đủ lượt thì không tạo được phòng AI Practice (không vào phòng rồi mới bị chặn)
         [Fact]
         public async Task Test06_InsufficientDebatePasses_CannotCreateAiPractice_ReturnsErrorCode()
         {
@@ -435,7 +440,7 @@ namespace SystemService.Tests.Payment
             using var ctx = CreateContext();
             var compService = CreateCompetitionService(ctx);
 
-            var resp = await compService.CreateAsync(Member1Id, new CreateCompetitionRequest
+            var resp = await compService.CreateAsync(LecturerId, new CreateCompetitionRequest
             {
                 Title = "Unauthorized Comp",
                 CompetitionType = "INDIVIDUAL",

@@ -277,19 +277,24 @@ namespace SystemService.BLL.Services.Competition.Implementations
                 .Include(m => m.DebateSession)
                 .Include(m => m.Participants).ThenInclude(p => p.User)
                 .Include(m => m.Participants).ThenInclude(p => p.Team)
-                .OrderBy(m => m.CompetitionId).ThenBy(m => m.Round.RoundNumber)
-                .ThenBy(m => m.ScheduledAt == null).ThenBy(m => m.ScheduledAt).ThenBy(m => m.BracketPosition)
                 .ToListAsync(ct);
+            // Soonest first: live matches, then the ones about to start by scheduled time (unscheduled last),
+            // then those waiting for a score, then the finished ones
+            rows = rows.OrderBy(m => QueueRank(m.Status))
+                .ThenBy(m => m.ScheduledAt == null).ThenBy(m => m.ScheduledAt)
+                .ThenBy(m => m.CompetitionId).ThenBy(m => m.Round.RoundNumber).ThenBy(m => m.BracketPosition)
+                .ToList();
 
             var tournament = new CompetitionTournamentService(_db);
             var checkIns = new Dictionary<int, MatchCheckInResponse?>();
             foreach (var m in rows.Where(m => m.Status == "Ready" && m.Participants.Count == 2))
                 checkIns[m.CompetitionMatchId] = await tournament.GetCheckInAsync(m.CompetitionId, m.CompetitionMatchId, ct);
 
+            bool isJudgeAccount = await CompetitionStaff.IsJudgeAccountAsync(_db, actorId, ct);
             var result = rows.Select(m =>
             {
                 bool isOwner = m.Competition.CreatedBy == actorId;
-                bool canJudge = CompetitionStaff.CanJudgeMatch(m, actorId);
+                bool canJudge = isJudgeAccount && CompetitionStaff.CanJudgeMatch(m, actorId);
                 var checkIn = checkIns.GetValueOrDefault(m.CompetitionMatchId);
                 bool completed = m.Status == "Completed";
                 return new OrganizerMatchDto
@@ -322,11 +327,21 @@ namespace SystemService.BLL.Services.Competition.Implementations
                         && m.DebateSession != null && m.DebateSession.Status == SessionStatus.Waiting
                         && checkIn is { ProReady: true, ConReady: true },
                     CanForfeit = m.Status is "Ready" or "Ongoing" && m.Competition.Status == "Ongoing" && m.Participants.Count == 2,
+                    // Owner or a judge of the competition: may open the live room (DebateRepository.CanWatchSessionAsync)
+                    CanWatch = m.DebateSessionId.HasValue && (m.Status is "Ready" or "Ongoing"),
                 };
             }).ToList();
 
             return ApiResponse<List<OrganizerMatchDto>>.SuccessResponse(result);
         }
+
+        private static int QueueRank(string status) => status switch
+        {
+            "Ongoing" => 0,
+            "Ready" or "Scheduled" => 1,
+            "Evaluating" => 2,
+            _ => 3,
+        };
 
         private static string? SideName(CompetitionMatch match, string side)
         {
@@ -356,11 +371,10 @@ namespace SystemService.BLL.Services.Competition.Implementations
 
             if (mode == "judge")
             {
-                // Any active user except admins, organiser accounts (JudgeOnly excepted) and those taking part
+                // Judge accounts only (JudgeOnly), not admins and not those taking part
                 users = users.Where(u =>
                     !u.UserRoles.Any(ur => ur.Role.RoleName == "Admin")
-                    && (u.OrganizerVerificationStatus == OrganizerVerificationStatuses.JudgeOnly
-                        || !u.UserRoles.Any(ur => CompetitionStaff.OrganizerRoles.Contains(ur.Role.RoleName)))
+                    && u.OrganizerVerificationStatus == OrganizerVerificationStatuses.JudgeOnly
                     && !_db.CompetitionRegistrations.Any(r => r.CompetitionId == competitionId && r.UserId == u.UserId
                         && CompetitionStaff.ActiveRegistrationStatuses.Contains(r.Status))
                     && !_db.CompetitionTeams.Any(t => t.CompetitionId == competitionId

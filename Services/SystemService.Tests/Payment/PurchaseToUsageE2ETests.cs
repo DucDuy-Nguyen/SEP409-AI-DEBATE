@@ -261,6 +261,15 @@ namespace SystemService.Tests.Payment
             var (memberId, participantId) = await SeedAsync();
             var gateway = new ControlledPayOSGateway();
             var notifier = new SpyRealtimeNotifier();
+            using (var ctx = CreateContext()) // only a verified Organizer buys organizer packages and creates competitions
+            {
+                var organizerRole = new Role { RoleName = "Organizer" };
+                ctx.Roles.Add(organizerRole);
+                ctx.UserRoles.RemoveRange(ctx.UserRoles.Where(ur => ur.UserId == memberId));
+                ctx.UserRoles.Add(new UserRole { UserId = memberId, Role = organizerRole });
+                ctx.Users.Single(u => u.UserId == memberId).OrganizerVerificationStatus = "Verified";
+                await ctx.SaveChangesAsync();
+            }
 
             long orderCode;
             using (var ctx = CreateContext())

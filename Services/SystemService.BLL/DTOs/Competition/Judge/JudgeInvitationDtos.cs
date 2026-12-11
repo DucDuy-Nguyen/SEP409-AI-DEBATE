@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
 
@@ -41,6 +42,9 @@ namespace SystemService.BLL.DTOs.Competition.Judge
         public string? FullName { get; set; }
         /// <summary>A set-password link was emailed (accounts that have not set their password yet).</summary>
         public bool SetupLinkSent { get; set; }
+
+        /// <summary>The Excel row this judge came from (invite by file only).</summary>
+        public int? Row { get; set; }
     }
 
     public sealed class InviteJudgesResponse
@@ -54,6 +58,20 @@ namespace SystemService.BLL.DTOs.Competition.Judge
     {
         public string Email { get; set; } = string.Empty;
         public string FullName { get; set; } = string.Empty;
+
+        /// <summary>Every competition this judge is on the panel of (one person may judge several), soonest first.</summary>
+        public List<JudgeCompetitionItem> Competitions { get; set; } = new();
+    }
+
+    public sealed class JudgeCompetitionItem
+    {
+        public int CompetitionId { get; set; }
+        public string Title { get; set; } = string.Empty;
+        public string Status { get; set; } = string.Empty;
+        public DateTime StartDate { get; set; }
+        public DateTime? EndDate { get; set; }
+        /// <summary>Who invited them: the competition's organizer.</summary>
+        public string OrganizerName { get; set; } = string.Empty;
     }
 
     /// <summary>POST api/judge-accounts/setup: the invited judge sets their password with the emailed link.</summary>
