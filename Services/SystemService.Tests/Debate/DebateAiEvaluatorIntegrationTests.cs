@@ -170,6 +170,38 @@ namespace SystemService.Tests.Debate
                 client.SessionRequests.Single(s => s.Side == "pro").Rounds.Select(r => r.Stage));
         }
 
+        [Theory]
+        [InlineData(null, null)]
+        [InlineData("logic", "logic")]
+        public async Task RoundRequests_CarryTheSessionScoringPreset_ForBothSides(string? stored, string? expected)
+        {
+            int sessionId = await SeedAiSessionAsync("Education");
+            using (var context = _harness.CreateContext())
+            {
+                context.DebateSessions.Single(s => s.DebateSessionId == sessionId).ScoringPreset = stored;
+                context.SaveChanges();
+            }
+            var client = new FakeEvaluatorClient();
+
+            ApiResponseAssert.Succeeds(await _harness.NewService(client).EvaluateSessionAsync(UserA, sessionId));
+
+            Assert.Equal(6, client.RoundRequests.Count);
+            Assert.All(client.RoundRequests, r => Assert.Equal(expected, r.WeightPreset));
+            var json = JsonSerializer.Serialize(client.RoundRequests.First());
+            if (expected == null) Assert.DoesNotContain("weight_preset", json);
+            else Assert.Contains($"\"weight_preset\":\"{expected}\"", json);
+        }
+
+        [Fact]
+        public void PythonRoundResponse_KeepsWeightPreset_ForTheSessionRequest()
+        {
+            var round = JsonSerializer.Deserialize<EvaluateRoundResponse>(
+                """{"stage":"opening","round_score":7.2,"criteria":[],"consistency_note":"n","strengths":[],"weaknesses":[],"suggestions":[],"weight_preset":"evidence"}""")!;
+
+            Assert.Equal("evidence", round.WeightPreset);
+            Assert.Contains("\"weight_preset\":\"evidence\"", JsonSerializer.Serialize(new EvaluateSessionRequest("m", "pro", new() { round })));
+        }
+
         [Fact]
         public void RoundRequest_WireFormat()
         {

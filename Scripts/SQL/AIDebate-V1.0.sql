@@ -620,6 +620,7 @@ CREATE TABLE [DebateSessions] (
     [CreatedBy] int NOT NULL,
     [Status] nvarchar(30) NOT NULL,
     [Difficulty] nvarchar(50) NULL,
+    [ScoringPreset] nvarchar(20) NULL,
     [EnableRag] bit NULL DEFAULT CAST(1 AS bit),
     [RoundDurationSeconds] int NULL,
     [TurnPrepSeconds] int NULL,

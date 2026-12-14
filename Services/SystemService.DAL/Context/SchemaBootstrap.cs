@@ -411,6 +411,8 @@ END",
     ALTER TABLE dbo.DebateSessions ADD WinnerSide NVARCHAR(10) NULL;",
             @"IF COL_LENGTH('dbo.DebateSessions', 'EndReason') IS NULL
     ALTER TABLE dbo.DebateSessions ADD EndReason NVARCHAR(500) NULL;",
+            @"IF COL_LENGTH('dbo.DebateSessions', 'ScoringPreset') IS NULL
+    ALTER TABLE dbo.DebateSessions ADD ScoringPreset NVARCHAR(20) NULL;",
             @"IF COL_LENGTH('dbo.DebateParticipants', 'ConnectionStatus') IS NULL
     ALTER TABLE dbo.DebateParticipants ADD ConnectionStatus NVARCHAR(20) NOT NULL CONSTRAINT DF_DebateParticipants_ConnectionStatus DEFAULT (N'Connected');",
             @"IF COL_LENGTH('dbo.DebateParticipants', 'DisconnectReason') IS NULL

@@ -312,7 +312,7 @@ def evaluate_round_with_evidence(
         before, after, rule = _adjust_evidence_criterion(result.criteria, labels, settings.rag_evidence_bonus)
         result.evidence_score_before, result.evidence_score_after, result.evidence_rule_applied = before, after, rule
         if after != before:
-            result.round_score = compute_weighted_score(result.criteria)
+            result.round_score = compute_weighted_score(result.criteria, result.weight_preset)
         result.suggestions = list(result.suggestions) + [
             suggestion for summary in checked for suggestion in contradiction_suggestions(summary)
         ]

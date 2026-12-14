@@ -15,6 +15,11 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 SCORING_VERSION_LEGACY = "v1_5x20"  # 5 tieu chi x 20%: (tong 5 tieu chi / 25) * 10
 SCORING_VERSION_CURRENT = "v2_4x25"  # Logic/Evidence/Relevance/Structure x 25%, Persuasiveness 0%
 
+# Preset trong so do learner chon cho phien AI practice (app/services/scoring.py WEIGHT_PRESETS).
+# "balanced" = trong so mac dinh cua RUBRIC.
+WeightPreset = Literal["balanced", "logic", "evidence", "persuasion"]
+WEIGHT_PRESET_DEFAULT = "balanced"
+
 # Chu de kho fact cho kiem chung so lieu (RAG Evidence). "society" chua co fact approved nao -> status "no_fact_base".
 EvidenceTopic = Literal["education", "technology", "society", "environment"]
 
@@ -266,6 +271,10 @@ class RoundEvaluationRequest(BaseModel):
     check_evidence: bool = Field(
         default=True, description="false: khong kiem chung round nay (vd phe AI trong AI practice)"
     )
+    weight_preset: WeightPreset = Field(
+        default=WEIGHT_PRESET_DEFAULT,
+        description="Preset trong so tinh round_score; chi doi phep cong diem, LLM van cham 5 tieu chi y nhu cu",
+    )
 
     @field_validator("motion")
     @classmethod
@@ -333,6 +342,9 @@ class RoundEvaluationResult(BaseModel):
     evidence_score_before: Optional[int] = Field(default=None, description="Evidence LLM cho truoc khi code dieu chinh")
     evidence_score_after: Optional[int] = Field(default=None, description="Evidence sau khi code dieu chinh")
     evidence_rule_applied: str = Field(default="", description="Mo ta luat dieu chinh da ap (rong neu khong co claim nao duoc kiem)")
+    weight_preset: WeightPreset = Field(
+        default=WEIGHT_PRESET_DEFAULT, description="Preset trong so da dung de tinh round_score"
+    )
 
 
 # ============================================================================
@@ -379,6 +391,13 @@ class SessionEvaluationRequest(BaseModel):
                 f"Cac round co scoring_version khac nhau ({by_round}): diem tong Session la trung binh round_score "
                 "nen khong the tron hai thang diem. Hay chi gui cac round cung scoring_version "
                 "(cham lai cac round cu bang phien ban hien hanh)."
+            )
+        presets = {r.weight_preset for r in self.rounds}
+        if len(presets) > 1:
+            by_round = ", ".join(f"rounds[{i}]={r.weight_preset}" for i, r in enumerate(self.rounds))
+            raise ValueError(
+                f"Cac round co weight_preset khac nhau ({by_round}): diem tong Session la trung binh round_score "
+                "nen moi round phai tinh cung mot bo trong so."
             )
         return self
 
