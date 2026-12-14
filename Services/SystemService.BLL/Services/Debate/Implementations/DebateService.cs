@@ -1972,11 +1972,14 @@ namespace SystemService.BLL.Services.Debate.Implementations
             return (finalMember.UserId, finalMember.User?.FullName ?? "Thí sinh", false, finalized.WasRandom);
         }
 
+        private static DebateSide Get2v2StartingSide(int roundNumber)
+            => roundNumber == 3 ? DebateSide.CON : DebateSide.PRO;
+
         private async Task<ApiResponse<DebateSessionResponse>> SubmitTeamArgumentAsync(
             int userId, int sessionId, DebateSession session, DebateParticipant participant, SubmitArgumentRequest request,
             IDbContextTransaction transaction, CancellationToken cancellationToken)
         {
-            // 2v2 uses 3 rounds x 2 turns per round (1 turn per side, alternating PRO -> CON) = 6 turns total.
+            // 2v2 uses 3 rounds x 2 turns per round (Opening & Rebuttal: PRO -> CON; Closing: CON -> PRO) = 6 turns total.
             const int argsPerRound = 2;
 
             var currentRound = session.DebateRounds
@@ -1995,7 +1998,7 @@ namespace SystemService.BLL.Services.Debate.Implementations
                 return ApiResponse<DebateSessionResponse>.FailureResponse("All rounds in this debate session have already been completed.");
             }
 
-            var expectedTurnSide = DebateSide.PRO;
+            var expectedTurnSide = Get2v2StartingSide(currentRound.RoundNumber);
             if (currentRound.Arguments.Any())
             {
                 var lastSubmittedSide = currentRound.Arguments.Last().Participant.Side;
@@ -2832,12 +2835,13 @@ namespace SystemService.BLL.Services.Debate.Implementations
             }
             else
             {
-                // 2v2: 2 turns per round (1 per side, alternating PRO -> CON) x 3 rounds = 6 turns total.
+                // 2v2: 2 turns per round (Opening & Rebuttal: PRO -> CON; Closing: CON -> PRO) x 3 rounds = 6 turns total.
                 const int teamArgsPerRound = 2;
                 currentRound = session.DebateRounds.OrderBy(r => r.RoundNumber).FirstOrDefault(r => r.Arguments.Count < teamArgsPerRound);
 
                 if (currentRound != null)
                 {
+                    currentTurnSide = Get2v2StartingSide(currentRound.RoundNumber);
                     if (currentRound.Arguments.Any())
                     {
                         var lastSubmittedSide = currentRound.Arguments.Last().Participant.Side;

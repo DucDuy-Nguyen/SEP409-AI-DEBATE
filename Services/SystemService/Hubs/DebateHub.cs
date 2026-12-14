@@ -585,11 +585,30 @@ namespace SystemService.Hubs
             }
             else
             {
-                // Subsequent turn/round preparation: only the next speaking side needs to click Ready
+                // Subsequent turn/round preparation: only the next speaking side (and designated 2v2 speaker) needs to click Ready
                 SystemService.DAL.Entities.Debate.Enums.DebateSide? nextSide = null;
                 if (isOneVsOne)
                 {
                     nextSide = DebateTurnOrder.GetNextTurn(totalArgs)?.Side;
+                }
+                else
+                {
+                    if (currentRound.Arguments.Any())
+                    {
+                        var lastArgInRound = currentRound.Arguments
+                            .OrderByDescending(a => a.ArgumentId)
+                            .First();
+                        var lastParticipant = session.Participants.FirstOrDefault(p => p.ParticipantId == lastArgInRound.ParticipantId);
+                        nextSide = lastParticipant?.Side == SystemService.DAL.Entities.Debate.Enums.DebateSide.PRO
+                            ? SystemService.DAL.Entities.Debate.Enums.DebateSide.CON
+                            : SystemService.DAL.Entities.Debate.Enums.DebateSide.PRO;
+                    }
+                    else
+                    {
+                        nextSide = currentRound.RoundNumber == 3
+                            ? SystemService.DAL.Entities.Debate.Enums.DebateSide.CON
+                            : SystemService.DAL.Entities.Debate.Enums.DebateSide.PRO;
+                    }
                 }
                 if (!nextSide.HasValue)
                 {
@@ -604,11 +623,32 @@ namespace SystemService.Hubs
                         : SystemService.DAL.Entities.Debate.Enums.DebateSide.PRO;
                 }
 
-                requiredUserIds = humanParticipants
-                    .Where(p => p.Side == nextSide.Value)
-                    .Select(p => p.UserId!.Value)
-                    .Distinct()
-                    .ToList();
+                if (!isOneVsOne)
+                {
+                    var (expectedSpeakerUserId, _, _, _) =
+                        SystemService.BLL.Services.Debate.Implementations.DebateService.ResolveExpected2v2Speaker(
+                            session, currentRound.RoundNumber, nextSide.Value);
+                    if (expectedSpeakerUserId.HasValue)
+                    {
+                        requiredUserIds = new List<int> { expectedSpeakerUserId.Value };
+                    }
+                    else
+                    {
+                        requiredUserIds = humanParticipants
+                            .Where(p => p.Side == nextSide.Value)
+                            .Select(p => p.UserId!.Value)
+                            .Distinct()
+                            .ToList();
+                    }
+                }
+                else
+                {
+                    requiredUserIds = humanParticipants
+                        .Where(p => p.Side == nextSide.Value)
+                        .Select(p => p.UserId!.Value)
+                        .Distinct()
+                        .ToList();
+                }
 
                 if (!requiredUserIds.Contains(userId.Value))
                 {
