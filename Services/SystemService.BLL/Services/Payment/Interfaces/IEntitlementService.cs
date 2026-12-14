@@ -10,7 +10,7 @@ namespace SystemService.BLL.Services.Payment.Interfaces
     {
         Task<ApiResponse<DebatePassesSummaryResponse>> GetMyDebatePassesAsync(int userId, CancellationToken cancellationToken = default);
         Task<ApiResponse<OrganizerEntitlementsSummaryResponse>> GetMyOrganizerEntitlementsAsync(int userId, CancellationToken cancellationToken = default);
-        Task<ApiResponse<List<PackageUsageHistoryItemDto>>> GetMyUsageHistoryAsync(int userId, int page = 1, int pageSize = 20, CancellationToken cancellationToken = default);
+        Task<ApiResponse<List<PackageUsageHistoryItemDto>>> GetMyUsageHistoryAsync(int userId, int page = 1, int pageSize = 20, string? usageType = null, CancellationToken cancellationToken = default);
 
         Task<int> GetAvailableDebatePassCountAsync(int userId, CancellationToken cancellationToken = default);
 

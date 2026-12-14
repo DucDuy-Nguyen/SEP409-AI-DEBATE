@@ -22,7 +22,7 @@ namespace SystemService.DAL.Repositories.Payment.Interfaces
         Task UpdateUsageTransactionAsync(PackageUsageTransaction usage, CancellationToken cancellationToken = default);
         Task<UserPackageEntitlement?> GetEntitlementByIdForUpdateAsync(long entitlementId, CancellationToken cancellationToken = default);
 
-        Task<(List<PackageUsageTransaction> Items, int TotalCount)> GetUsageHistoryAsync(int userId, int page, int pageSize, CancellationToken cancellationToken = default);
+        Task<(List<PackageUsageTransaction> Items, int TotalCount)> GetUsageHistoryAsync(int userId, int page, int pageSize, string? usageType = null, CancellationToken cancellationToken = default);
 
         Task<AdminEntitlementGrant?> GetAdminGrantByRequestIdAsync(string requestId, CancellationToken cancellationToken = default);
         Task AddAdminGrantAsync(AdminEntitlementGrant grant, CancellationToken cancellationToken = default);

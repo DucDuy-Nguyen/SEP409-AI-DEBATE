@@ -61,6 +61,7 @@ namespace SystemService.Controllers.Payment
         public async Task<IActionResult> GetMyPackageUsageHistory(
             [FromQuery] int page = 1,
             [FromQuery] int pageSize = 20,
+            [FromQuery] string? usageType = null,
             CancellationToken cancellationToken = default)
         {
             var userId = GetCurrentUserId();
@@ -69,7 +70,7 @@ namespace SystemService.Controllers.Payment
                 return Unauthorized(ApiResponse<object>.FailureResponse("Unauthorized access."));
             }
 
-            var result = await _entitlementService.GetMyUsageHistoryAsync(userId.Value, page, pageSize, cancellationToken);
+            var result = await _entitlementService.GetMyUsageHistoryAsync(userId.Value, page, pageSize, usageType, cancellationToken);
             return result.Success ? Ok(result) : BadRequest(result);
         }
     }

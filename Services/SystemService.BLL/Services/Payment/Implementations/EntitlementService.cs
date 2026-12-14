@@ -152,9 +152,11 @@ namespace SystemService.BLL.Services.Payment.Implementations
             int userId,
             int page = 1,
             int pageSize = 20,
+            string? usageType = null,
             CancellationToken cancellationToken = default)
         {
-            var (items, totalCount) = await _entitlementRepository.GetUsageHistoryAsync(userId, page, pageSize, cancellationToken);
+            var (items, totalCount) = await _entitlementRepository.GetUsageHistoryAsync(
+                userId, page, pageSize, usageType?.Trim().ToUpperInvariant(), cancellationToken);
 
             var result = items.Select(u => new PackageUsageHistoryItemDto
             {

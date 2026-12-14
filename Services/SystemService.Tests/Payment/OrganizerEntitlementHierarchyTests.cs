@@ -431,6 +431,12 @@ namespace SystemService.Tests.Payment
             Assert.Equal("ORGANIZER_LARGE", item.PackageCode);
             Assert.Equal(res.Data.CompetitionId, item.ReferenceId);
 
+            // The organizer page asks for its own rows only; the filter is case-insensitive
+            var organizerOnly = await entSvc.GetMyUsageHistoryAsync(Organizer1Id, usageType: "create_competition");
+            Assert.Single(organizerOnly.Data!);
+            var passesOnly = await entSvc.GetMyUsageHistoryAsync(Organizer1Id, usageType: PackageConstants.UsageTypeAiDebatePass);
+            Assert.Empty(passesOnly.Data!);
+
             Assert.Contains(spyNotifier.Events, e =>
                 e.UserId == Organizer1Id &&
                 e.EntitlementType == PackageConstants.EntitlementTypeOrganizerRight &&

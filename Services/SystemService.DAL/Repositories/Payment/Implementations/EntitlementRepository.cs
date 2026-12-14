@@ -186,6 +186,7 @@ namespace SystemService.DAL.Repositories.Payment.Implementations
             int userId,
             int page,
             int pageSize,
+            string? usageType = null,
             CancellationToken cancellationToken = default)
         {
             if (page < 1) page = 1;
@@ -197,6 +198,11 @@ namespace SystemService.DAL.Repositories.Payment.Implementations
                 .Include(u => u.Entitlement)
                     .ThenInclude(e => e!.ServicePackage)
                 .Where(u => u.UserId == userId);
+
+            if (!string.IsNullOrWhiteSpace(usageType))
+            {
+                query = query.Where(u => u.UsageType == usageType);
+            }
 
             int totalCount = await query.CountAsync(cancellationToken);
             var items = await query
