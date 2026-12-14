@@ -45,6 +45,14 @@ class OpponentDifficulty(str, enum.Enum):
     HARD = "hard"
 
 
+class MotionType(str, enum.Enum):
+    """Loai kien nghi (thi nghiem case_plan_v6, muc 2.13) — Main Flow gui kem motion_reading da duyet."""
+
+    POLICY = "policy"  # chinh sach: co co che thuc hien
+    COMPARATIVE = "comparative"  # so sanh 2 lua chon
+    VALUE = "value"  # can nhac / gia tri, khong co chinh sach cu the
+
+
 class SessionStatus(str, enum.Enum):
     CREATED = "created"  # chi con o du lieu cu (Phase 1 ban dau); session moi tao thang o PLANNING
     PLANNING = "planning"  # dang goi LLM sinh case file
@@ -124,6 +132,14 @@ class OpponentSession(Base):
         _pg_enum(OpponentDifficulty, "opponent_difficulty"), nullable=False
     )
     language: Mapped[str] = mapped_column(String(10), nullable=False, server_default="vi")
+    # Tuy chon (migration 0012, muc 2.13): loai kien nghi + cach hieu da duoc ban to chuc duyet. Co ca hai + prompt
+    # case_plan_v6 -> dung nguyen van cach hieu nay. NULL ca hai = hanh vi cu. Nam trong so sanh idempotent (409).
+    motion_type: Mapped[MotionType | None] = mapped_column(_pg_enum(MotionType, "motion_type"), nullable=True)
+    motion_reading_provided: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Tuy chon (migration 0013, muc 2.15, thi nghiem case_plan_v6b): dieu moi phe phai chung minh. Di cung nhau va cung
+    # motion_type. Nam trong so sanh idempotent (409).
+    burden_pro: Mapped[str | None] = mapped_column(Text, nullable=True)
+    burden_con: Mapped[str | None] = mapped_column(Text, nullable=True)
     status: Mapped[SessionStatus] = mapped_column(
         _pg_enum(SessionStatus, "opponent_session_status"),
         nullable=False,
@@ -193,7 +209,8 @@ class OpponentLLMCall(Base):
     # Loai that bai cua dong nay (NULL = thanh cong). Gia tri: provider_error, rate_limited, schema_rejected,
     # invalid_json, schema_validation, argument_count, banned_phrase, side_flip, budget_exceeded, reviewer_error,
     # empty_output (bai noi rong, baseline), word_count (bai noi ngoai khoang do dai, turn_full_v*),
-    # truncated_max_tokens (output rong / bi cat vi het max_tokens, turn_full_v*).
+    # truncated_max_tokens (output rong / bi cat vi het max_tokens, turn_full_v*), target_not_in_premises,
+    # target_level_mismatch (turn_full_v7, muc 3.2).
     failure_kind: Mapped[str | None] = mapped_column(String(30), nullable=True)
     # Phan hoi DA GUI cho lan thu ke tiep vi output cua dong nay khong hop le (NULL = khong retry tu dong nay).
     retry_feedback: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -267,6 +284,9 @@ class OpponentTurn(Base):
     learner_claims: Mapped[list | dict | None] = mapped_column(JSONB, nullable=True)
     premises: Mapped[list | dict | None] = mapped_column(JSONB, nullable=True)
     target_premise: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # turn_full_v7 khi bat do kho: cac muc premises.explicit cua bai MOI ma bai noi thuc su dap lai. Con lai NULL.
+    # Migration 0015, muc 3.2.
+    points_addressed: Mapped[list | None] = mapped_column(JSONB, nullable=True)
     # Dan y 2-4 y AI noi trong luot (turn_full_v1) — ledger "nhung dieu ban DA khang dinh" cho cac luot sau. Baseline NULL.
     ai_points: Mapped[list | None] = mapped_column(JSONB, nullable=True)
     word_count: Mapped[int] = mapped_column(Integer, nullable=False)

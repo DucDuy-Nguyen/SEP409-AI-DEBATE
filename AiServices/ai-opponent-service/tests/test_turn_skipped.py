@@ -18,6 +18,14 @@ from tests.test_turns_api import _learner, _ready_session, _session_id, _turn
 MOTION_SIDE_CON = "con"
 
 
+@pytest.fixture(autouse=True)
+def turn_v3(monkeypatch):
+    """Output gia theo dinh dang v3 (co learner_claims, khong co points_addressed): ghim bo sinh v3 cho API test."""
+    from tests.conftest import TEST_SETTINGS
+
+    monkeypatch.setattr(TEST_SETTINGS, "turn_generator_version", tf.FULL_V3)
+
+
 # ---------------- schema ----------------
 
 
