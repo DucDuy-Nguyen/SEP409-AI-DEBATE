@@ -27,6 +27,18 @@ namespace SystemService.BLL.Services.Payment.Interfaces
         Task<ApiResponse<int>> RefundDebatePassAsync(int userId, int debateSessionId, CancellationToken cancellationToken = default);
 
         /// <summary>
+        /// Atomically consumes 1 Debate Pass for a specific participant in a P2P (1v1/2v2) DebateSession.
+        /// Idempotent per DebateParticipant (ReferenceType = DebateParticipant, ReferenceId = participantId).
+        /// </summary>
+        Task<ApiResponse<EntitlementConsumptionResult>> ConsumeParticipantDebatePassAsync(int userId, int participantId, CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// Atomically refunds 1 Debate Pass previously consumed for a specific participant in a P2P DebateSession.
+        /// Idempotent: if already refunded or never consumed, no-op.
+        /// </summary>
+        Task<ApiResponse<int>> RefundParticipantDebatePassAsync(int userId, int participantId, CancellationToken cancellationToken = default);
+
+        /// <summary>
         /// Atomically consumes 1 Organizer right matching the required competition scale (or larger if exact scale unavailable)
         /// inside the caller's active DB transaction. Idempotent per Competition.
         /// </summary>

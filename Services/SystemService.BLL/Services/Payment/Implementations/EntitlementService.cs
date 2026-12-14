@@ -160,8 +160,8 @@ namespace SystemService.BLL.Services.Payment.Implementations
             {
                 UsageId = u.UsageId,
                 EntitlementId = u.EntitlementId,
-                PackageCode = u.Entitlement?.ServicePackage?.PackageCode ?? (u.UsageType == PackageConstants.UsageTypeAiDebatePass ? "CUSTOM_DEBATE_PASSES" : null),
-                PackageName = u.Entitlement?.ServicePackage?.PackageName ?? (u.UsageType == PackageConstants.UsageTypeAiDebatePass ? "Mua lượt AI Debate tự do" : null),
+                PackageCode = u.Entitlement?.ServicePackage?.PackageCode ?? (u.UsageType is PackageConstants.UsageTypeAiDebatePass or PackageConstants.UsageTypeP2pDebatePass ? "CUSTOM_DEBATE_PASSES" : null),
+                PackageName = u.Entitlement?.ServicePackage?.PackageName ?? (u.UsageType == PackageConstants.UsageTypeAiDebatePass ? "Lượt Tranh biện AI" : u.UsageType == PackageConstants.UsageTypeP2pDebatePass ? "Lượt Tranh biện P2P" : null),
                 CompetitionScale = u.Entitlement?.CompetitionScale,
                 UsageType = u.UsageType,
                 ReferenceType = u.ReferenceType,
@@ -322,6 +322,142 @@ namespace SystemService.BLL.Services.Payment.Implementations
 
             var newTotal = await GetAvailableDebatePassCountAsync(userId, cancellationToken);
             return ApiResponse<int>.SuccessResponse(newTotal, "Refunded 1 AI Debate Pass.");
+        }
+
+        public async Task<ApiResponse<EntitlementConsumptionResult>> ConsumeParticipantDebatePassAsync(
+            int userId,
+            int participantId,
+            CancellationToken cancellationToken = default)
+        {
+            var existingUsage = await _entitlementRepository.GetActiveUsageByReferenceAsync(
+                PackageConstants.UsageTypeP2pDebatePass,
+                PackageConstants.ReferenceTypeDebateParticipant,
+                participantId,
+                cancellationToken);
+
+            if (existingUsage != null)
+            {
+                var remainingTotal = await GetAvailableDebatePassCountAsync(userId, cancellationToken);
+                return ApiResponse<EntitlementConsumptionResult>.SuccessResponse(new EntitlementConsumptionResult
+                {
+                    UsageId = existingUsage.UsageId,
+                    EntitlementId = existingUsage.EntitlementId,
+                    RemainingUsesOnEntitlement = 0,
+                    TotalRemainingUsesForType = remainingTotal,
+                    AlreadyConsumed = true
+                }, "Debate pass already consumed for this participant.");
+            }
+
+            var nowUtc = DateTime.UtcNow;
+            var candidates = await _entitlementRepository.GetAvailableDebatePassEntitlementsForUpdateAsync(userId, nowUtc, cancellationToken);
+            int totalAvailable = candidates.Sum(c => c.RemainingUses);
+            if (totalAvailable <= 0)
+            {
+                return ApiResponse<EntitlementConsumptionResult>.InsufficientDebatePassesResponse(1, 0);
+            }
+
+            var selected = candidates
+                .OrderBy(e => e.ExpiresAt == null ? 1 : 0)
+                .ThenBy(e => e.ExpiresAt)
+                .ThenBy(e => e.PurchasedAt)
+                .ThenBy(e => e.EntitlementId)
+                .First();
+
+            if (selected.RemainingUses <= 0)
+            {
+                return ApiResponse<EntitlementConsumptionResult>.InsufficientDebatePassesResponse(1, 0);
+            }
+
+            selected.RemainingUses -= 1;
+            await _entitlementRepository.UpdateEntitlementAsync(selected, cancellationToken);
+
+            var usage = new PackageUsageTransaction
+            {
+                EntitlementId = selected.EntitlementId,
+                UserId = userId,
+                UsageType = PackageConstants.UsageTypeP2pDebatePass,
+                ReferenceType = PackageConstants.ReferenceTypeDebateParticipant,
+                ReferenceId = participantId,
+                Status = PackageConstants.UsageStatusConsumed,
+                CreatedAt = nowUtc
+            };
+
+            try
+            {
+                await _entitlementRepository.AddUsageTransactionAsync(usage, cancellationToken);
+            }
+            catch (DbUpdateException ex)
+            {
+                _logger?.LogWarning(ex, "Concurrent P2P Debate Pass consumption detected for DebateParticipant {ParticipantId}", participantId);
+                throw;
+            }
+
+            if (_creditNotifier != null)
+            {
+                _ = _creditNotifier.NotifyEntitlementUpdatedAsync(
+                    userId,
+                    PackageConstants.EntitlementTypeDebatePass,
+                    -1,
+                    selected.PaymentId,
+                    null,
+                    PackageConstants.UsageTypeP2pDebatePass,
+                    CancellationToken.None);
+            }
+
+            return ApiResponse<EntitlementConsumptionResult>.SuccessResponse(new EntitlementConsumptionResult
+            {
+                UsageId = usage.UsageId,
+                EntitlementId = selected.EntitlementId,
+                RemainingUsesOnEntitlement = selected.RemainingUses,
+                TotalRemainingUsesForType = totalAvailable - 1,
+                AlreadyConsumed = false
+            }, "Consumed 1 P2P Debate Pass.");
+        }
+
+        public async Task<ApiResponse<int>> RefundParticipantDebatePassAsync(
+            int userId,
+            int participantId,
+            CancellationToken cancellationToken = default)
+        {
+            var activeUsage = await _entitlementRepository.GetActiveUsageByReferenceAsync(
+                PackageConstants.UsageTypeP2pDebatePass,
+                PackageConstants.ReferenceTypeDebateParticipant,
+                participantId,
+                cancellationToken);
+
+            if (activeUsage == null || activeUsage.UserId != userId)
+            {
+                var remaining = await GetAvailableDebatePassCountAsync(userId, cancellationToken);
+                return ApiResponse<int>.SuccessResponse(remaining, "No active P2P debate pass charge to refund.");
+            }
+
+            var entitlement = await _entitlementRepository.GetEntitlementByIdForUpdateAsync(activeUsage.EntitlementId, cancellationToken);
+            if (entitlement != null && entitlement.RemainingUses < entitlement.GrantedUses)
+            {
+                entitlement.RemainingUses += 1;
+                await _entitlementRepository.UpdateEntitlementAsync(entitlement, cancellationToken);
+            }
+
+            activeUsage.Status = PackageConstants.UsageStatusRefunded;
+            activeUsage.RefundedAt = DateTime.UtcNow;
+            await _entitlementRepository.UpdateUsageTransactionAsync(activeUsage, cancellationToken);
+
+            if (_creditNotifier != null)
+            {
+                _ = _creditNotifier.NotifyEntitlementUpdatedAsync(
+                    userId,
+                    PackageConstants.EntitlementTypeDebatePass,
+                    1,
+                    entitlement?.PaymentId,
+                    null,
+                    "REFUND_P2P_DEBATE_PASS",
+                    CancellationToken.None);
+            }
+            if (_notifications != null)
+                await _notifications.NotifyAsync(userId, Notices.DebatePassRefunded(participantId), CancellationToken.None);
+
+            var newTotal = await GetAvailableDebatePassCountAsync(userId, cancellationToken);
+            return ApiResponse<int>.SuccessResponse(newTotal, "Refunded 1 P2P Debate Pass.");
         }
 
         public async Task<ApiResponse<EntitlementConsumptionResult>> ConsumeOrganizerRightAsync(

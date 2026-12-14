@@ -215,9 +215,20 @@ namespace SystemService.Tests.Payment
                 Assert.Equal(8, afterNoRag.Data!.TotalRemainingPasses);
             }
 
-            // 6. P2P 1v1 is completely free (still 8 passes, Reward Wallet still 200)
+            // 6. P2P 1v1 deducts 1 Debate Pass per human participant on start (8 -> 7 for memberId, Reward Wallet still 200)
             using (var ctx = CreateContext())
             {
+                ctx.UserPackageEntitlements.Add(new UserPackageEntitlement
+                {
+                    UserId = participantId,
+                    PackageId = 1,
+                    EntitlementType = PackageConstants.EntitlementTypeDebatePass,
+                    GrantedUses = 1,
+                    RemainingUses = 1,
+                    PurchasedAt = DateTime.UtcNow
+                });
+                await ctx.SaveChangesAsync();
+
                 var debateSvc = CreateDebateService(ctx, notifier);
                 var p2p = await debateSvc.CreateP2pSessionAsync(memberId, new CreateP2pSessionRequest
                 {
@@ -229,7 +240,7 @@ namespace SystemService.Tests.Payment
 
                 var meCtrl = CreateMeController(ctx, memberId);
                 var afterP2p = (ApiResponse<DebatePassesSummaryResponse>)((OkObjectResult)await meCtrl.GetMyDebatePasses(CancellationToken.None)).Value!;
-                Assert.Equal(8, afterP2p.Data!.TotalRemainingPasses);
+                Assert.Equal(7, afterP2p.Data!.TotalRemainingPasses);
                 Assert.Equal(200, (await ctx.Wallets.SingleAsync(w => w.UserId == memberId)).Balance);
             }
         }

@@ -25,9 +25,11 @@ namespace SystemService.BLL.Common.Payment
         public const string PurposeLegacyCreditTopup = "LEGACY_CREDIT_TOPUP";
 
         public const string UsageTypeAiDebatePass = "AI_DEBATE_PASS";
+        public const string UsageTypeP2pDebatePass = "P2P_DEBATE_PASS";
         public const string UsageTypeCreateCompetition = "CREATE_COMPETITION";
 
         public const string ReferenceTypeDebateSession = "DebateSession";
+        public const string ReferenceTypeDebateParticipant = "DebateParticipant";
         public const string ReferenceTypeCompetition = "Competition";
 
         public const string UsageStatusConsumed = "CONSUMED";

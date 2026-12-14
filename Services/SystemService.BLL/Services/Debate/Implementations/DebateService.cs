@@ -172,7 +172,7 @@ namespace SystemService.BLL.Services.Debate.Implementations
                 return ApiResponse<DebateSessionResponse>.FailureResponse("User not found.");
             }
 
-            if (request.IsAI && await RequireDebatePassAsync(userId, cancellationToken) is { } noPass)
+            if (await RequireDebatePassAsync(userId, cancellationToken) is { } noPass)
             {
                 return noPass;
             }
@@ -356,7 +356,7 @@ namespace SystemService.BLL.Services.Debate.Implementations
                 return ApiResponse<DebateSessionResponse>.FailureResponse("User not found.");
             }
 
-            if (request.IsAI && await RequireDebatePassAsync(userId, cancellationToken) is { } noPass)
+            if (await RequireDebatePassAsync(userId, cancellationToken) is { } noPass)
             {
                 return noPass;
             }
@@ -471,6 +471,12 @@ namespace SystemService.BLL.Services.Debate.Implementations
             if (session.Participants.Any(p => p.UserId == userId))
             {
                 return ApiResponse<DebateSessionResponse>.FailureResponse("User is already a participant in this session.");
+            }
+
+            if (await RequireDebatePassAsync(userId, cancellationToken) is { } joinNoPass)
+            {
+                await transaction.RollbackAsync(cancellationToken);
+                return joinNoPass;
             }
 
             var existingParticipant = session.Participants.First();
@@ -1232,6 +1238,19 @@ namespace SystemService.BLL.Services.Debate.Implementations
                 {
                     _logger?.LogWarning(ex, "Non-fatal entitlement pass refund error after cancelling session {SessionId}", sessionId);
                 }
+
+                // Also refund per-participant P2P Debate Passes (1v1 / 2v2) for every human participant charged in this session.
+                foreach (var participant in session.Participants.Where(p => p.ParticipantType == ParticipantType.USER && p.UserId.HasValue))
+                {
+                    try
+                    {
+                        await _entitlementService.RefundParticipantDebatePassAsync(participant.UserId!.Value, participant.ParticipantId, cancellationToken);
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger?.LogWarning(ex, "Non-fatal P2P pass refund error for participant {ParticipantId} in session {SessionId}", participant.ParticipantId, sessionId);
+                    }
+                }
             }
 
             if (refundInfo.HasValue && _creditNotifier != null)
@@ -1661,7 +1680,26 @@ namespace SystemService.BLL.Services.Debate.Implementations
                 }
             }
 
+            bool noArgumentsSubmitted = session.DebateRounds.All(r => r.Arguments == null || r.Arguments.Count == 0);
+
             await transaction.CommitAsync(cancellationToken);
+
+            // Best-effort P2P Debate Pass refund if session was cancelled due to abandonment before any argument was submitted.
+            if (noArgumentsSubmitted && _entitlementService != null)
+            {
+                foreach (var participant in session.Participants.Where(p => p.ParticipantType == ParticipantType.USER && p.UserId.HasValue))
+                {
+                    try
+                    {
+                        await _entitlementService.RefundParticipantDebatePassAsync(
+                            participant.UserId!.Value, participant.ParticipantId, cancellationToken);
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger?.LogWarning(ex, "Non-fatal P2P pass refund error after abandonment cancellation for participant {ParticipantId} in session {SessionId}", participant.ParticipantId, sessionId);
+                    }
+                }
+            }
 
             if (_realtimeNotifier != null)
             {
@@ -2109,6 +2147,11 @@ namespace SystemService.BLL.Services.Debate.Implementations
                 return ApiResponse<DebateSessionResponse>.FailureResponse("User not found.");
             }
 
+            if (await RequireDebatePassAsync(userId, cancellationToken) is { } noPass2v2)
+            {
+                return noPass2v2;
+            }
+
             var (topic, topicError) = await ResolveTopicAsync(request.TopicId, request.Title, request.Topic, request.Category, userId, cancellationToken);
             if (topic == null)
             {
@@ -2227,6 +2270,12 @@ namespace SystemService.BLL.Services.Debate.Implementations
             if (session.Participants.Any(p => p.UserId == userId))
             {
                 return ApiResponse<DebateSessionResponse>.FailureResponse("User is already a participant in this session.");
+            }
+
+            if (await RequireDebatePassAsync(userId, cancellationToken) is { } join2v2NoPass)
+            {
+                await transaction.RollbackAsync(cancellationToken);
+                return join2v2NoPass;
             }
 
             var proCount = session.Participants.Count(p => p.Side == DebateSide.PRO);
@@ -3566,6 +3615,16 @@ namespace SystemService.BLL.Services.Debate.Implementations
                     && IsOneVsOne(session)
                     && session.Participants.Any(p => p.ParticipantType == ParticipantType.AI);
 
+                bool isP2pPractice = linkedMatch == null
+                    && !isAiPractice
+                    && session.Participants.Any(p => p.ParticipantType == ParticipantType.USER);
+
+                var p2pHumanParticipants = isP2pPractice
+                    ? session.Participants
+                        .Where(p => p.ParticipantType == ParticipantType.USER && p.UserId.HasValue)
+                        .ToList()
+                    : new List<DebateParticipant>();
+
                 if (isAiPractice && _entitlementService != null)
                 {
                     int availablePasses = await _entitlementService.GetAvailableDebatePassCountAsync(userId, cancellationToken);
@@ -3573,6 +3632,26 @@ namespace SystemService.BLL.Services.Debate.Implementations
                     {
                         await transaction.RollbackAsync(cancellationToken);
                         return ApiResponse<DebateSessionResponse>.InsufficientDebatePassesResponse(1, 0);
+                    }
+                }
+                else if (isP2pPractice && _entitlementService != null)
+                {
+                    foreach (var hp in p2pHumanParticipants)
+                    {
+                        int availablePasses = await _entitlementService.GetAvailableDebatePassCountAsync(hp.UserId!.Value, cancellationToken);
+                        if (availablePasses <= 0)
+                        {
+                            await transaction.RollbackAsync(cancellationToken);
+                            if (hp.UserId.Value == userId)
+                            {
+                                return ApiResponse<DebateSessionResponse>.InsufficientDebatePassesResponse(1, 0);
+                            }
+                            var lackingUser = hp.User ?? await _userRepository.GetByIdAsync(hp.UserId.Value, cancellationToken);
+                            var lackingName = lackingUser?.FullName ?? "Một thí sinh trong phòng";
+                            return ApiResponse<DebateSessionResponse>.FailureWithCode(
+                                $"{lackingName} đã hết lượt tranh biện. Tất cả người chơi cần có ít nhất 1 lượt để bắt đầu trận.",
+                                PackageConstants.ErrorInsufficientDebatePasses);
+                        }
                     }
                 }
 
@@ -3593,6 +3672,8 @@ namespace SystemService.BLL.Services.Debate.Implementations
                 }
 
                 EntitlementConsumptionResult? passConsumption = null;
+                var p2pConsumptions = new List<(int UserId, EntitlementConsumptionResult Result)>();
+
                 if (isAiPractice && _entitlementService != null)
                 {
                     var consumeResult = await _entitlementService.ConsumeDebatePassAsync(userId, sessionId, cancellationToken);
@@ -3603,6 +3684,32 @@ namespace SystemService.BLL.Services.Debate.Implementations
                         return ApiResponse<DebateSessionResponse>.InsufficientDebatePassesResponse(1, 0);
                     }
                     passConsumption = consumeResult.Data;
+                }
+                else if (isP2pPractice && _entitlementService != null)
+                {
+                    foreach (var hp in p2pHumanParticipants)
+                    {
+                        var consumeResult = await _entitlementService.ConsumeParticipantDebatePassAsync(
+                            hp.UserId!.Value, hp.ParticipantId, cancellationToken);
+                        if (!consumeResult.Success)
+                        {
+                            await transaction.RollbackAsync(cancellationToken);
+                            _debateRepository.ClearChangeTracker();
+                            if (hp.UserId.Value == userId)
+                            {
+                                return ApiResponse<DebateSessionResponse>.InsufficientDebatePassesResponse(1, 0);
+                            }
+                            var lackingUser = hp.User ?? await _userRepository.GetByIdAsync(hp.UserId.Value, cancellationToken);
+                            var lackingName = lackingUser?.FullName ?? "Một thí sinh trong phòng";
+                            return ApiResponse<DebateSessionResponse>.FailureWithCode(
+                                $"{lackingName} đã hết lượt tranh biện. Tất cả người chơi cần có ít nhất 1 lượt để bắt đầu trận.",
+                                PackageConstants.ErrorInsufficientDebatePasses);
+                        }
+                        if (consumeResult.Data != null)
+                        {
+                            p2pConsumptions.Add((hp.UserId.Value, consumeResult.Data));
+                        }
+                    }
                 }
 
                 await transaction.CommitAsync(cancellationToken);
@@ -3617,6 +3724,23 @@ namespace SystemService.BLL.Services.Debate.Implementations
                         null,
                         "START_AI_DEBATE",
                         CancellationToken.None);
+                }
+                if (p2pConsumptions.Count > 0 && _creditNotifier != null)
+                {
+                    foreach (var (pUserId, pResult) in p2pConsumptions)
+                    {
+                        if (!pResult.AlreadyConsumed)
+                        {
+                            _ = _creditNotifier.NotifyEntitlementUpdatedAsync(
+                                pUserId,
+                                PackageConstants.EntitlementTypeDebatePass,
+                                -1,
+                                null,
+                                null,
+                                "START_P2P_DEBATE",
+                                CancellationToken.None);
+                        }
+                    }
                 }
 
                 // ExecuteUpdate bypasses the change tracker, so reload a consistent response.

@@ -425,12 +425,13 @@ namespace SystemService.Tests.Payment
 
             Assert.Equal(sessionsBefore, await ctx.DebateSessions.CountAsync());
 
-            // A P2P room against a person stays free
+            // A P2P room against a person also requires at least 1 Debate Pass (Option A)
             var p2p = await debateService.CreateP2pSessionAsync(Member2Id, new CreateP2pSessionRequest
             {
                 TopicId = 1, Title = "P2P", Topic = "P2P", UserSide = DebateSide.PRO
             });
-            Assert.True(p2p.Success);
+            Assert.False(p2p.Success);
+            Assert.Equal(PackageConstants.ErrorInsufficientDebatePasses, p2p.Code);
         }
 
         // 7. Không đủ quyền Organizer không cho tạo Competition
@@ -687,12 +688,45 @@ namespace SystemService.Tests.Payment
 
         // 14. P2P và Competition participation vẫn miễn phí
         [Fact]
-        public async Task Test14_P2pSession_IsFree_ZeroPassesAndZeroCredits()
+        public async Task Test14_P2pSession_DeductsPerParticipantOnStart_AndRefundsOnCancelBeforeArgument()
         {
             using var ctx = CreateContext();
             var debateService = CreateDebateService(ctx);
+            var entService = CreateEntitlementService(ctx);
 
-            // Member2 has 0 debate passes
+            // Member2 has 0 debate passes -> blocked from creating P2P room
+            var blocked = await debateService.CreateP2pSessionAsync(Member2Id, new CreateP2pSessionRequest
+            {
+                TopicId = 1,
+                Title = "P2P Blocked",
+                Topic = "P2P",
+                UserSide = DebateSide.PRO
+            });
+            Assert.False(blocked.Success);
+            Assert.Equal(PackageConstants.ErrorInsufficientDebatePasses, blocked.Code);
+
+            // Grant 2 passes to Member1 and 2 passes to Member2
+            ctx.UserPackageEntitlements.AddRange(
+                new UserPackageEntitlement
+                {
+                    UserId = Member1Id,
+                    PackageId = 1,
+                    EntitlementType = PackageConstants.EntitlementTypeDebatePass,
+                    GrantedUses = 2,
+                    RemainingUses = 2,
+                    PurchasedAt = DateTime.UtcNow
+                },
+                new UserPackageEntitlement
+                {
+                    UserId = Member2Id,
+                    PackageId = 1,
+                    EntitlementType = PackageConstants.EntitlementTypeDebatePass,
+                    GrantedUses = 2,
+                    RemainingUses = 2,
+                    PurchasedAt = DateTime.UtcNow
+                });
+            await ctx.SaveChangesAsync();
+
             var create = await debateService.CreateP2pSessionAsync(Member2Id, new CreateP2pSessionRequest
             {
                 TopicId = 1,
@@ -705,10 +739,31 @@ namespace SystemService.Tests.Payment
             var join = await debateService.JoinP2pSessionAsync(Member1Id, create.Data!.SessionId, new JoinSessionRequest());
             Assert.True(join.Success);
 
+            // Creating and joining do NOT deduct yet
+            Assert.Equal(2, await entService.GetAvailableDebatePassCountAsync(Member1Id));
+            Assert.Equal(2, await entService.GetAvailableDebatePassCountAsync(Member2Id));
+
+            // Starting deducts 1 pass per human participant
             var start = await debateService.StartDebateSessionAsync(Member2Id, create.Data.SessionId);
             Assert.True(start.Success);
             Assert.Equal(SessionStatus.InProgress, start.Data!.Status);
-            Assert.Empty(ctx.PackageUsageTransactions);
+            Assert.Equal(1, await entService.GetAvailableDebatePassCountAsync(Member1Id));
+            Assert.Equal(1, await entService.GetAvailableDebatePassCountAsync(Member2Id));
+            Assert.Equal(2, await ctx.PackageUsageTransactions.CountAsync(t =>
+                t.UsageType == PackageConstants.UsageTypeP2pDebatePass &&
+                t.Status == PackageConstants.UsageStatusConsumed));
+
+            // Leaving an InProgress P2P session starts abandonment countdown; once expired before any argument is submitted,
+            // the session is cancelled and BOTH participants are refunded their P2P Debate Pass.
+            var leave = await debateService.LeaveSessionAsync(Member2Id, create.Data.SessionId);
+            Assert.True(leave.Success);
+            var cancelled = await debateService.ProcessExpiredAbandonmentAsync(create.Data.SessionId, DateTime.UtcNow.AddMinutes(10));
+            Assert.True(cancelled);
+            Assert.Equal(2, await entService.GetAvailableDebatePassCountAsync(Member1Id));
+            Assert.Equal(2, await entService.GetAvailableDebatePassCountAsync(Member2Id));
+            Assert.Equal(2, await ctx.PackageUsageTransactions.CountAsync(t =>
+                t.UsageType == PackageConstants.UsageTypeP2pDebatePass &&
+                t.Status == PackageConstants.UsageStatusRefunded));
         }
 
         // 15. Dữ liệu thanh toán và Credit cũ vẫn truy vấn được + endpoint cũ bị vô hiệu hóa

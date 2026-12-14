@@ -470,10 +470,22 @@ namespace SystemService.Tests.Payment
                 null,
                 entSvc);
 
+            // Grant a DEBATE_PASS to Organizer1 so P2P room creation succeeds, and verify ORGANIZER_RIGHT is never consumed
+            ctx.UserPackageEntitlements.Add(new UserPackageEntitlement
+            {
+                UserId = Organizer1Id,
+                PackageId = 1,
+                EntitlementType = PackageConstants.EntitlementTypeDebatePass,
+                GrantedUses = 2,
+                RemainingUses = 2,
+                PurchasedAt = DateTime.UtcNow
+            });
+            await ctx.SaveChangesAsync();
+
             var p2p1v1 = await debateSvc.CreateP2pSessionAsync(Organizer1Id, new CreateP2pSessionRequest
             {
                 TopicId = 1,
-                Title = "P2P 1v1 Free",
+                Title = "P2P 1v1",
                 Topic = "AI Governance",
                 UserSide = DebateSide.PRO,
                 TurnTimeLimitSeconds = 180,
@@ -482,7 +494,7 @@ namespace SystemService.Tests.Payment
             var p2p2v2 = await debateSvc.Create2v2SessionAsync(Organizer1Id, new Create2v2SessionRequest
             {
                 TopicId = 1,
-                Title = "P2P 2v2 Free",
+                Title = "P2P 2v2",
                 Topic = "AI Governance",
                 UserSide = DebateSide.PRO,
                 TurnTimeLimitSeconds = 180,
