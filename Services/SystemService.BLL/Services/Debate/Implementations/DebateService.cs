@@ -209,6 +209,12 @@ namespace SystemService.BLL.Services.Debate.Implementations
             }
 
             var isAi = request.IsAI;
+            // Only AI practice keeps a preset: a 1v1 room made from this endpoint ignores the field
+            var scoringPreset = isAi ? ScoringPresets.Normalize(request.ScoringPreset) : ScoringPresets.Balanced;
+            if (scoringPreset == null)
+            {
+                return ApiResponse<DebateSessionResponse>.FailureResponse(ScoringPresets.InvalidMessage);
+            }
             var formatName = isAi ? "User vs AI" : "1 vs 1";
             var formatId = isAi ? 1 : 2;
 
@@ -231,6 +237,7 @@ namespace SystemService.BLL.Services.Debate.Implementations
                     FormatId = format.FormatId,
                     CreatedBy = userId,
                     Difficulty = isAi && !string.IsNullOrWhiteSpace(request.Difficulty) ? request.Difficulty.Trim() : null,
+                    ScoringPreset = isAi && scoringPreset != ScoringPresets.Balanced ? scoringPreset : null,
                     EnableRag = request.EnableRag ?? true,
                     TurnTimeLimitSeconds = timeLimit,
                     RoundDurationSeconds = timeLimit > 0 ? timeLimit : null,
@@ -2904,6 +2911,7 @@ namespace SystemService.BLL.Services.Debate.Implementations
                 MaxParticipants = maxArgsPerRound,
                 IsTeamDebate = maxArgsPerRound > 2,
                 Difficulty = session.Difficulty ?? session.Topic?.Difficulty,
+                ScoringPreset = session.ScoringPreset ?? ScoringPresets.Balanced,
                 EnableRag = session.EnableRag ?? true,
                 CurrentStage = currentRound != null ? MapRoundTypeToStage(currentRound.RoundType) : DebateStage.Closing,
                 CurrentTurnSide = currentTurnSide,
@@ -4135,6 +4143,8 @@ namespace SystemService.BLL.Services.Debate.Implementations
                 var motion = DebateSideGuide.ResolveMotion(session.Topic);
                 bool isRagEnabled = session.EnableRag ?? true;
                 var evidenceTopic = isRagEnabled ? MapEvidenceTopic(session.Topic?.Category) : null;
+                // Both sides are added up with the same weights, so the preset never favours one side
+                var weightPreset = session.ScoringPreset;
                 var sortedRounds = session.DebateRounds.OrderBy(r => r.RoundNumber).ToList();
 
                 var proRoundTasks = new List<(DebateRound Round, Task<EvaluateRoundResponse?> Task)>();
@@ -4194,7 +4204,7 @@ namespace SystemService.BLL.Services.Debate.Implementations
                     {
                         var proRoundReq = new EvaluateRoundRequest(
                             Motion: motion, Side: "pro", Stage: stageStr, Turns: proTurns, Topic: evidenceTopic,
-                            CheckEvidence: isRagEnabled && !IsAiSide(roundArgs, isPro: true));
+                            CheckEvidence: isRagEnabled && !IsAiSide(roundArgs, isPro: true), WeightPreset: weightPreset);
                         proRoundTasks.Add((round, EvaluateRoundWithRetryAsync(proRoundReq)));
                     }
 
@@ -4209,7 +4219,7 @@ namespace SystemService.BLL.Services.Debate.Implementations
                     {
                         var conRoundReq = new EvaluateRoundRequest(
                             Motion: motion, Side: "con", Stage: stageStr, Turns: conTurns, Topic: evidenceTopic,
-                            CheckEvidence: isRagEnabled && !IsAiSide(roundArgs, isPro: false));
+                            CheckEvidence: isRagEnabled && !IsAiSide(roundArgs, isPro: false), WeightPreset: weightPreset);
                         conRoundTasks.Add((round, EvaluateRoundWithRetryAsync(conRoundReq)));
                     }
                 }

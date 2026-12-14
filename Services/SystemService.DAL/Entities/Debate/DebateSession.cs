@@ -16,6 +16,8 @@ namespace SystemService.DAL.Entities.Debate
         public SessionStatus Status { get; set; } = SessionStatus.Waiting;
         // Chosen for this session; null falls back to the topic's difficulty.
         public string? Difficulty { get; set; }
+        // AI practice only: score weight preset the learner picked (ScoringPresets). Null means balanced.
+        public string? ScoringPreset { get; set; }
         // Controls whether AI practice rounds use RAG retrieval (150 credits) or pure LLM evaluation (110 credits).
         public bool? EnableRag { get; set; } = true;
         [NotMapped]

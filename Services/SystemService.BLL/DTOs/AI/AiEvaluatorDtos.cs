@@ -59,7 +59,9 @@ namespace SystemService.BLL.DTOs.AI
         // Chu de kho fact (education|technology|society); null -> evaluator khong kiem chung so lieu
         [property: JsonPropertyName("topic")] string? Topic = null,
         // false: khong kiem chung round nay (phe AI trong AI practice)
-        [property: JsonPropertyName("check_evidence")] bool CheckEvidence = true
+        [property: JsonPropertyName("check_evidence")] bool CheckEvidence = true,
+        // Score weight preset (ScoringPresets); null lets the evaluator use balanced
+        [property: JsonPropertyName("weight_preset"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? WeightPreset = null
     );
 
     // Ket qua kiem chung so lieu (RAG) — map 1-1 voi app/schemas.py cua ai-evaluator-service.
@@ -110,7 +112,9 @@ namespace SystemService.BLL.DTOs.AI
         [property: JsonPropertyName("evidence_checks"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] List<TurnEvidenceCheckDto>? EvidenceChecks = null,
         [property: JsonPropertyName("evidence_score_before"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? EvidenceScoreBefore = null,
         [property: JsonPropertyName("evidence_score_after"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? EvidenceScoreAfter = null,
-        [property: JsonPropertyName("evidence_rule_applied"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? EvidenceRuleApplied = null
+        [property: JsonPropertyName("evidence_rule_applied"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? EvidenceRuleApplied = null,
+        // Weights round_score was added up with; sent back to /evaluate/session, which needs one preset for all rounds
+        [property: JsonPropertyName("weight_preset"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? WeightPreset = null
     );
 
     public record EvaluateSessionRequest(

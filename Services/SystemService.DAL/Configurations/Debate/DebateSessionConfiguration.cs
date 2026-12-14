@@ -22,6 +22,7 @@ namespace SystemService.DAL.Configurations.Debate
                    .HasFilter("[RoomCode] IS NOT NULL");
 
             builder.Property(e => e.Difficulty).HasMaxLength(50);
+            builder.Property(e => e.ScoringPreset).HasMaxLength(20);
             builder.Property(e => e.EnableRag).HasDefaultValue(true);
 
             builder.Property(e => e.IsPaused).HasDefaultValue(false);

@@ -25,7 +25,7 @@ logger = logging.getLogger(__name__)
 __all__ = ["EvaluationParseError", "evaluate_round"]
 
 
-def _build_round_result(parsed: dict, raw_text: str, stage) -> RoundEvaluationResult:
+def _build_round_result(parsed: dict, raw_text: str, stage, weight_preset: str = "balanced") -> RoundEvaluationResult:
     criteria = [CriterionScore(**c) for c in parsed.get("criteria", [])]
 
     if len(criteria) != len(RUBRIC):
@@ -38,7 +38,7 @@ def _build_round_result(parsed: dict, raw_text: str, stage) -> RoundEvaluationRe
     # "round_score" (gia tri do bi BO QUA hoan toan). Dam bao tinh tat dinh
     # (deterministic) va tranh loi thuc te da gap (AI tra ve 14.0, vuot thang
     # 0-10). Xem app/prompts/round_prompt.py va docs/AI_DEVELOPMENT_LOG.md muc 3.8.
-    round_score = compute_weighted_score(criteria)
+    round_score = compute_weighted_score(criteria, weight_preset)
 
     consistency_note = parsed.get("consistency_note")
     if not consistency_note:
@@ -54,6 +54,7 @@ def _build_round_result(parsed: dict, raw_text: str, stage) -> RoundEvaluationRe
         suggestions=parsed.get("suggestions", []),
         raw_model_output=raw_text,
         scoring_version=SCORING_VERSION_CURRENT,
+        weight_preset=weight_preset,
     )
 
 
@@ -71,6 +72,6 @@ def evaluate_round(
         generate_fn=lambda up: client.generate(system_prompt, up),
         system_prompt=system_prompt,
         user_prompt=user_prompt,
-        build_result_fn=lambda parsed, raw: _build_round_result(parsed, raw, req.stage),
+        build_result_fn=lambda parsed, raw: _build_round_result(parsed, raw, req.stage, req.weight_preset),
         audit_label="round",
     )

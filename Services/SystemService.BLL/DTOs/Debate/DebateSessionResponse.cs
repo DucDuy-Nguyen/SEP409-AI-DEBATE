@@ -23,6 +23,8 @@ namespace SystemService.BLL.DTOs.Debate
         public int MaxParticipants { get; set; }
         public bool IsTeamDebate { get; set; }
         public string? Difficulty { get; set; }
+        // AI practice score weight preset (ScoringPresets); balanced for every other session
+        public string ScoringPreset { get; set; } = "balanced";
         public bool EnableRag { get; set; } = true;
         public DebateStage CurrentStage { get; set; }
         public DebateSide CurrentTurnSide { get; set; }
