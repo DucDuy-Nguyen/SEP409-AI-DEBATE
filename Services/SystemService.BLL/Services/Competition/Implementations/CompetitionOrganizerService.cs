@@ -294,7 +294,7 @@ namespace SystemService.BLL.Services.Competition.Implementations
             var result = rows.Select(m =>
             {
                 bool isOwner = m.Competition.CreatedBy == actorId;
-                bool canJudge = isJudgeAccount && CompetitionStaff.CanJudgeMatch(m, actorId);
+                bool canJudge = isJudgeAccount && CompetitionStaff.CanJudgeMatch(m.Competition, m, actorId);
                 var checkIn = checkIns.GetValueOrDefault(m.CompetitionMatchId);
                 bool completed = m.Status == "Completed";
                 return new OrganizerMatchDto

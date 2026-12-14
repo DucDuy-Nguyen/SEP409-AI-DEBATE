@@ -64,20 +64,24 @@ namespace SystemService.BLL.Services.Competition
         /// <summary>Match statuses whose result is final. After that a match can no longer change judge.</summary>
         public static readonly string[] ClosedMatchStatuses = { "Bye", "Completed", "Cancelled" };
 
-        /// <summary>Review and score (finalize) a match: only the judge assigned to it, never the owner.</summary>
+        /// <summary>Review and score (finalize) a match: the assigned judge, or the competition owner (verified organizer).</summary>
         public static bool CanJudgeMatch(CompetitionMatch match, int actorId)
             => match.AssignedJudgeUserId == actorId;
 
+        public static bool CanJudgeMatch(DAL.Entities.Competition.Competition competition, CompetitionMatch match, int actorId)
+            => competition.CreatedBy == actorId || match.AssignedJudgeUserId == actorId;
+
         /// <summary>Run a match (prepare its debate, declare a forfeit): the owner, or the judge assigned to it.</summary>
         public const string NotAJudgeAccountMessage =
-            "Chỉ tài khoản giám khảo mới được chấm điểm. Ban tổ chức hãy phân công trận này cho một tài khoản giám khảo.";
+            "Chỉ Ban tổ chức đã xác minh hoặc tài khoản Giám khảo được mời mới được chấm điểm.";
 
         /// <summary>
-        /// Scoring needs a judge account (JudgeOnly), also for a match assigned before that rule (e.g. to an organizer).
+        /// Scoring is allowed for invited judge accounts (JudgeOnly) and verified organizers (Verified).
         /// </summary>
         public static Task<bool> IsJudgeAccountAsync(SystemDbContext db, int userId, CancellationToken ct)
             => db.Users.AnyAsync(u => u.UserId == userId && u.IsActive
-                && u.OrganizerVerificationStatus == DTOs.Identity.OrganizerVerificationStatuses.JudgeOnly, ct);
+                && (u.OrganizerVerificationStatus == DTOs.Identity.OrganizerVerificationStatuses.JudgeOnly
+                    || u.OrganizerVerificationStatus == DTOs.Identity.OrganizerVerificationStatuses.Verified), ct);
 
         public static bool CanRunMatch(DAL.Entities.Competition.Competition competition, CompetitionMatch match, int actorId)
             => competition.CreatedBy == actorId || match.AssignedJudgeUserId == actorId;

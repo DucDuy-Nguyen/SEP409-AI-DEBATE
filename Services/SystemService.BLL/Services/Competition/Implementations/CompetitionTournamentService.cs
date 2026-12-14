@@ -904,8 +904,8 @@ public sealed class CompetitionTournamentService : ICompetitionTournamentService
             .SingleOrDefaultAsync(m => m.CompetitionMatchId == matchId && m.CompetitionId == competitionId, ct);
         if (match == null) return ApiResponse<MatchReviewResponse>.FailureResponse("Match not found.", CompetitionErrorCodes.NotFound);
         var competition = await _db.Competitions.AsNoTracking().SingleAsync(c => c.CompetitionId == competitionId, ct);
-        if (!CompetitionStaff.CanJudgeMatch(match, actorId))
-            return ApiResponse<MatchReviewResponse>.FailureResponse("Only the judge assigned to this match may review it.", CompetitionErrorCodes.Forbidden);
+        if (!CompetitionStaff.CanJudgeMatch(competition, match, actorId))
+            return ApiResponse<MatchReviewResponse>.FailureResponse("Chỉ Ban tổ chức giải hoặc giám khảo được phân công trận này mới được xem và chấm điểm.", CompetitionErrorCodes.Forbidden);
         if (!await CompetitionStaff.IsJudgeAccountAsync(_db, actorId, ct))
             return ApiResponse<MatchReviewResponse>.FailureResponse(CompetitionStaff.NotAJudgeAccountMessage, CompetitionErrorCodes.Forbidden);
         var ai = match.DebateSessionId.HasValue
@@ -1155,10 +1155,8 @@ public sealed class CompetitionTournamentService : ICompetitionTournamentService
         var match = await _db.CompetitionMatches.Include(m => m.Participants)
             .SingleOrDefaultAsync(m => m.CompetitionMatchId == matchId && m.CompetitionId == competitionId, ct);
         if (match == null) return ApiResponse<object>.FailureResponse("Match not found.", CompetitionErrorCodes.NotFound);
-        if (!CompetitionStaff.CanJudgeMatch(match, actorId))
-            return ApiResponse<object>.FailureResponse(match.AssignedJudgeUserId.HasValue
-                ? "Only the judge assigned to this match may confirm the result."
-                : "This match has no judge yet: the organizer must assign one before the result can be confirmed.", CompetitionErrorCodes.Forbidden);
+        if (!CompetitionStaff.CanJudgeMatch(competition, match, actorId))
+            return ApiResponse<object>.FailureResponse("Chỉ Ban tổ chức giải hoặc giám khảo được phân công trận này mới được xác nhận kết quả.", CompetitionErrorCodes.Forbidden);
         if (!await CompetitionStaff.IsJudgeAccountAsync(_db, actorId, ct))
             return ApiResponse<object>.FailureResponse(CompetitionStaff.NotAJudgeAccountMessage, CompetitionErrorCodes.Forbidden);
         if (competition.Status != "Ongoing" || match.Status != "Evaluating" || match.Participants.Count != 2 || !match.DebateSessionId.HasValue)
