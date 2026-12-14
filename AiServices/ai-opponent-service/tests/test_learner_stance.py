@@ -123,7 +123,10 @@ def test_learner_stance_check_is_on_in_production_for_v3_and_stream():
     from pathlib import Path
 
     source = Path(tf.__file__).read_text(encoding="utf-8")
-    assert "LEARNER_STANCE_VERSIONS = (FULL_V3, FULL_V4_STREAM)" in source.splitlines()
+    start = source.index("LEARNER_STANCE_VERSIONS = (")
+    names = source[start:source.index(")", start)]
+    for name in ("FULL_V3", "FULL_V4_STREAM", "FULL_V7", "FULL_V7_STREAM", "FULL_V7_STREAM_NOBURDEN"):
+        assert f" {name}," in names.replace("\n", " ")
 
 
 def test_v3_prompt_tells_ai_not_to_rebut_concessions_and_targets_learner_side_premise():

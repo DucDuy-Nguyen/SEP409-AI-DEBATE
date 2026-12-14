@@ -18,6 +18,14 @@ from tests.test_turn_full import TARGET, _ctx, _out, _words
 from tests.test_turns_api import _learner, _ready_session, _session_id
 
 
+@pytest.fixture(autouse=True)
+def stream_v4(monkeypatch):
+    """File nay kiem tra turn_full_v4_stream (output gia theo dinh dang v3); v7_stream: test_turn_v7_stream.py."""
+    from tests.conftest import TEST_SETTINGS
+
+    monkeypatch.setattr(TEST_SETTINGS, "turn_stream_generator_version", FULL_V4_STREAM)
+
+
 
 def _stream_out(mode: TurnMode, speech: str | None = None, n_words: int | None = None) -> str:
     """Output dung dinh dang v4: JSON 4 truong phan tich -> dong phan cach -> bai noi van ban thuan."""
@@ -190,7 +198,7 @@ async def test_errors_before_generating_and_replays_are_plain_json(client, fake_
 
 async def test_stream_reasoning_effort_is_its_own_setting(client, fake_llm, fake_reviewer):
     ext = await _ready_session(client, fake_llm, fake_reviewer, "pro")
-    app.dependency_overrides[get_settings] = lambda: Settings(_env_file=None, turn_stream_reasoning_effort="low")
+    app.dependency_overrides[get_settings] = lambda: Settings(_env_file=None, turn_stream_reasoning_effort="low", turn_stream_generator_version=FULL_V4_STREAM)
     fake_llm.responses = [_stream_out(TurnMode.OPENING_FIRST)]
 
     assert _events((await _stream(client, ext, 1)).text)[-1]["type"] == "done"
@@ -214,7 +222,7 @@ async def test_network_drop_mid_stream_restarts_the_text_of_that_attempt(client,
     ext = await _ready_session(client, fake_llm, fake_reviewer, "pro")
     full = _stream_out(TurnMode.OPENING_FIRST)
     cut = full.index(tf.SPEECH_DELIMITER) + len(tf.SPEECH_DELIMITER) + 30
-    app.dependency_overrides[get_settings] = lambda: Settings(_env_file=None, llm_transient_retry_wait_seconds=0)
+    app.dependency_overrides[get_settings] = lambda: Settings(_env_file=None, llm_transient_retry_wait_seconds=0, turn_stream_generator_version=FULL_V4_STREAM)
     fake_llm.responses = [PartialThenError(full[:cut], ReadError("mat mang")), full]
 
     events = _events((await _stream(client, ext, 1)).text)

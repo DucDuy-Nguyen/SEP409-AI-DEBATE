@@ -11,7 +11,6 @@ from app.core.config import Settings, get_settings
 from app.core.db import get_db
 from app.llm.client import LLMClient, get_llm_client
 from app.opponent import service, turn_service
-from app.opponent.turn_generators import FULL_V4_STREAM
 from app.opponent.schemas import (
     CaseFileResponse,
     CreateSessionRequest,
@@ -88,7 +87,7 @@ async def create_session(
         session, created = await service.create_session_and_plan(
             db, req, llm_client_factory, settings, reviewer_factory
         )
-    except service.InvalidSidesError as e:
+    except (service.InvalidSidesError, service.InvalidMotionSpecError) as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
     except service.LLMNotConfiguredError as e:
         logger.error("Khong khoi tao duoc LLM client: %s", e)
@@ -236,7 +235,7 @@ async def create_turn_stream(
     settings: Settings = Depends(get_settings),
 ):
     """
-    Nhu POST .../turns nhung dung turn_full_v4_stream va STREAM bai noi (Server-Sent Events):
+    Nhu POST .../turns nhung dung TURN_STREAM_GENERATOR_VERSION (mac dinh turn_full_v7_stream) va STREAM bai noi (Server-Sent Events):
     - event attempt {"attempt", "previous_failure"}: bat dau 1 lan thu; lan thu sau THAY bai cua lan truoc.
     - event delta {"text"}: doan bai noi moi cua lan thu hien tai.
     - event done {"status": 201 | 200, "turn": TurnResponse}: bai noi chinh thuc (da qua validator + Stance Reviewer).
@@ -253,7 +252,7 @@ async def create_turn_stream(
         try:
             return await turn_service.generate_turn(
                 db, external_session_id, req, llm_client_factory, settings, reviewer_factory,
-                generator_version=FULL_V4_STREAM, on_event=queue.put_nowait,
+                generator_version=settings.turn_stream_generator_version, on_event=queue.put_nowait,
             )
         finally:
             await sessions.aclose()
