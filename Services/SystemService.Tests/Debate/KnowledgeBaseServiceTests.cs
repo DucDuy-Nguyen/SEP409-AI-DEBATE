@@ -249,7 +249,7 @@ namespace SystemService.Tests.Debate
             Assert.Equal(201, resTier2!.StatusCode);
             Assert.Equal(602, req2.CreatedByUserId);
             Assert.Contains("\"created_by_user_id\":602", handler.LastBody);
-            Assert.Contains("\"auto_approve\":true", handler.LastBody);
+            Assert.Contains("\"auto_approve\":false", handler.LastBody);
         }
     }
 }

@@ -454,7 +454,7 @@ namespace SystemService.BLL.Services.Payment.Implementations
                     CancellationToken.None);
             }
             if (_notifications != null)
-                await _notifications.NotifyAsync(userId, Notices.DebatePassRefunded(participantId), CancellationToken.None);
+                await _notifications.NotifyAsync(userId, Notices.P2pDebatePassRefunded(participantId), CancellationToken.None);
 
             var newTotal = await GetAvailableDebatePassCountAsync(userId, cancellationToken);
             return ApiResponse<int>.SuccessResponse(newTotal, "Refunded 1 P2P Debate Pass.");

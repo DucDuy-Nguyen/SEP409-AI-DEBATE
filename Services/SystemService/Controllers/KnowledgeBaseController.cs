@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using System.Security.Claims;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authorization;
@@ -11,6 +12,8 @@ using SystemService.BLL.Common.Responses;
 using SystemService.BLL.DTOs.KnowledgeBase;
 using SystemService.BLL.DTOs.Identity;
 using SystemService.BLL.Services.KnowledgeBase.Interfaces;
+using SystemService.BLL.Services.Notifications;
+using SystemService.BLL.Services.Notifications.Interfaces;
 using SystemService.DAL.Context;
 
 namespace SystemService.Controllers
@@ -22,13 +25,28 @@ namespace SystemService.Controllers
     {
         private readonly IKnowledgeBaseService _knowledgeBaseService;
         private readonly SystemDbContext _db;
+        private readonly INotificationService? _notifications;
 
         public KnowledgeBaseController(
             IKnowledgeBaseService knowledgeBaseService,
-            SystemDbContext db)
+            SystemDbContext db,
+            INotificationService? notifications = null)
         {
             _knowledgeBaseService = knowledgeBaseService;
             _db = db;
+            _notifications = notifications;
+        }
+
+        private static int TryGetInt(JsonElement data, string propertyName, int fallback = 0)
+        {
+            if (data.ValueKind == JsonValueKind.Object &&
+                data.TryGetProperty(propertyName, out var prop) &&
+                prop.ValueKind == JsonValueKind.Number &&
+                prop.TryGetInt32(out var val))
+            {
+                return val;
+            }
+            return fallback;
         }
 
         private int? GetCurrentUserId()
@@ -101,6 +119,21 @@ namespace SystemService.Controllers
                 request.AutoApprove = false;
             }
             var (code, body) = await _knowledgeBaseService.CreateSourceAsync(request, cancellationToken);
+            if (code >= 200 && code < 300 && body.Success && userId.HasValue && _notifications != null)
+            {
+                var createdFacts = TryGetInt(body.Data, "created_facts");
+                var skippedDups = TryGetInt(body.Data, "skipped_duplicates");
+                await _notifications.NotifyAsync(
+                    userId.Value,
+                    Notices.KnowledgeBaseSourceIngested(
+                        request.Title ?? "Nguồn tri thức mới",
+                        1,
+                        createdFacts,
+                        skippedDups,
+                        0,
+                        isAdmin),
+                    CancellationToken.None);
+            }
             return StatusCode(code, body);
         }
 
@@ -159,6 +192,23 @@ namespace SystemService.Controllers
                 form.ChunkOverlap,
                 userId,
                 cancellationToken);
+            if (code >= 200 && code < 300 && body.Success && userId.HasValue && _notifications != null)
+            {
+                var createdSources = TryGetInt(body.Data, "created_sources", 1);
+                var createdFacts = TryGetInt(body.Data, "created_facts");
+                var skippedDups = TryGetInt(body.Data, "skipped_duplicates");
+                var skippedRows = TryGetInt(body.Data, "skipped_rows");
+                await _notifications.NotifyAsync(
+                    userId.Value,
+                    Notices.KnowledgeBaseSourceIngested(
+                        form.File.FileName,
+                        createdSources,
+                        createdFacts,
+                        skippedDups,
+                        skippedRows,
+                        isAdmin),
+                    CancellationToken.None);
+            }
             return StatusCode(code, body);
         }
 
@@ -224,6 +274,13 @@ namespace SystemService.Controllers
 
             request.ActorUserId = isAdmin ? null : userId;
             var (code, body) = await _knowledgeBaseService.UpdateFactAsync(factId, request, cancellationToken);
+            if (code >= 200 && code < 300 && body.Success && userId.HasValue && _notifications != null)
+            {
+                await _notifications.NotifyAsync(
+                    userId.Value,
+                    Notices.KnowledgeBaseFactUpdated(isAdmin),
+                    CancellationToken.None);
+            }
             return StatusCode(code, body);
         }
 

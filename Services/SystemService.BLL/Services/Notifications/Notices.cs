@@ -68,6 +68,9 @@ namespace SystemService.BLL.Services.Notifications
 
         // AI reports
         public const string AiReportReady = "AI_REPORT_READY";
+
+        // Knowledge base (RAG)
+        public const string KnowledgeBaseUpdated = "KNOWLEDGE_BASE_UPDATED";
         /// <summary>Organizer and judges: the AI scored a competition match, its result waits for review.</summary>
         public const string MatchAiReviewReady = "COMPETITION_MATCH_AI_REVIEW_READY";
         /// <summary>A user (or a JudgeOnly account) put on the judging panel of a competition.</summary>
@@ -299,6 +302,46 @@ namespace SystemService.BLL.Services.Notifications
             "Phiên AI Debate bị hủy trước khi bạn nộp lập luận nào, nên lượt đã dùng được hoàn lại.",
             LearnerPayments + "?tab=usage-history",
             new { debateSessionId });
+
+        public static NotificationMessage P2pDebatePassRefunded(int participantId) => new(
+            NotificationTypes.DebatePassRefunded,
+            "Đã hoàn 1 lượt tranh biện P2P",
+            "Phiên tranh biện P2P bị hủy trước khi có lập luận nào được nộp, nên lượt đã dùng được hoàn lại.",
+            LearnerPayments + "?tab=usage-history",
+            new { participantId });
+
+        // ---------------------------------------------------------------- knowledge base (RAG)
+
+        public static NotificationMessage KnowledgeBaseSourceIngested(
+            string sourceName,
+            int createdSources,
+            int createdFacts,
+            int skippedDuplicates,
+            int skippedRows,
+            bool isAdmin)
+        {
+            var label = string.IsNullOrWhiteSpace(sourceName) ? "tài liệu mới" : sourceName.Trim();
+            var details = new System.Collections.Generic.List<string>();
+            if (createdSources > 1) details.Add($"{createdSources} nguồn");
+            details.Add($"{createdFacts} dữ kiện được tạo");
+            if (skippedDuplicates > 0) details.Add($"bỏ qua {skippedDuplicates} trùng lặp");
+            if (skippedRows > 0) details.Add($"bỏ qua {skippedRows} dòng lỗi");
+
+            var link = isAdmin ? "/admin/knowledge-base" : "/organizer/knowledge-base";
+            return new NotificationMessage(
+                NotificationTypes.KnowledgeBaseUpdated,
+                "Đã nạp tài liệu vào Kho tri thức RAG",
+                $"Hoàn tất nạp \"{label}\": {string.Join(", ", details)}.",
+                link,
+                new { sourceName = label, createdSources, createdFacts, skippedDuplicates, skippedRows });
+        }
+
+        public static NotificationMessage KnowledgeBaseFactUpdated(bool isAdmin) => new(
+            NotificationTypes.KnowledgeBaseUpdated,
+            "Đã cập nhật dữ kiện RAG",
+            "Nội dung dữ kiện trong Kho tri thức RAG đã được cập nhật thành công.",
+            isAdmin ? "/admin/knowledge-base" : "/organizer/knowledge-base",
+            null);
 
         // ---------------------------------------------------------------- competition review
 
