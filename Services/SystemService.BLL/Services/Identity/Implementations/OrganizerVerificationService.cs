@@ -259,17 +259,14 @@ namespace SystemService.BLL.Services.Identity.Implementations
                 .ToListAsync(ct);
             if (adminIds.Count > 0)
             {
-                var tierLabel = entity.RequestJudgingAuthority
-                    ? (alreadyTier1Verified ? "nâng cấp Bậc 2 (Giám khảo)" : "Bậc 1 + Bậc 2 (Giám khảo)")
-                    : "Bậc 1 (Tổ chức giải)";
                 var displayOrg = !string.IsNullOrWhiteSpace(entity.OrganizationName)
                     ? entity.OrganizationName
                     : entity.RepresentativeName;
                 await NotifyManySafeAsync(
                     adminIds,
                     "ORGANIZER_VERIFICATION_SUBMITTED",
-                    "Hồ sơ xác minh Organizer mới",
-                    $"{displayOrg} ({user.Email}) vừa nộp hồ sơ xác minh {tierLabel}.",
+                    "Hồ sơ xác minh Ban tổ chức mới",
+                    $"{displayOrg} ({user.Email}) vừa nộp hồ sơ xác minh Ban tổ chức.",
                     "/admin/organizer-verifications",
                     new { requestId = entity.RequestId, userId = user.UserId, requestJudgingAuthority = entity.RequestJudgingAuthority },
                     ct);
@@ -433,10 +430,8 @@ namespace SystemService.BLL.Services.Identity.Implementations
             await NotifySafeAsync(
                 row.UserId,
                 "ORGANIZER_VERIFICATION_APPROVED",
-                "Hồ sơ Organizer đã được phê duyệt",
-                grantJudging
-                    ? "Chúc mừng! Tài khoản của bạn đã chính thức trở thành Organizer đã xác minh kèm thẩm quyền Giám khảo chấm điểm Debate."
-                    : "Chúc mừng! Tài khoản của bạn đã chính thức trở thành Organizer đã xác minh và có thể tạo giải đấu ngay bây giờ.",
+                "Hồ sơ Ban tổ chức đã được phê duyệt",
+                "Chúc mừng! Tài khoản của bạn đã chính thức trở thành Ban tổ chức đã xác minh và có thể tạo giải đấu, quản lý Kho tri thức RAG ngay bây giờ.",
                 "/organizer/verification",
                 new { requestId = row.RequestId, canJudgeMatches = row.User.CanJudgeMatches },
                 ct);

@@ -69,10 +69,10 @@ namespace SystemService.Controllers
 
             var user = await _db.Users.AsNoTracking()
                 .Where(u => u.UserId == userId.Value)
-                .Select(u => new { u.OrganizerVerificationStatus, u.CanJudgeMatches })
+                .Select(u => new { u.OrganizerVerificationStatus })
                 .FirstOrDefaultAsync(cancellationToken);
 
-            if (user == null || OrganizerVerificationStatuses.IsBlockedFromJudgingOverride(user.OrganizerVerificationStatus, user.CanJudgeMatches))
+            if (user == null || !string.Equals(user.OrganizerVerificationStatus, OrganizerVerificationStatuses.Verified, StringComparison.OrdinalIgnoreCase))
             {
                 return (
                     false,
@@ -81,7 +81,7 @@ namespace SystemService.Controllers
                     StatusCode(
                         StatusCodes.Status403Forbidden,
                         ApiResponse<object>.FailureResponse(
-                            $"Chỉ Quản trị viên hoặc Ban tổ chức Bậc 2 (đã xác minh năng lực chuyên môn) mới có quyền {actionLabel} trong Kho tri thức RAG.")));
+                            $"Chỉ Quản trị viên hoặc Ban tổ chức đã xác minh mới có quyền {actionLabel} trong Kho tri thức RAG.")));
             }
 
             return (true, false, userId, null);
@@ -226,8 +226,7 @@ namespace SystemService.Controllers
         {
             var reviewers = await _db.Users.AsNoTracking()
                 .Where(u => u.IsActive &&
-                            u.OrganizerVerificationStatus == OrganizerVerificationStatuses.Verified &&
-                            u.CanJudgeMatches)
+                            u.OrganizerVerificationStatus == OrganizerVerificationStatuses.Verified)
                 .OrderBy(u => u.FullName)
                 .Select(u => new
                 {

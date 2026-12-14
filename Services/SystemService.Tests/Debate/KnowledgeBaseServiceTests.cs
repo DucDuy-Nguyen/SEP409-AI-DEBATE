@@ -187,20 +187,20 @@ namespace SystemService.Tests.Debate
                 new User
                 {
                     UserId = 601,
-                    Email = "tier1@adpp.test",
-                    FullName = "Tier 1 Org",
+                    Email = "unverified@adpp.test",
+                    FullName = "Unverified Org",
                     PasswordHash = "hash",
-                    OrganizerVerificationStatus = OrganizerVerificationStatuses.Verified,
+                    OrganizerVerificationStatus = OrganizerVerificationStatuses.Unverified,
                     CanJudgeMatches = false,
                 },
                 new User
                 {
                     UserId = 602,
-                    Email = "tier2@adpp.test",
-                    FullName = "Tier 2 Org",
+                    Email = "verified@adpp.test",
+                    FullName = "Verified Org",
                     PasswordHash = "hash",
                     OrganizerVerificationStatus = OrganizerVerificationStatuses.Verified,
-                    CanJudgeMatches = true,
+                    CanJudgeMatches = false,
                 });
             await db.SaveChangesAsync();
 
