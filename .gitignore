@@ -78,3 +78,7 @@ secrets.json
 *.Backup.tmp
 .coverage
 ai_opponent_local.db
+
+# Azure DB dumps (Scripts/export-azure-db.ps1): real user data
+db-export/
+Scripts/SQL/*_Full*.sql
