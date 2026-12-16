@@ -387,9 +387,11 @@ namespace SystemService.BLL.Services.Payment.Implementations
                 }
 
                 var ragTopic = TopicCategories.EvidenceTopic(session.Topic?.Category);
+                // AI practice priority preset (null elsewhere): the hint explains that criterion in more detail
                 var coachReq = new ArgumentCoachingRequest(
                     evalReq with { Topic = ragTopic },
-                    evalRes);
+                    evalRes,
+                    WeightPreset: session.ScoringPreset);
                 var coachRes = await _aiEvaluatorClient.CoachArgumentAsync(coachReq, timeoutCts.Token);
 
                 if (coachRes == null || coachRes.FocusCriteria == null || coachRes.FocusCriteria.Count == 0 || coachRes.IdeaDevelopment == null)

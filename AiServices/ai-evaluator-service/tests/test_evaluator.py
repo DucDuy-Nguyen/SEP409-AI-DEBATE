@@ -16,7 +16,7 @@ VALID_CRITERIA = [
     {"name": "Logic", "score": 4, "reasoning": "Lap luan chat che, khong mau thuan."},
     {"name": "Evidence", "score": 3, "reasoning": "Co vi du nhung chua du thuyet phuc."},
     {"name": "Relevance", "score": 5, "reasoning": "Bam sat motion va phan bien dung diem doi phuong."},
-    {"name": "Structure", "score": 4, "reasoning": "Co claim-reasoning-example ro rang."},
+    {"name": "Structure", "score": 4, "reasoning": "Co luan diem - ly do - vi du ro rang."},
     {"name": "Persuasiveness", "score": 4, "reasoning": "Thuyet phuc, con thieu impact ro rang."},
 ]
 # overall_score LUON duoc TINH BANG CONG THUC theo trong so RUBRIC (4 tieu chi x 25%,
@@ -25,7 +25,7 @@ VALID_CRITERIA = [
 EXPECTED_OVERALL = 8.0
 
 EXPECTED_OVERALL_REASONING = (
-    "Du Evidence chi dat 3/5 nhung Logic va Relevance rat manh nen tong the van thuyet phuc."
+    "Du Dan chung chi dat 3/5 nhung Lap luan va Tinh lien quan rat manh nen tong the van thuyet phuc."
 )
 
 # LUU Y: khong con "overall_score" trong VALID_PAYLOAD — field nay khong con

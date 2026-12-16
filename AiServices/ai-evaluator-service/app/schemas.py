@@ -411,6 +411,14 @@ class SessionEvaluationRequest(BaseModel):
         return self
 
 
+class CriterionSummary(BaseModel):
+    """Tom tat 1 tieu chi ca phien: diem trung binh /5 do code tinh (giong FE), loi van do LLM viet khop voi diem."""
+
+    name: str
+    score: float = Field(..., ge=0, le=5, description="Trung binh diem tieu chi tren cac vong co noi, lam tron 1 so le")
+    note: str
+
+
 class SessionEvaluationResult(BaseModel):
     """Output: bao cao tong ket ca phien tranh bien."""
 
@@ -427,6 +435,10 @@ class SessionEvaluationResult(BaseModel):
     overall_strengths: list[str] = Field(default_factory=list)
     overall_weaknesses: list[str] = Field(default_factory=list)
     overall_suggestions: list[str] = Field(default_factory=list)
+    criteria_summary: list[CriterionSummary] = Field(
+        default_factory=list,
+        description="Tom tat tung tieu chi ca phien (thu tu RUBRIC); rong khi LLM tra sai -> FE hien nhan xet tung vong",
+    )
     raw_model_output: Optional[str] = None
     scoring_version: str = Field(
         default=SCORING_VERSION_LEGACY, description="Phien ban cong thuc diem tong, chung cho tat ca round dau vao (Session tu choi round khac phien ban bang 422)"
@@ -461,6 +473,10 @@ class ArgumentCoachingRequest(BaseModel):
 
     request: ArgumentEvaluationRequest
     evaluation: ArgumentEvaluationResult
+    weight_preset: WeightPreset = Field(
+        default=WEIGHT_PRESET_DEFAULT,
+        description="Preset trong so cua phien AI practice; khac balanced thi coaching noi ky hon ve tieu chi uu tien",
+    )
 
     @field_validator("evaluation")
     @classmethod
@@ -492,6 +508,14 @@ class RoundCoachingRequest(BaseModel):
         return self
 
 
+class PriorityDetail(BaseModel):
+    """Phan noi them cho tieu chi learner chon uu tien (preset khac balanced)."""
+
+    where_to_fix: str = Field(..., min_length=1, description="Cho cu the trong bai can cai thien va dang thieu gi")
+    drill: str = Field(..., min_length=1, description="1 bai tap ngan learner tu luyen truoc luot / phien sau")
+    checklist: list[str] = Field(..., min_length=2, description="Cau hoi tu kiem tra truoc khi noi")
+
+
 class CriterionCoaching(BaseModel):
     """Goi y cai thien cho 1 tieu chi yeu."""
 
@@ -503,6 +527,9 @@ class CriterionCoaching(BaseModel):
     methods: list[str] = Field(..., min_length=1, description="2-3 ky thuat cu the de cai thien")
     application: str = Field(
         ..., description="Cach ap dung vao chinh bai nay — goi y huong, KHONG viet lai bai thay learner"
+    )
+    priority_detail: Optional[PriorityDetail] = Field(
+        default=None, description="Chi co o tieu chi uu tien (luon dung dau focus_criteria)"
     )
 
 
@@ -522,6 +549,9 @@ class CoachingResult(BaseModel):
 
     focus_criteria: list[CriterionCoaching]
     idea_development: IdeaDevelopment
+    priority_criterion: Optional[str] = Field(
+        default=None, description="Tieu chi learner uu tien (theo weight_preset); null khi balanced"
+    )
     suggested_evidence: list[EvidenceCitation] = Field(
         default_factory=list,
         description="Dan chung that (da approved) truy xuat tu kho fact_card khi RAG_ENABLED=true va co topic",

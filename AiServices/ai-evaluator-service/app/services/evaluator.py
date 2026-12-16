@@ -13,6 +13,7 @@ from app.schemas import ArgumentEvaluationRequest, ArgumentEvaluationResult, Cri
 from app.services.json_utils import EvaluationParseError, call_llm_with_retry
 from app.services.llm_client import LLMClient, get_llm_client
 from app.services.scoring import SCORING_VERSION_CURRENT, compute_weighted_score
+from app.services.text_guard import guard_texts
 
 logger = logging.getLogger(__name__)
 
@@ -75,6 +76,7 @@ def evaluate_argument(
         build_result_fn=_build_result,
         audit_label="argument",
     )
+    result = guard_texts(result, client, "argument_rewrite")
     if req.delivery_analytics is not None:
         result.delivery_analytics = req.delivery_analytics
     return result

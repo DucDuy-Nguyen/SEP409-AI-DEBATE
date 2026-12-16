@@ -4147,8 +4147,8 @@ namespace SystemService.BLL.Services.Debate.Implementations
                 var weightPreset = session.ScoringPreset;
                 var sortedRounds = session.DebateRounds.OrderBy(r => r.RoundNumber).ToList();
 
-                var proRoundTasks = new List<(DebateRound Round, Task<EvaluateRoundResponse?> Task)>();
-                var conRoundTasks = new List<(DebateRound Round, Task<EvaluateRoundResponse?> Task)>();
+                var proRoundTasks = new List<(DebateRound Round, EvaluateRoundRequest Req, Task<EvaluateRoundResponse?> Task)>();
+                var conRoundTasks = new List<(DebateRound Round, EvaluateRoundRequest Req, Task<EvaluateRoundResponse?> Task)>();
                 using var roundEvalThrottle = new SemaphoreSlim(3, 3);
 
                 async Task<EvaluateRoundResponse?> EvaluateRoundWithRetryAsync(EvaluateRoundRequest req)
@@ -4205,7 +4205,7 @@ namespace SystemService.BLL.Services.Debate.Implementations
                         var proRoundReq = new EvaluateRoundRequest(
                             Motion: motion, Side: "pro", Stage: stageStr, Turns: proTurns, Topic: evidenceTopic,
                             CheckEvidence: isRagEnabled && !IsAiSide(roundArgs, isPro: true), WeightPreset: weightPreset);
-                        proRoundTasks.Add((round, EvaluateRoundWithRetryAsync(proRoundReq)));
+                        proRoundTasks.Add((round, proRoundReq, EvaluateRoundWithRetryAsync(proRoundReq)));
                     }
 
                     // Formulate turns for CON evaluation
@@ -4220,7 +4220,7 @@ namespace SystemService.BLL.Services.Debate.Implementations
                         var conRoundReq = new EvaluateRoundRequest(
                             Motion: motion, Side: "con", Stage: stageStr, Turns: conTurns, Topic: evidenceTopic,
                             CheckEvidence: isRagEnabled && !IsAiSide(roundArgs, isPro: false), WeightPreset: weightPreset);
-                        conRoundTasks.Add((round, EvaluateRoundWithRetryAsync(conRoundReq)));
+                        conRoundTasks.Add((round, conRoundReq, EvaluateRoundWithRetryAsync(conRoundReq)));
                     }
                 }
 
@@ -4242,7 +4242,13 @@ namespace SystemService.BLL.Services.Debate.Implementations
                 var conSessionTask = conRounds.Any()
                     ? _aiEvaluatorClient!.EvaluateSessionAsync(new EvaluateSessionRequest(Motion: motion, Side: "con", Rounds: conRounds, SkippedStages: conSkipped), cancellationToken)
                     : Task.FromResult<EvaluateSessionResponse?>(null);
-                await Task.WhenAll(proSessionTask, conSessionTask);
+                // AI practice with a priority preset: one extra coaching call per learner side, alongside the session call
+                var priorityCriterion = linkedMatch == null ? ScoringPresets.PriorityCriterion(weightPreset) : null;
+                var proCoachTask = CoachPriorityCriterionAsync(sessionId, priorityCriterion, IsLearnerSide(session, isPro: true),
+                    proRoundTasks.Select(x => (x.Req, x.Task.Result)), cancellationToken);
+                var conCoachTask = CoachPriorityCriterionAsync(sessionId, priorityCriterion, IsLearnerSide(session, isPro: false),
+                    conRoundTasks.Select(x => (x.Req, x.Task.Result)), cancellationToken);
+                await Task.WhenAll(proSessionTask, conSessionTask, proCoachTask, conCoachTask);
                 var proSessionRes = proSessionTask.Result;
                 var conSessionRes = conSessionTask.Result;
 
@@ -4271,7 +4277,9 @@ namespace SystemService.BLL.Services.Debate.Implementations
                     ProSession = proSessionRes,
                     ConSession = conSessionRes,
                     ProRounds = proRounds,
-                    ConRounds = conRounds
+                    ConRounds = conRounds,
+                    ProPriorityCoaching = proCoachTask.Result,
+                    ConPriorityCoaching = conCoachTask.Result
                 };
                 string rawJson = JsonSerializer.Serialize(rawData);
 
@@ -4362,6 +4370,57 @@ namespace SystemService.BLL.Services.Debate.Implementations
                 }
                 throw;
             }
+        }
+
+        /// <summary>
+        /// Coaching on the priority criterion for one learner side, on the round where that criterion scored lowest
+        /// (earliest round on a tie). Null when there is no priority, the side is the AI, or the call fails:
+        /// the evaluation itself never fails because of it.
+        /// </summary>
+        private async Task<CoachingResultDto?> CoachPriorityCriterionAsync(
+            int sessionId, string? priorityCriterion, bool isLearnerSide,
+            IEnumerable<(EvaluateRoundRequest Req, EvaluateRoundResponse? Result)> rounds, CancellationToken cancellationToken)
+        {
+            if (priorityCriterion == null || !isLearnerSide) return null;
+            var weakest = rounds
+                .Where(x => x.Result?.Criteria != null)
+                .Select(x => (x.Req, Result: x.Result!, Score: x.Result!.Criteria
+                    .FirstOrDefault(c => string.Equals(c.Name, priorityCriterion, StringComparison.OrdinalIgnoreCase))?.Score))
+                .Where(x => x.Score.HasValue)
+                .OrderBy(x => x.Score)
+                .ThenBy(x => StageNumber(x.Result.Stage))
+                .FirstOrDefault();
+            if (weakest.Req == null) return null;
+
+            try
+            {
+                // Its own time limit: a slow coach call must not hold up the result
+                using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                timeoutCts.CancelAfter(PriorityCoachingTimeout);
+                var res = await _aiEvaluatorClient!.CoachRoundAsync(new RoundCoachingRequest(weakest.Req, weakest.Result), timeoutCts.Token);
+                return res == null ? null : res with { RawModelOutput = null };
+            }
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+            {
+                _logger?.LogWarning(ex, "Priority coaching skipped for session {SessionId} ({Criterion}).", sessionId, priorityCriterion);
+                return null;
+            }
+        }
+
+        private static readonly TimeSpan PriorityCoachingTimeout = TimeSpan.FromSeconds(60);
+
+        private static bool IsLearnerSide(DebateSession session, bool isPro)
+        {
+            return session.Participants.Any(p => p.ParticipantType == ParticipantType.USER && (isPro
+                ? p.Side == DebateSide.PRO || p.Side == DebateSide.Affirmative
+                : p.Side == DebateSide.CON || p.Side == DebateSide.Negative));
+        }
+
+        private static CoachingResultDto? ReadPriorityCoaching(JsonElement root, string property)
+        {
+            if (!root.TryGetProperty(property, out var el) || el.ValueKind != JsonValueKind.Object) return null;
+            try { return JsonSerializer.Deserialize<CoachingResultDto>(el.GetRawText()); }
+            catch (JsonException) { return null; }
         }
 
         private async Task RecordEvaluationFailureAsync(int matchId, Exception ex)
@@ -4522,7 +4581,9 @@ namespace SystemService.BLL.Services.Debate.Implementations
                                 Strengths = proSession.OverallStrengths ?? new(),
                                 Weaknesses = proSession.OverallWeaknesses ?? new(),
                                 Suggestions = proSession.OverallSuggestions ?? new(),
-                                RoundEvaluations = MapRoundDetails(proRounds)
+                                RoundEvaluations = MapRoundDetails(proRounds),
+                                CriteriaSummary = proSession.CriteriaSummary ?? new(),
+                                PriorityCoaching = ReadPriorityCoaching(root, "ProPriorityCoaching")
                             };
                         }
                     }
@@ -4549,7 +4610,9 @@ namespace SystemService.BLL.Services.Debate.Implementations
                                 Strengths = conSession.OverallStrengths ?? new(),
                                 Weaknesses = conSession.OverallWeaknesses ?? new(),
                                 Suggestions = conSession.OverallSuggestions ?? new(),
-                                RoundEvaluations = MapRoundDetails(conRounds)
+                                RoundEvaluations = MapRoundDetails(conRounds),
+                                CriteriaSummary = conSession.CriteriaSummary ?? new(),
+                                PriorityCoaching = ReadPriorityCoaching(root, "ConPriorityCoaching")
                             };
                         }
                     }

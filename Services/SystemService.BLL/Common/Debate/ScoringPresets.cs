@@ -20,6 +20,15 @@ namespace SystemService.BLL.Common.Debate
 
         public const string InvalidMessage = "Kiểu tính điểm không hợp lệ. Chọn một trong: balanced, logic, evidence, persuasion.";
 
+        /// <summary>Evaluator criterion name the preset favours (Logic, Evidence, Persuasiveness); null for balanced or unknown.</summary>
+        public static string? PriorityCriterion(string? preset) => Normalize(preset) switch
+        {
+            Logic => "Logic",
+            Evidence => "Evidence",
+            Persuasion => "Persuasiveness",
+            _ => null
+        };
+
         /// <summary>The preset code in lower case, Balanced when empty, null when unknown.</summary>
         public static string? Normalize(string? value)
         {

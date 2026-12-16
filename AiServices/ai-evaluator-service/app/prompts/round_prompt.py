@@ -40,6 +40,7 @@ reference_turns (2026-11, muc 3.17): tuy chon, cac luot cua round truoc de doi c
 user prompt y het nhu truoc (tuong thich nguoc); khoi luat _REFERENCE_RULES chi co khi co reference_turns.
 """
 from app.prompts.evaluator_prompt import ArgumentContext, GRADING_TIERS, _rubric_as_text, _rubric_for_context
+from app.prompts.output_language import OUTPUT_LANGUAGE_RULES, ROUND_TONE_RULES
 from app.schemas import DebateSide, RoundEvaluationRequest, TurnSpeaker
 
 STAGE_LABEL = {
@@ -150,6 +151,10 @@ khong can ban tinh hay chot.
 - KHONG so sanh voi "bai mau chuan" co dinh — tranh bien la kich ban MO.
 - Danh gia CA ROUND, khong chi luot noi cuoi cung.
 {reference_rules}
+{OUTPUT_LANGUAGE_RULES}
+
+{ROUND_TONE_RULES}
+
 [OUTPUT - CHI tra ve JSON hop le, khong them text nao khac ngoai JSON]
 {{
   "criteria": [

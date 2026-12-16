@@ -102,6 +102,7 @@ khi co du lieu validate) chi can them entry vao cac dict override ben duoi.
 """
 from enum import Enum
 
+from app.prompts.output_language import OUTPUT_LANGUAGE_RULES, ROUND_TONE_RULES
 from app.schemas import ArgumentEvaluationRequest
 
 
@@ -254,6 +255,10 @@ diem cao neu di thang vao trong tam va lap luan chat che.
 huong lap luan hop le khac nhau cho cung 1 motion.
 - Neu nguoi tranh bien dua ra lap luan trai voi quan diem pho bien nhung logic van \
 chat che, KHONG duoc tru diem chi vi "khac thuong".
+
+{OUTPUT_LANGUAGE_RULES}
+
+{ROUND_TONE_RULES}
 
 [OUTPUT - CHI tra ve JSON hop le, khong them text nao khac ngoai JSON]
 {{

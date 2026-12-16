@@ -29,7 +29,7 @@ EXPECTED_ROUND_SCORE = 8.0
 # "criteria", khong doc tu JSON.
 VALID_ROUND_PAYLOAD = {
     "criteria": VALID_CRITERIA,
-    "consistency_note": "Learner giu vung lap truong Pro xuyen suot round, khong bi lung lay.",
+    "consistency_note": "Ban giu vung lap truong phe Ung ho xuyen suot round, khong bi lung lay.",
     "strengths": ["Nhat quan lap truong"],
     "weaknesses": ["Thieu bang chung o luot 2"],
     "suggestions": ["Them so lieu cho luot phan bien tiep theo"],

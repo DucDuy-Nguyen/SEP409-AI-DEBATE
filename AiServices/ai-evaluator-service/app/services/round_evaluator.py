@@ -19,6 +19,7 @@ from app.schemas import CriterionScore, RoundEvaluationRequest, RoundEvaluationR
 from app.services.json_utils import EvaluationParseError, call_llm_with_retry
 from app.services.llm_client import LLMClient, get_llm_client
 from app.services.scoring import SCORING_VERSION_CURRENT, compute_weighted_score
+from app.services.text_guard import guard_texts
 
 logger = logging.getLogger(__name__)
 
@@ -68,10 +69,11 @@ def evaluate_round(
 
     system_prompt, user_prompt = build_round_evaluation_prompt(req)
 
-    return call_llm_with_retry(
+    result = call_llm_with_retry(
         generate_fn=lambda up: client.generate(system_prompt, up),
         system_prompt=system_prompt,
         user_prompt=user_prompt,
         build_result_fn=lambda parsed, raw: _build_round_result(parsed, raw, req.stage, req.weight_preset),
         audit_label="round",
     )
+    return guard_texts(result, client, "round_rewrite")

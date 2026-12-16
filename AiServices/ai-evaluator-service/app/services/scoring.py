@@ -23,6 +23,7 @@ from app.services.json_utils import EvaluationParseError
 __all__ = [
     "SCORING_VERSION_CURRENT",
     "SCORING_VERSION_LEGACY",
+    "PRIORITY_CRITERION",
     "WEIGHT_PRESETS",
     "compute_weighted_score",
 ]
@@ -38,6 +39,9 @@ WEIGHT_PRESETS: dict[str, dict[str, float]] = {
     "evidence": {"Logic": 0.20, "Evidence": 0.40, "Relevance": 0.20, "Structure": 0.20, "Persuasiveness": 0.0},
     "persuasion": {"Logic": 0.20, "Evidence": 0.20, "Relevance": 0.20, "Structure": 0.10, "Persuasiveness": 0.30},
 }
+
+# Tieu chi learner uu tien theo preset (balanced: khong uu tien). Coaching giai thich ky hon cho tieu chi nay.
+PRIORITY_CRITERION: dict[str, str] = {"logic": "Logic", "evidence": "Evidence", "persuasion": "Persuasiveness"}
 
 assert set(WEIGHT_PRESETS) == set(get_args(WeightPreset)), "WEIGHT_PRESETS phai khop WeightPreset"
 for _name, _weights in WEIGHT_PRESETS.items():

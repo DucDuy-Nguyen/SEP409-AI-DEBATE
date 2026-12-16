@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using SystemService.BLL.Common.Debate;
 using SystemService.BLL.DTOs.AI;
 using SystemService.BLL.DTOs.Debate;
 using SystemService.BLL.Services.AI.Interfaces;
@@ -190,6 +191,140 @@ namespace SystemService.Tests.Debate
             var json = JsonSerializer.Serialize(client.RoundRequests.First());
             if (expected == null) Assert.DoesNotContain("weight_preset", json);
             else Assert.Contains($"\"weight_preset\":\"{expected}\"", json);
+        }
+
+        [Fact]
+        public async Task PriorityPreset_CoachesTheLearnerOnTheRoundWhereThatCriterionIsLowest()
+        {
+            int sessionId = await SeedAiSessionAsync("Education", userSide: DebateSide.PRO);
+            SetPreset(sessionId, "evidence");
+            var client = new FakeEvaluatorClient { EvidenceScoreByStage = stage => stage == "rebuttal" ? 1 : 3 };
+
+            var result = ApiResponseAssert.Succeeds(await _harness.NewService(client).EvaluateSessionAsync(UserA, sessionId));
+
+            // Only the learner side, one call, on the rebuttal round where Evidence scored lowest
+            var coach = Assert.Single(client.CoachRequests);
+            Assert.Equal(("pro", "rebuttal", "rebuttal"), (coach.Request.Side, coach.Request.Stage, coach.Evaluation.Stage));
+            Assert.Contains("\"weight_preset\":\"evidence\"", JsonSerializer.Serialize(coach));
+            var pro = result.ProEvaluation!.PriorityCoaching!;
+            Assert.Equal("Evidence", pro.PriorityCriterion);
+            Assert.Equal("bai tap", pro.FocusCriteria[0].PriorityDetail!.Drill);
+            Assert.Null(pro.RawModelOutput);  // raw LLM output is neither stored nor returned
+            Assert.Null(result.ConEvaluation!.PriorityCoaching);
+
+            // Read back from the stored judgement
+            var again = ApiResponseAssert.Succeeds(await _harness.NewService(new FakeEvaluatorClient()).GetSessionEvaluationAsync(UserA, sessionId));
+            Assert.Equal("bai tap", again.ProEvaluation!.PriorityCoaching!.FocusCriteria[0].PriorityDetail!.Drill);
+        }
+
+        [Theory]
+        [InlineData(null)]
+        [InlineData("balanced")]
+        public async Task NoPriorityPreset_MakesNoCoachingCall(string? preset)
+        {
+            int sessionId = await SeedAiSessionAsync("Education", userSide: DebateSide.CON);
+            SetPreset(sessionId, preset);
+            var client = new FakeEvaluatorClient();
+
+            var result = ApiResponseAssert.Succeeds(await _harness.NewService(client).EvaluateSessionAsync(UserA, sessionId));
+
+            Assert.Empty(client.CoachRequests);
+            Assert.Null(result.ProEvaluation!.PriorityCoaching);
+            Assert.Null(result.ConEvaluation!.PriorityCoaching);
+        }
+
+        [Fact]
+        public async Task PriorityCoachingFailure_DoesNotFailTheEvaluation()
+        {
+            int sessionId = await SeedAiSessionAsync("Education", userSide: DebateSide.CON);
+            SetPreset(sessionId, "evidence");
+            var client = new FakeEvaluatorClient { FailCoach = true };
+
+            var result = ApiResponseAssert.Succeeds(await _harness.NewService(client).EvaluateSessionAsync(UserA, sessionId));
+
+            Assert.Equal("con", Assert.Single(client.CoachRequests).Request.Side);
+            Assert.Null(result.ConEvaluation!.PriorityCoaching);
+        }
+
+        [Fact]
+        public async Task PriorityCriterionMissingFromTheRounds_MakesNoCoachingCall()
+        {
+            // The fake grades only Evidence, so a Logic priority finds no round to coach on
+            int sessionId = await SeedAiSessionAsync("Education", userSide: DebateSide.PRO);
+            SetPreset(sessionId, "logic");
+            var client = new FakeEvaluatorClient();
+
+            ApiResponseAssert.Succeeds(await _harness.NewService(client).EvaluateSessionAsync(UserA, sessionId));
+
+            Assert.Empty(client.CoachRequests);
+        }
+
+        [Theory]
+        [InlineData("logic", "Logic")]
+        [InlineData("EVIDENCE", "Evidence")]
+        [InlineData("persuasion", "Persuasiveness")]
+        [InlineData("balanced", null)]
+        [InlineData(null, null)]
+        [InlineData("unknown", null)]
+        public void PriorityCriterion_MapsThePreset(string? preset, string? expected)
+        {
+            Assert.Equal(expected, ScoringPresets.PriorityCriterion(preset));
+        }
+
+        [Fact]
+        public void PythonCoachingResult_WithPriorityDetail_Deserializes()
+        {
+            var res = JsonSerializer.Deserialize<CoachingResultDto>(
+                """{"focus_criteria":[{"name":"Logic","current_score":4,"diagnosis":"d","methods":["a"],"application":"x","priority_detail":{"where_to_fix":"w","drill":"r","checklist":["c1","c2"]}},{"name":"Evidence","current_score":2,"diagnosis":"d","methods":["a"],"application":"x","priority_detail":null}],"idea_development":{"core_claim":"c","directions":["h"]},"priority_criterion":"Logic"}""")!;
+
+            Assert.Equal("Logic", res.PriorityCriterion);
+            Assert.Equal(new[] { "c1", "c2" }, res.FocusCriteria[0].PriorityDetail!.Checklist);
+            Assert.Null(res.FocusCriteria[1].PriorityDetail);
+        }
+
+        private void SetPreset(int sessionId, string? preset)
+        {
+            using var context = _harness.CreateContext();
+            context.DebateSessions.Single(s => s.DebateSessionId == sessionId).ScoringPreset = preset;
+            context.SaveChanges();
+        }
+
+        [Fact]
+        public async Task CriteriaSummary_IsReturnedPerSide_AndReadBackFromTheStoredJudgement()
+        {
+            int sessionId = await SeedAiSessionAsync("Education", userSide: DebateSide.PRO);
+            var client = new FakeEvaluatorClient { WithCriteriaSummary = true };
+
+            var result = ApiResponseAssert.Succeeds(await _harness.NewService(client).EvaluateSessionAsync(UserA, sessionId));
+            var again = ApiResponseAssert.Succeeds(await _harness.NewService(new FakeEvaluatorClient()).GetSessionEvaluationAsync(UserA, sessionId));
+
+            foreach (var r in new[] { result, again })
+            {
+                var pro = Assert.Single(r.ProEvaluation!.CriteriaSummary);
+                Assert.Equal(("Logic", 2.7m, "pro logic"), (pro.Name, pro.Score, pro.Note));
+                Assert.Equal("con logic", Assert.Single(r.ConEvaluation!.CriteriaSummary).Note);
+            }
+        }
+
+        [Fact]
+        public async Task NoCriteriaSummary_GivesAnEmptyList()
+        {
+            int sessionId = await SeedAiSessionAsync("Education");
+
+            var result = ApiResponseAssert.Succeeds(await _harness.NewService(new FakeEvaluatorClient()).EvaluateSessionAsync(UserA, sessionId));
+
+            Assert.Empty(result.ProEvaluation!.CriteriaSummary);
+            Assert.Empty(result.ConEvaluation!.CriteriaSummary);
+        }
+
+        [Fact]
+        public void PythonSessionResponse_WithCriteriaSummary_Deserializes()
+        {
+            var res = JsonSerializer.Deserialize<EvaluateSessionResponse>(
+                """{"overall_score":6.0,"stage_breakdown":{},"progress_trend":"t","overall_strengths":[],"overall_weaknesses":[],"overall_suggestions":[],"criteria_summary":[{"name":"Evidence","score":2.0,"note":"Bạn thiếu số liệu."}]}""")!;
+
+            var c = Assert.Single(res.CriteriaSummary!);
+            Assert.Equal(("Evidence", 2.0m, "Bạn thiếu số liệu."), (c.Name, c.Score, c.Note));
         }
 
         [Fact]
@@ -546,7 +681,7 @@ namespace SystemService.Tests.Debate
                             Error: "TimeoutError: verify qua 20 s", Version: "v4_detail_conflict"))
                     };
                 }
-                return new EvaluateRoundResponse(req.Stage, RoundScore, new() { new CriterionScoreDto("Evidence", 3, "r") }, "note",
+                return new EvaluateRoundResponse(req.Stage, RoundScore, new() { new CriterionScoreDto("Evidence", EvidenceScoreByStage(req.Stage), "r") }, "note",
                     new(), new(), new(),
                     EvidenceChecks: checks,
                     EvidenceScoreBefore: WithEvidence ? 4 : null,
@@ -565,10 +700,18 @@ namespace SystemService.Tests.Debate
                 var skipped = req.SkippedStages ?? new();
                 var overall = Math.Round(req.Rounds.Sum(r => r.RoundScore) / (req.Rounds.Count + skipped.Count), 2);
                 return new EvaluateSessionResponse(overall, req.Rounds.ToDictionary(r => r.Stage, r => r.RoundScore), "trend",
-                    new(), new(), new(), SkippedStages: skipped);
+                    new(), new(), new(), SkippedStages: skipped,
+                    CriteriaSummary: WithCriteriaSummary ? new() { new CriterionSummaryDto("Logic", 2.7m, $"{req.Side} logic") } : null);
             }
 
             public bool SessionReturnsNull { get; init; }
+            public bool WithCriteriaSummary { get; init; }
+
+            /// <summary>Evidence score of each round this fake returns (3 by default).</summary>
+            public Func<string, int> EvidenceScoreByStage { get; init; } = _ => 3;
+            public bool FailCoach { get; init; }
+            public ConcurrentQueue<RoundCoachingRequest> CoachRequestQueue { get; } = new();
+            public List<RoundCoachingRequest> CoachRequests => CoachRequestQueue.ToList();
 
             /// <summary>round_score of every round this fake returns.</summary>
             public const decimal RoundScore = 7.0m;
@@ -585,7 +728,17 @@ namespace SystemService.Tests.Debate
 
             public Task<EvaluateArgumentResponse?> EvaluateArgumentAsync(EvaluateArgumentRequest req, CancellationToken ct = default) => throw new NotSupportedException();
             public Task<CoachingResultDto?> CoachArgumentAsync(ArgumentCoachingRequest req, CancellationToken ct = default) => throw new NotSupportedException();
-            public Task<CoachingResultDto?> CoachRoundAsync(RoundCoachingRequest req, CancellationToken ct = default) => throw new NotSupportedException();
+            public Task<CoachingResultDto?> CoachRoundAsync(RoundCoachingRequest req, CancellationToken ct = default)
+            {
+                CoachRequestQueue.Enqueue(req);
+                if (FailCoach) throw new HttpRequestException("AI Evaluator returned 502");
+                var detail = new PriorityDetailDto("doan mo dau", "bai tap", new() { "cau 1", "cau 2" });
+                return Task.FromResult<CoachingResultDto?>(new CoachingResultDto(
+                    new() { new CriterionCoachingDto("Evidence", 1, "chan doan", new() { "m1", "m2", "m3" }, "ap dung", detail) },
+                    new IdeaDevelopmentDto("y chinh", new() { "huong 1" }),
+                    RawModelOutput: "raw llm output",
+                    PriorityCriterion: "Evidence"));
+            }
         }
     }
 }

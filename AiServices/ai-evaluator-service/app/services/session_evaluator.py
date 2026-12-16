@@ -13,10 +13,11 @@ overall_score, khong xuat hien trong stage_breakdown. Khong truyen thi diem va p
 import logging
 
 from app.config import Settings, get_settings
-from app.prompts.session_prompt import build_session_evaluation_prompt
-from app.schemas import DebateStage, SessionEvaluationRequest, SessionEvaluationResult
+from app.prompts.session_prompt import build_session_evaluation_prompt, criterion_averages
+from app.schemas import CriterionSummary, DebateStage, SessionEvaluationRequest, SessionEvaluationResult
 from app.services.json_utils import EvaluationParseError, call_llm_with_retry
 from app.services.llm_client import LLMClient, get_llm_client
+from app.services.text_guard import guard_texts
 
 logger = logging.getLogger(__name__)
 
@@ -37,6 +38,22 @@ def _compute_overall_score(req: SessionEvaluationRequest) -> float:
     return round(sum(scores) / (len(scores) + len(req.skipped_stages)), 2)
 
 
+def _criteria_summary(raw, averages: dict[str, float]) -> list[CriterionSummary]:
+    """criteria_summary cua LLM, diem lay tu code, theo thu tu RUBRIC. Chi giu tieu chi co ten dung va note khong rong;
+    tieu chi thieu thi FE hien nhan xet tung vong cho rieng tieu chi do. Khong bao gio lam hong bao cao Session."""
+    if not averages:
+        return []
+    notes = {}
+    for item in raw if isinstance(raw, list) else []:
+        if isinstance(item, dict) and isinstance(item.get("name"), str) and isinstance(item.get("note"), str) \
+                and item["note"].strip():
+            notes.setdefault(item.get("name"), item["note"].strip())
+    missing = [name for name in averages if name not in notes]
+    if missing:
+        logger.warning("criteria_summary thieu %s (LLM tra %s)", missing, sorted(map(str, notes)))
+    return [CriterionSummary(name=name, score=score, note=notes[name]) for name, score in averages.items() if name in notes]
+
+
 def _build_session_result(
     parsed: dict,
     raw_text: str,
@@ -44,6 +61,7 @@ def _build_session_result(
     stage_breakdown: dict[str, float],
     scoring_version: str,
     skipped_stages: list[DebateStage],
+    averages: dict[str, float] | None = None,
 ) -> SessionEvaluationResult:
     progress_trend = parsed.get("progress_trend")
     if not progress_trend:
@@ -57,6 +75,7 @@ def _build_session_result(
         overall_strengths=parsed.get("overall_strengths", []),
         overall_weaknesses=parsed.get("overall_weaknesses", []),
         overall_suggestions=parsed.get("overall_suggestions", []),
+        criteria_summary=_criteria_summary(parsed.get("criteria_summary"), averages or {}),
         raw_model_output=raw_text,
         scoring_version=scoring_version,
     )
@@ -73,14 +92,17 @@ def evaluate_session(
     overall_score = _compute_overall_score(req)
     stage_breakdown = _compute_stage_breakdown(req)
 
+    averages = criterion_averages(req)
     system_prompt, user_prompt = build_session_evaluation_prompt(req)
 
-    return call_llm_with_retry(
+    result = call_llm_with_retry(
         generate_fn=lambda up: client.generate(system_prompt, up),
         system_prompt=system_prompt,
         user_prompt=user_prompt,
         build_result_fn=lambda parsed, raw: _build_session_result(
-            parsed, raw, overall_score, stage_breakdown, req.rounds[0].scoring_version, req.skipped_stages
+            parsed, raw, overall_score, stage_breakdown, req.rounds[0].scoring_version, req.skipped_stages, averages
         ),
         audit_label="session",
     )
+    tone = {("criteria_summary", i, "note"): c.score for i, c in enumerate(result.criteria_summary)}
+    return guard_texts(result, client, "session_rewrite", tone)

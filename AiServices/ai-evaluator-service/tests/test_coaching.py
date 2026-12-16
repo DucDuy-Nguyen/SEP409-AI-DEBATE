@@ -77,9 +77,9 @@ def _payload(names: list[str]) -> dict:
             {
                 "name": name,
                 "current_score": 5,  # so LLM tu bia — PHAI bi bo qua
-                "diagnosis": f"Van de {name}.",
+                "diagnosis": f"Van de tieu chi {CRITERIA_NAMES.index(name) + 1}.",
                 "methods": ["Phuong phap 1", "Phuong phap 2"],
-                "application": f"Ap dung cho {name}.",
+                "application": f"Ap dung cho tieu chi {CRITERIA_NAMES.index(name) + 1}.",
             }
             for name in names
         ],

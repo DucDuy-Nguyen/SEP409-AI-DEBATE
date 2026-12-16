@@ -24,6 +24,7 @@ from app.prompts.evaluator_prompt import (
     build_user_prompt,
     infer_argument_context,
 )
+from app.prompts.output_language import OUTPUT_LANGUAGE_RULES
 from app.prompts.round_prompt import build_round_user_prompt, infer_round_context
 from app.schemas import ArgumentCoachingRequest, CriterionScore, RoundCoachingRequest
 
@@ -98,6 +99,8 @@ de learner TU viet.
 - KHONG cham lai, KHONG ban ve diem so — diem da duoc chot o buoc cham.
 - Bam sat noi dung learner THUC SU da viet, KHONG gan cho learner y ho khong noi.
 
+{OUTPUT_LANGUAGE_RULES}
+
 [OUTPUT - CHỈ trả về JSON hợp lệ, TOÀN BỘ giá trị viết bằng TIẾNG VIỆT CÓ DẤU, không thêm text nào khác ngoài JSON]
 {{
   "focus_criteria": [
@@ -132,6 +135,7 @@ def _build_coaching_user_prompt(
     weaknesses: list[str],
     focus_names: list[str],
     retrieved_facts: list | None = None,
+    priority_name: str | None = None,
 ) -> str:
     """original_text la phan bai goc dung lai DUNG nhu luc cham (KHONG dua
     raw_model_output vao)."""
@@ -145,15 +149,31 @@ def _build_coaching_user_prompt(
         + f"\nDiem yeu: {weaknesses_text}",
         "[TIEU CHI CAN GOI Y - dung va du, dung thu tu]\n" + ", ".join(focus_names),
     ]
+    if priority_name:
+        parts.append(_priority_block(priority_name))
     if retrieved_facts:
         parts.append(_format_verified_evidence_block(retrieved_facts))
     return "\n\n".join(parts)
+
+
+def _priority_block(priority_name: str) -> str:
+    """Learner chon uu tien 1 tieu chi (preset) -> tieu chi do dung dau danh sach va duoc giai thich ky hon."""
+    return (
+        f"[TIEU CHI UU TIEN] {priority_name}\n"
+        "Learner da chon uu tien luyen tieu chi nay. RIENG tieu chi nay (dung dau danh sach):\n"
+        '- "methods": 3-4 ky thuat cu the thay vi 2-3.\n'
+        '- Them field "priority_detail": {"where_to_fix": "<chi ra doan/cau cu the trong bai can cai thien va dang '
+        'thieu gi — KHONG viet lai thay learner>", "drill": "<1 bai tap ngan learner tu luyen truoc luot/phien sau>", '
+        '"checklist": ["<3-4 cau hoi learner tu kiem tra truoc khi noi>"]}.\n'
+        'Cac tieu chi khac KHONG co "priority_detail".'
+    )
 
 
 def build_coaching_prompt(
     req: ArgumentCoachingRequest,
     focus_names: list[str],
     retrieved_facts: list | None = None,
+    priority_name: str | None = None,
 ) -> tuple[str, str]:
     """Argument-level. Tra ve (system_prompt, user_prompt). Mo ta tieu chi dung
     theo ArgumentContext suy ra tu req.request (co/khong opponent_argument_text)."""
@@ -168,6 +188,7 @@ def build_coaching_prompt(
         evaluation.weaknesses,
         focus_names,
         retrieved_facts=retrieved_facts,
+        priority_name=priority_name,
     )
     return (
         _build_coaching_system_prompt(rubric_text, _ARGUMENT_SUBJECT, has_verified_evidence=bool(retrieved_facts)),
@@ -179,6 +200,7 @@ def build_round_coaching_prompt(
     req: RoundCoachingRequest,
     focus_names: list[str],
     retrieved_facts: list | None = None,
+    priority_name: str | None = None,
 ) -> tuple[str, str]:
     """Round-level. Context suy tu req.request.turns (co/khong luot OPPONENT) —
     tai su dung infer_round_context cua round_prompt.py."""
@@ -193,6 +215,7 @@ def build_round_coaching_prompt(
         evaluation.weaknesses,
         focus_names,
         retrieved_facts=retrieved_facts,
+        priority_name=priority_name,
     )
     system_prompt = _build_coaching_system_prompt(
         rubric_text,

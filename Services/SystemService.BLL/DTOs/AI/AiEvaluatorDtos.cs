@@ -134,7 +134,23 @@ namespace SystemService.BLL.DTOs.AI
         [property: JsonPropertyName("overall_suggestions")] List<string> OverallSuggestions,
         [property: JsonPropertyName("raw_model_output")] string? RawModelOutput = null,
         // Stages counted 0 in overall_score; judgements stored before this field have none
-        [property: JsonPropertyName("skipped_stages"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] List<string>? SkippedStages = null
+        [property: JsonPropertyName("skipped_stages"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] List<string>? SkippedStages = null,
+        // One line per criterion for the whole session, matching its average score; empty or absent -> show each round's note
+        [property: JsonPropertyName("criteria_summary"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] List<CriterionSummaryDto>? CriteriaSummary = null
+    );
+
+    // Score: average /5 over the rounds the side spoke in (1 decimal), computed by the evaluator, not the LLM
+    public record CriterionSummaryDto(
+        [property: JsonPropertyName("name")] string Name,
+        [property: JsonPropertyName("score")] decimal Score,
+        [property: JsonPropertyName("note")] string Note
+    );
+
+    // Extra advice on the criterion the learner prioritised (AI practice score preset)
+    public record PriorityDetailDto(
+        [property: JsonPropertyName("where_to_fix")] string WhereToFix,
+        [property: JsonPropertyName("drill")] string Drill,
+        [property: JsonPropertyName("checklist")] List<string> Checklist
     );
 
     public record CriterionCoachingDto(
@@ -142,7 +158,9 @@ namespace SystemService.BLL.DTOs.AI
         [property: JsonPropertyName("current_score")] int CurrentScore,
         [property: JsonPropertyName("diagnosis")] string Diagnosis,
         [property: JsonPropertyName("methods")] List<string> Methods,
-        [property: JsonPropertyName("application")] string Application
+        [property: JsonPropertyName("application")] string Application,
+        // Only on the prioritised criterion, which always comes first
+        [property: JsonPropertyName("priority_detail"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PriorityDetailDto? PriorityDetail = null
     );
 
     public record IdeaDevelopmentDto(
@@ -155,12 +173,16 @@ namespace SystemService.BLL.DTOs.AI
         [property: JsonPropertyName("focus_criteria")] List<CriterionCoachingDto> FocusCriteria,
         [property: JsonPropertyName("idea_development")] IdeaDevelopmentDto IdeaDevelopment,
         [property: JsonPropertyName("raw_model_output")] string? RawModelOutput = null,
-        [property: JsonPropertyName("suggested_evidence"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] List<EvidenceCitationDto>? SuggestedEvidence = null
+        [property: JsonPropertyName("suggested_evidence"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] List<EvidenceCitationDto>? SuggestedEvidence = null,
+        // Logic | Evidence | Persuasiveness when the session has a priority preset, else null
+        [property: JsonPropertyName("priority_criterion"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? PriorityCriterion = null
     );
 
     public record ArgumentCoachingRequest(
         [property: JsonPropertyName("request")] EvaluateArgumentRequest Request,
-        [property: JsonPropertyName("evaluation")] EvaluateArgumentResponse Evaluation
+        [property: JsonPropertyName("evaluation")] EvaluateArgumentResponse Evaluation,
+        // Score preset of the AI practice session; null lets the evaluator use balanced (no priority criterion)
+        [property: JsonPropertyName("weight_preset"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? WeightPreset = null
     );
 
     public record RoundCoachingRequest(

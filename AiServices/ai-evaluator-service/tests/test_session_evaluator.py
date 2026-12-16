@@ -19,7 +19,7 @@ from app.services.llm_client import LLMClient
 from app.services.session_evaluator import EvaluationParseError, evaluate_session
 
 VALID_SESSION_PAYLOAD = {
-    "progress_trend": "Learner cai thien ro ret tu Opening sang Rebuttal, nhung giam nhe o Closing.",
+    "progress_trend": "Ban cai thien ro ret tu Mo dau sang Phan bien, nhung giam nhe o Ket luan.",
     "overall_strengths": ["Nhat quan lap truong xuyen suot phien"],
     "overall_weaknesses": ["Thieu bang chung o hau het cac round"],
     "overall_suggestions": ["Tap trung them so lieu cu the cho lan luyen tap sau"],

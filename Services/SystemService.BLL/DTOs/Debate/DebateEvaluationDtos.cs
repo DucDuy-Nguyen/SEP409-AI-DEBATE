@@ -38,6 +38,12 @@ namespace SystemService.BLL.DTOs.Debate
         public List<string> Weaknesses { get; set; } = new();
         public List<string> Suggestions { get; set; } = new();
         public List<RoundEvaluationDetailDto> RoundEvaluations { get; set; } = new();
+        // Per criterion for the whole session (average score + note). Empty for judgements stored before it, or when the
+        // evaluator could not write it: then show each round's note instead.
+        public List<CriterionSummaryDto> CriteriaSummary { get; set; } = new();
+        // AI practice with a priority preset: detailed advice on that criterion, from the round where it scored lowest.
+        // Null for balanced, the AI side, competition / p2p sessions and judgements stored before this field.
+        public CoachingResultDto? PriorityCoaching { get; set; }
     }
 
     public class RoundEvaluationDetailDto
