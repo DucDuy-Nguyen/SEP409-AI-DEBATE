@@ -13,7 +13,7 @@ from dataclasses import dataclass
 
 from app.core.config import Settings
 # Enum dinh nghia o models (dung chung cho cot DB); import lai de noi khac chi can import tu day.
-from app.opponent.models import DebateSide, RoundType, Speaker, TurnMode  # noqa: F401
+from app.opponent.models import DebateSide, OpponentDifficulty, RoundType, Speaker, TurnMode  # noqa: F401
 
 
 @dataclass(frozen=True)
@@ -65,12 +65,29 @@ def turn_mode(turn_index: int, ai_side: DebateSide) -> TurnMode:
     return TurnMode.REBUTTAL if spec.round_type == RoundType.REBUTTAL else TurnMode.CLOSING
 
 
-def target_words(round_type: RoundType, settings: Settings) -> int:
-    """Do dai muc tieu (so tu) — TURN_TARGET_WORDS_* trong Settings."""
+def target_words(round_type: RoundType, settings: Settings, difficulty: OpponentDifficulty | None = None) -> int:
+    """Do dai muc tieu (so tu) — TURN_TARGET_WORDS_* trong Settings; do kho DE: TURN_EASY_TARGET_WORDS_*."""
+    if difficulty == OpponentDifficulty.EASY:
+        return {
+            RoundType.OPENING: settings.turn_easy_target_words_opening,
+            RoundType.REBUTTAL: settings.turn_easy_target_words_rebuttal,
+            RoundType.CLOSING: settings.turn_easy_target_words_closing,
+        }[round_type]
     return {
         RoundType.OPENING: settings.turn_target_words_opening,
         RoundType.REBUTTAL: settings.turn_target_words_rebuttal,
         RoundType.CLOSING: settings.turn_target_words_closing,
+    }[round_type]
+
+
+def max_words(round_type: RoundType, settings: Settings, difficulty: OpponentDifficulty | None) -> int | None:
+    """Tran cung so tu cua bai noi AI: CHI do kho DE (TURN_EASY_MAX_WORDS_*), cac do kho khac None."""
+    if difficulty != OpponentDifficulty.EASY:
+        return None
+    return {
+        RoundType.OPENING: settings.turn_easy_max_words_opening,
+        RoundType.REBUTTAL: settings.turn_easy_max_words_rebuttal,
+        RoundType.CLOSING: settings.turn_easy_max_words_closing,
     }[round_type]
 
 

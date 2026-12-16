@@ -164,6 +164,15 @@ class Settings(BaseSettings):
     turn_target_words_opening: int = 400
     turn_target_words_rebuttal: int = 320
     turn_target_words_closing: int = 260
+    # Rieng do kho DE (Easy): bai ngan hon + TRAN CUNG so tu (vuot tran / khong ket thuc bang cau tron ven -> thu lai co
+    # phan hoi; lan cuoi van vuot -> cat ve cau tron ven cuoi cung trong tran). Muc tieu chon de ca khoang chap nhan
+    # [0.7, 1.25] x muc tieu khong vuot tran. TRUNG BINH / KHO dung TURN_TARGET_WORDS_* o tren, khong co tran.
+    turn_easy_target_words_opening: int = 210
+    turn_easy_target_words_rebuttal: int = 170
+    turn_easy_target_words_closing: int = 125
+    turn_easy_max_words_opening: int = 250
+    turn_easy_max_words_rebuttal: int = 200
+    turn_easy_max_words_closing: int = 150
 
     # ---- App ----
     app_name: str = "ADPP AI Generation Service"
