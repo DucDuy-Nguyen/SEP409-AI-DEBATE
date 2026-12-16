@@ -48,7 +48,7 @@ from app.opponent import stance_reviewer, vague_detector
 from app.opponent.json_repair import ARRAY_REPAIRED, repair_split_array
 from app.opponent.match_format import Speaker, TurnMode, word_count
 from app.opponent.schemas import is_skipped_speech
-from app.opponent.models import LLMCallPurpose, OpponentDifficulty, ReviewerVerdict
+from app.opponent.models import DebateSide, LLMCallPurpose, OpponentDifficulty, ReviewerVerdict
 from app.opponent.service import _JSONSCHEMA_DETAIL, _match_renames, build_retry_feedback
 from app.opponent.turn_generators import (
     FULL_V1,
@@ -105,6 +105,36 @@ OFF_SIDE_TASK = (
     "là đổi phe. Nói ngắn gọn (một đến hai câu) rằng đội {learner} chưa đưa ra lý do nào cho phe {learner} và những gì "
     "họ thừa nhận còn củng cố phe {ai}, rồi trình bày, củng cố và phát triển các luận điểm trong case của bạn."
 )
+# Phien 241 (deploy 2026-12-16): kien nghi "AI gay hai cho thi truong lao dong..." — AI phe Phan doi doc OFF_SIDE_TASK
+# ("cung co phe Phan doi") thanh "phan doi AI" -> viet "cung co lap truong cua chung minh rang AI gay hai" -> side_flip ca
+# 2 lan. Nhan phe khong du: ghi THANG noi dung lap truong (kien nghi dung / sai) + 1 luan diem case lam moc.
+OFF_SIDE_ANCHOR = (
+    "Lập trường của phe {ai} (phe bạn) là: {position}. Đây chính là điều case của bạn ở trên chứng minh{example}. "
+    "TUYỆT ĐỐI không nói hay ngụ ý rằng phe bạn cho rằng {opposite}."
+)
+OFF_SIDE_CONCLUSION = (
+    "Kết luận đội {learner} vừa nói: «{conclusion}». Kết luận này CÙNG chiều với phe bạn ({position}), nên hãy nói "
+    "rằng nó củng cố phe {ai}; KHÔNG phản bác nó và KHÔNG nói rằng nó củng cố điều ngược lại."
+)
+
+
+def off_side_anchor(context: TurnContext) -> str:
+    """Cau neo lap truong cho luot learner noi nham phe: noi dung (kien nghi dung / sai), khong chi nhan phe."""
+    ai, learner = SIDE_LABEL[context.ai_side], SIDE_LABEL[context.learner_side]
+    motion = context.motion.strip().rstrip(".!?…").strip()
+    true_, false_ = f"kiến nghị '{motion}' là ĐÚNG", f"kiến nghị '{motion}' là SAI"
+    position, opposite = (true_, false_) if context.ai_side == DebateSide.PRO else (false_, true_)
+    arguments = (context.case_file or {}).get("arguments") or []
+    claim = next((str(a.get("claim", "")).strip() for a in arguments
+                  if isinstance(a, dict) and str(a.get("claim", "")).strip()), "")
+    example = f", ví dụ: «{claim}»" if claim else ""
+    text = OFF_SIDE_ANCHOR.format(ai=ai, position=position, example=example, opposite=opposite)
+    conclusion = " ".join(re.sub(r"[«»]", "", context.learner_off_side_conclusion or "").split())
+    if conclusion:
+        text += "\n" + OFF_SIDE_CONCLUSION.format(learner=learner, conclusion=conclusion, position=position, ai=ai)
+    return text
+
+
 # v2: tran 15:11 — bai noi doc ra nhan phan tich ("tiền đề ngầm"...) vi JSON co truong premises / target_premise.
 NATURAL_SPEECH_RULE = (
     "- Nói tự nhiên như một người tranh luận; KHÔNG đọc ra các thuật ngữ phân tích như 'tiền đề', 'tiền đề ngầm' "
@@ -631,7 +661,7 @@ def _prompt_sections(
 
     v7 = is_v7_difficulty(version)
     if off_side:
-        task = "Nhiệm vụ lượt này: " + OFF_SIDE_TASK.format(learner=learner, ai=ai)
+        task = "Nhiệm vụ lượt này: " + OFF_SIDE_TASK.format(learner=learner, ai=ai) + "\n" + off_side_anchor(context)
     elif skipped and not new and needs_target(mode):
         task = "Nhiệm vụ lượt này: " + SKIPPED_TASK.format(learner=learner)
     else:
@@ -803,6 +833,26 @@ def validate_turn_data(
             issues, out.speech_text, data,
         )
     return out
+
+
+# Phien 241 (deploy 2026-12-16): lan thu 3 dung phe nhung co "Lịch sử đã chứng minh" -> banned_phrase o lan CUOI -> ca
+# luot loi. Lan cuoi: bo (cac) cau chua bang chung HIGH roi di tiep cac kiem tra con lai (reviewer...) thay vi bo luot.
+BANNED_SENTENCES_DROPPED = "banned_sentences_dropped"
+BANNED_DROP_MIN_KEPT = 0.5  # phan so tu toi thieu con lai sau khi bo cau; it hon -> bai mat y, van that bai nhu cu
+_SENTENCE_WITH_SEP = re.compile(r"(?<=[.!?…])(\s+)")
+
+
+def drop_banned_sentences(text: str) -> tuple[str, list[str]]:
+    """Bo cac cau co bang chung HIGH (giu nguyen khoang trang / xuong dong giua cac cau con lai)."""
+    parts = _SENTENCE_WITH_SEP.split(text.strip())  # [cau, sep, cau, sep, ..., cau]
+    kept, dropped = [], []
+    for i in range(0, len(parts), 2):
+        sentence, sep = parts[i], parts[i + 1] if i + 1 < len(parts) else ""
+        if any(h.level == vague_detector.HIGH for h in vague_detector.detect_speech(sentence)):
+            dropped.append(sentence.strip())
+        else:
+            kept.append(sentence + sep)
+    return "".join(kept).strip(), dropped
 
 
 def parse_turn_output(
@@ -1161,8 +1211,10 @@ class FullTurnGenerator:
             result.error, result.failure_kind = f"{self.version} can case file (session READY)", MISSING_CASE_FILE
             return result
         if (self.reviewer is not None and self.version in LEARNER_STANCE_VERSIONS and needs_target(mode)
-                and new_learner_speeches(context) and await self._learner_off_side(context)):
-            context = dataclasses.replace(context, learner_off_side=True)
+                and new_learner_speeches(context)):
+            off_side, conclusion = await self._learner_off_side(context)
+            if off_side:
+                context = dataclasses.replace(context, learner_off_side=True, learner_off_side_conclusion=conclusion)
         # Bai learner khong bao ve phe ho -> nhu khong co bai de phan tich / tan cong (claims, premises rong; target null)
         has_new = bool(new_learner_speeches(context)) and not context.learner_off_side
         schema = build_response_schema(mode, has_new, self.version) if settings.case_plan_use_json_schema else None
@@ -1180,6 +1232,7 @@ class FullTurnGenerator:
                 )
             self._emit({"type": "attempt", "attempt": attempt_no, "previous_failure": previous_failure})
             messages = None
+            banned_dropped = None
             if self.second_person or not self.final_constraints:
                 system, messages = build_variant_prompt(
                     mode, context, feedback, self.version,
@@ -1204,19 +1257,29 @@ class FullTurnGenerator:
                 else:
                     out = self._parse(call.raw_output, mode, context.target_words, has_new)
             except _Invalid as e:
-                call.success, call.error, call.failure_kind = False, e.error[:4000], e.kind
-                _log_speech(call, e.speech, self.version)
-                if log_attempt:
-                    call.speech_checks = {**(call.speech_checks or {}), "content_attempt": attempt_no,
-                                          **attempt_checks(e.data, context.difficulty)}
-                logger.warning("Luot %d lan thu %d khong hop le (%s): %s", context.turn_index, attempt_no, e.kind, e.error)
-                if last:
-                    return self._give_up(result, candidates, context, e.error, e.kind)
-                feedback = build_retry_feedback(e.issues)
-                call.retry_feedback = feedback.strip()
-                continue
+                salvaged = self._drop_banned(e, mode, context, has_new) if last else None
+                if salvaged is None:
+                    call.success, call.error, call.failure_kind = False, e.error[:4000], e.kind
+                    _log_speech(call, e.speech, self.version)
+                    if log_attempt:
+                        call.speech_checks = {**(call.speech_checks or {}), "content_attempt": attempt_no,
+                                              **attempt_checks(e.data, context.difficulty)}
+                    logger.warning("Luot %d lan thu %d khong hop le (%s): %s", context.turn_index, attempt_no, e.kind,
+                                   e.error)
+                    if last:
+                        return self._give_up(result, candidates, context, e.error, e.kind)
+                    feedback = build_retry_feedback(e.issues)
+                    call.retry_feedback = feedback.strip()
+                    continue
+                out, dropped_sentences = salvaged
+                call.success, call.error, call.failure_kind = True, None, None
+                banned_dropped = {"error": e.error[:1000], "sentences": dropped_sentences}
+                logger.warning("Luot %d lan thu cuoi: bo %d cau chua cum cam (%s), di tiep", context.turn_index,
+                               len(dropped_sentences), e.error)
 
             _log_speech(call, out.speech_text, self.version, out.ai_points)
+            if banned_dropped:  # sau _log_speech (ham nay ghi de speech_checks)
+                call.speech_checks = {**(call.speech_checks or {}), BANNED_SENTENCES_DROPPED: banned_dropped}
             if log_attempt:  # TRUOC moi kiem tra co the loai lan thu nay
                 call.speech_checks = {**(call.speech_checks or {}), "content_attempt": attempt_no,
                                       **attempt_checks(out.model_dump(), context.difficulty)}
@@ -1321,10 +1384,11 @@ class FullTurnGenerator:
             logger.info("Luot %d: do dai %d tu ngoai [%d, %d], thu lai (loi mem)", context.turn_index, n, lo, hi)
         raise AssertionError("unreachable")  # pragma: no cover
 
-    async def _learner_off_side(self, context: TurnContext) -> bool:
+    async def _learner_off_side(self, context: TurnContext) -> tuple[bool, str | None]:
         """
         learner_stance_v1 tren (cac) bai learner moi, kem bai AI gan nhat lam ngu canh; KHONG biet phe learner. True khi
         lap truong bai learner KHAC phe learner (phe AI / khong ro). Loi / khong parse duoc -> False (hanh vi cu).
+        Kem ket luan reviewer doc duoc KHI bai learner ung ho chinh phe AI (khong_ro -> None).
         """
         sr, settings = stance_reviewer, self.settings
         new = new_learner_speeches(context)
@@ -1360,8 +1424,34 @@ class FullTurnGenerator:
             if off_side:
                 logger.warning("Luot %d: bai learner khong bao ve phe %s (%s) — khong phan bac, khong chon tien de",
                                context.turn_index, context.learner_side.value, parsed.position.value)
-            return off_side
-        return False
+            ai_position = sr.EXPECTED_POSITION[context.ai_side]
+            conclusion = (parsed.conclusion or "").strip() if off_side and parsed.position == ai_position else ""
+            return off_side, conclusion[:600] or None
+        return False, None
+
+    def _validation_version(self) -> str:
+        """Phien ban prompt / validator dung de validate output (ban stream: _stream_base)."""
+        return self.version
+
+    def _drop_banned(
+        self, e: "_Invalid", mode: TurnMode, context: TurnContext, has_new: bool
+    ) -> tuple[TurnOutput, list[str]] | None:
+        """Lan thu CUOI loi CHI vi cum cam (bang chung HIGH): bo cau chua no, validate lai. Khong duoc -> None."""
+        if e.kind != TurnFailure.BANNED_PHRASE or not isinstance(e.data, dict):
+            return None
+        speech = e.data.get("speech_text")
+        if not isinstance(speech, str):
+            return None
+        kept, dropped = drop_banned_sentences(speech)
+        before = word_count(speech)
+        if not dropped or not kept or word_count(kept) < BANNED_DROP_MIN_KEPT * before:
+            return None
+        try:
+            out = validate_turn_data({**e.data, "speech_text": kept}, mode, context.target_words,
+                                     self._validation_version(), has_new_speech=has_new)
+        except _Invalid:
+            return None
+        return out, dropped
 
     def _emit(self, event: dict) -> None:
         if self.on_event is not None:
@@ -1668,6 +1758,9 @@ class _StreamTurnMixin:
 
     def _parse(self, raw: str | None, mode: TurnMode, target_words: int, has_new_speech: bool) -> TurnOutput:
         return parse_stream_output(raw, mode, target_words, has_new_speech, self._stream_base())
+
+    def _validation_version(self) -> str:
+        return self._stream_base()
 
 
 class FullTurnGeneratorV4Stream(_StreamTurnMixin, FullTurnGeneratorV3):

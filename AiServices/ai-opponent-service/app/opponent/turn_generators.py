@@ -132,6 +132,8 @@ class TurnContext:
     # turn_full_v3 / v4: bai learner moi KHONG bao ve phe learner (dong y voi AI, noi nham phe, khong neu ly do) ->
     # khong phan bac, khong chon tien de (FullTurnGenerator._learner_off_side dat)
     learner_off_side: bool = False
+    # Ket luan learner_stance_v1 doc duoc KHI bai learner ung ho chinh phe AI (noi nham phe). None = khong co / khong ro.
+    learner_off_side_conclusion: str | None = None
     # Ganh nang chung minh cua PHE AI (session.burden_pro / burden_con theo ai_side), CHI khi TURN_BURDEN_ENABLED.
     # None = khong dua. Chi turn_full_v4 dung (muc 2.17).
     ai_burden: str | None = None

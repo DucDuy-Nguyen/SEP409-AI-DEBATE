@@ -349,7 +349,8 @@ async def test_length_inside_accept_range_needs_no_retry(client, fake_llm, fake_
 
 async def test_length_candidate_kept_when_later_attempts_fail_hard(client, db_session, fake_llm, fake_reviewer):
     ext = await _ready_session(client, fake_llm, fake_reviewer, "con")
-    high = "Nhiều nghiên cứu cho thấy học sinh cần điện thoại. " + _words(380)
+    # Mot cau duy nhat chua cum cam: lan cuoi khong bo cau duoc (bo la mat ca bai) -> van banned_phrase
+    high = "Nhiều nghiên cứu cho thấy học sinh cần điện thoại " + _words(380)
     fake_llm.responses = [_out(TurnMode.OPENING_REPLY, n_words=600), _out(TurnMode.OPENING_REPLY, speech=high),
                           _out(TurnMode.OPENING_REPLY, speech=high)]
     resp = await _turn(client, ext, 2, [_learner(1)])

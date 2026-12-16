@@ -171,7 +171,8 @@ async def test_a_rejected_attempt_is_replaced_by_the_next_one(client, fake_llm, 
 
 async def test_failure_after_streaming_started_is_an_error_event(client, fake_llm, fake_reviewer):
     ext = await _ready_session(client, fake_llm, fake_reviewer, "pro")
-    bad = _words(390) + " Nhiều nghiên cứu cho thấy học sinh mất tập trung."
+    # Mot cau duy nhat chua cum cam: lan cuoi khong bo cau duoc -> van loi
+    bad = "Nhiều nghiên cứu cho thấy học sinh mất tập trung " + _words(390)
     fake_llm.responses = [_stream_out(TurnMode.OPENING_FIRST, speech=bad)] * 3
 
     events = _events((await _stream(client, ext, 1)).text)
