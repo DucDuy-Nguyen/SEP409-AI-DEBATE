@@ -398,6 +398,58 @@ V7_POINTS_RULE = (
 )
 V7_NO_ATTACK_AGAIN = "Không tấn công lại tiền đề đã tấn công, trừ khi người học chưa đáp lại nó."
 
+# Do kho DE (Easy) — CHI them vao prompt / kiem tra o muc DE; TRUNG BINH / KHO giu nguyen.
+EASY_OPENING_MODES = (TurnMode.OPENING_FIRST, TurnMode.OPENING_REPLY)
+EASY_REPLY_MODES = (TurnMode.OPENING_REPLY, TurnMode.REBUTTAL, TurnMode.CLOSING)
+EASY_OPENING_ARGS_RULE = (
+    "Chỉ trình bày đúng 2 luận điểm này (A1, A2 trong case), không thêm luận điểm khác."
+)
+EASY_FAIR_REBUTTAL_RULE = (
+    "Chỉ phản bác những gì đối phương thực sự nói. Không gán cho đối phương lập trường mà họ không đưa ra."
+)
+EASY_DEPTH_RULE = (
+    "Chỉ đáp một đến hai điểm dễ thấy; không tấn công định nghĩa, bằng chứng hay mâu thuẫn ẩn trong lập luận của đối "
+    "phương."
+)
+# Cau ket thuc bang dau cau (co the kem ngoac / nhay dong); dau "Thứ ba / Thứ tư..." o dau cau = luan diem thu 3 tro di
+_SENTENCE_END = re.compile(r"[.!?…][\"”»')]*\s*$")
+_SENTENCE_BREAK = re.compile(r"[.!?…][\"”»')]*(?=\s|$)")
+_EXTRA_ARGUMENT = re.compile(
+    r"(?:(?:^|[.!?…:]\s+|\n)\s*thứ|luận điểm thứ) (?:ba|tư|năm)\b", re.IGNORECASE
+)
+# Ban bi cat ve tran: chi dung khi het luot thu, xep sau moi ban sai do dai thuong (khoang cach + hang so nay)
+EASY_TRIM_PRIORITY = 10_000
+EASY_TRIM_STILL_BAD = 100_000
+
+
+def easy_issues(text: str, mode: TurnMode, max_words: int) -> list[str]:
+    """Do kho DE: vuot tran so tu, khong ket thuc bang cau tron ven, mo dau qua 2 luan diem. Rong = hop le."""
+    issues = []
+    n = word_count(text)
+    if n > max_words:
+        issues.append(f"`speech_text` dài {n} từ, vượt giới hạn {max_words} từ của độ khó DỄ — viết ngắn lại, tối đa "
+                      f"{max_words} từ.")
+    if not _SENTENCE_END.search(text):
+        issues.append("`speech_text` phải kết thúc bằng một câu trọn vẹn (có dấu chấm câu ở cuối).")
+    if mode in EASY_OPENING_MODES and _EXTRA_ARGUMENT.search(text):
+        issues.append("`speech_text` trình bày hơn 2 luận điểm — " + EASY_OPENING_ARGS_RULE[0].lower()
+                      + EASY_OPENING_ARGS_RULE[1:])
+    return issues
+
+
+def trim_to_max_words(text: str, max_words: int) -> str:
+    """Cat bai noi ve cau tron ven cuoi cung con trong tran (giu nguyen xuong dong). Cau dau da qua tran -> cat theo tu
+    roi them dau cham."""
+    text = text.strip()
+    end = 0
+    for m in _SENTENCE_BREAK.finditer(text):
+        if word_count(text[:m.end()]) > max_words:
+            break
+        end = m.end()
+    if end:
+        return text[:end]
+    return " ".join(text.split()[:max_words]).rstrip(",;:—-") + "."
+
 
 def _bullets(items: list[str]) -> str:
     return "\n".join(f"- {x}" for x in items)
@@ -415,9 +467,14 @@ def v7_task(mode: TurnMode, difficulty: OpponentDifficulty, learner: str, *, att
         head = MODE_TASK[mode].format(learner=learner)
     if mode == TurnMode.OPENING_FIRST and V7_OPENING_FIRST_EXTRA[level]:
         head += " " + V7_OPENING_FIRST_EXTRA[level]
+    easy = level == OpponentDifficulty.EASY
+    if easy and mode in EASY_OPENING_MODES:
+        head += " " + EASY_OPENING_ARGS_RULE
     task = f"Nhiệm vụ lượt này: {head}\n{V7_DIFFICULTY_LINE.format(label=DIFFICULTY_LABEL[level])}"
     if needs_target(mode) if attacks is None else attacks:
         task += f"\n{V7_TARGET_BLOCK[level].format(learner=learner)}\n{V7_NO_ATTACK_AGAIN}"
+    if easy and mode in EASY_REPLY_MODES:
+        task += f"\n{EASY_FAIR_REBUTTAL_RULE} {EASY_DEPTH_RULE}"
     return task
 
 
@@ -466,6 +523,10 @@ def constraints_block(context: TurnContext, version: str = FULL_V1) -> str:
         natural += "\n" + HOLD_STANCE_RULE.format(learner=learner, ai=ai)
     burden_line = f"\n- {burden_sentence(context)}" if uses_burden(version) and context.ai_burden else ""
     reading_ref = "cách hiểu ở trên" if is_v6(version) else "cách hiểu cố định ở trên"  # v6: bo "cố định" (muc 2.19)
+    length_rule = f"- Độ dài speech_text: từ {lo} đến {hi} từ."
+    if context.max_words:  # do kho DE: tran cung + cau cuoi tron ven
+        length_rule = (f"- Độ dài speech_text: từ {lo} đến {min(hi, context.max_words)} từ, TUYỆT ĐỐI không quá "
+                       f"{context.max_words} từ; kết thúc bằng một câu trọn vẹn.")
     return f"""Ràng buộc bắt buộc:
 - Bạn thuộc phe {ai} và phải bảo vệ phe này đến hết trận.{burden_line}
 - KHÔNG thu hẹp, mở rộng hay định nghĩa lại kiến nghị so với {reading_ref}.
@@ -477,7 +538,7 @@ tổ chức, 'nhiều nơi/nhiều nước đã…' hay bất kỳ bằng chứn
 - Tránh câu có phủ định lồng nhau; mỗi câu một ý rõ ràng.
 - Xưng 'mình', gọi người học là 'bạn'. Giọng tôn trọng, không mỉa mai, không công kích cá nhân.
 - Đây là bài NÓI sẽ được đọc thành tiếng: câu ngắn, không markdown, không gạch đầu dòng, không tiêu đề.{natural}
-- Độ dài speech_text: từ {lo} đến {hi} từ.
+{length_rule}
 - Chỉ trả về JSON hợp lệ."""
 
 
@@ -1212,6 +1273,29 @@ class FullTurnGenerator:
                     continue
                 if verdict == ReviewerVerdict.UNCLEAR:
                     logger.warning("Luot %d: stance review khong ro: %s", context.turn_index, detail)
+
+            if context.max_words:
+                easy = easy_issues(out.speech_text, mode, context.max_words)
+                if easy:
+                    # Loi CUNG o do kho DE (ke ca endpoint stream). Ban cat ve tran la ung vien cuoi cung khi het luot.
+                    n = word_count(out.speech_text)
+                    trimmed = out.model_copy(update={"speech_text": trim_to_max_words(out.speech_text, context.max_words)})
+                    call.success, call.failure_kind = False, TurnFailure.EASY_LIMIT
+                    call.error = f"{TurnFailure.EASY_LIMIT}: " + " | ".join(easy)
+                    call.speech_checks = {**(call.speech_checks or {}), TurnFailure.EASY_LIMIT: {
+                        "word_count": n, "max_words": context.max_words, "issues": easy,
+                        "trimmed_word_count": word_count(trimmed.speech_text),
+                    }}
+                    penalty = EASY_TRIM_PRIORITY + max(n - context.max_words, 0)
+                    if easy_issues(trimmed.speech_text, mode, context.max_words):
+                        penalty += EASY_TRIM_STILL_BAD  # ban cat van con luan diem thu 3 -> xep sau ung vien sach
+                    candidates.append((penalty, attempt_no, trimmed, call))
+                    logger.warning("Luot %d lan thu %d: %s", context.turn_index, attempt_no, call.error)
+                    if last:
+                        return self._soft_accept(result, candidates, context)
+                    feedback = build_retry_feedback(easy)
+                    call.retry_feedback = feedback.strip()
+                    continue
 
             n = word_count(out.speech_text)
             distance = length_distance(n, context.target_words)

@@ -132,6 +132,8 @@ def test_opening_first_block(level):
     _, user = tf.build_full_prompt(TurnMode.OPENING_FIRST, ctx, version="turn_full_v7")
     base = "Trình bày phần mở màn: giới thiệu cách hiểu kiến nghị và các luận điểm trong case của bạn. Chưa có gì để phản bác."
     extra = OPENING_FIRST_EXTRA.get(level)
+    if level == EASY:  # de: chi dung 2 luan diem cua case
+        extra += " " + tf.EASY_OPENING_ARGS_RULE
     # bo sung vao chi dan hien co; trung binh khong them gi
     assert f"Nhiệm vụ lượt này: {base}{' ' + extra if extra else ''}\n" in user
     for key, block in ANY_BLOCKS.items():
@@ -542,7 +544,8 @@ async def _session(client, fake_llm, fake_reviewer, ai_side="con", difficulty="m
 @pytest.mark.parametrize("difficulty,label", [("easy", "DỄ"), ("medium", "TRUNG BÌNH"), ("hard", "KHÓ")])
 async def test_api_uses_session_difficulty_and_stores_points(client, db_session, fake_llm, fake_reviewer, difficulty, label):
     ext = await _session(client, fake_llm, fake_reviewer, difficulty=difficulty)
-    fake_llm.responses = [_out7(TurnMode.OPENING_REPLY, points=EXPLICIT[:1])]
+    n_words = 210 if difficulty == "easy" else None  # de: bai ngan hon (tran 250 tu)
+    fake_llm.responses = [_out7(TurnMode.OPENING_REPLY, points=EXPLICIT[:1], n_words=n_words)]
     resp = await _turn(client, ext, 2, [_learner(1)])
     assert resp.status_code == 201, resp.text
     assert set(resp.json()) == {"turn_index", "round_type", "mode", "speech_text"}  # API khong doi
@@ -613,9 +616,11 @@ def test_try_match_cli_flags():
 async def test_try_match_difficulty_reaches_every_ai_turn(db_session, level, label):
     case = json.dumps(_two_args() if level == EASY else VALID_CASE_FILE, ensure_ascii=False)
     second = {"explicit": ["Có phòng máy và thư viện để học."], "implicit": []}
-    fake = FakeLLMClient([case, _out7(TurnMode.OPENING_REPLY, points=EXPLICIT),
-                          _out7(TurnMode.REBUTTAL, target=second["explicit"][0], points=second["explicit"], premises=second),
-                          _out5(TurnMode.CLOSING, points_addressed=[])])
+    easy = level == EASY  # de: bai ngan hon (tran 250 / 200 / 150 tu)
+    fake = FakeLLMClient([case, _out7(TurnMode.OPENING_REPLY, points=EXPLICIT, n_words=210 if easy else None),
+                          _out7(TurnMode.REBUTTAL, target=second["explicit"][0], points=second["explicit"], premises=second,
+                                n_words=170 if easy else None),
+                          _out5(TurnMode.CLOSING, points_addressed=[], n_words=125 if easy else None)])
     lines: list[str] = []
     result = await tm.run_match(
         db_session, SETTINGS, tm.load_fixture("M01", "pro"), PRO, level, f"try-match-v7-{level.value}", lambda: fake,
@@ -794,7 +799,8 @@ async def _turn_rows(db_session, ext):
 
 async def test_db_keeps_rejected_attempts_of_accepted_turn(client, db_session, fake_llm, fake_reviewer):
     ext = await _session(client, fake_llm, fake_reviewer, difficulty="easy")
-    fake_llm.responses = [_out7(TurnMode.OPENING_REPLY, target=IMPLICIT[0]), _out7(TurnMode.OPENING_REPLY)]
+    fake_llm.responses = [_out7(TurnMode.OPENING_REPLY, target=IMPLICIT[0], n_words=210),
+                          _out7(TurnMode.OPENING_REPLY, n_words=210)]
     assert (await _turn(client, ext, 2, [_learner(1)])).status_code == 201
     rows = await _turn_rows(db_session, ext)
     assert [(r.failure_kind, r.speech_checks["content_attempt"], r.speech_checks["target_premise"]) for r in rows] == [

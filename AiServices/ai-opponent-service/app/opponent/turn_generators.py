@@ -86,6 +86,8 @@ class TurnFailure:
     # voi failed_generation RONG — token suy luan dung het gioi han). KHONG gop vao schema_rejected (muc 2.10).
     TRUNCATED = "truncated_max_tokens"
     BANNED_PHRASE = "banned_phrase"  # bang chung mo ho muc HIGH trong speech_text
+    # Do kho DE: vuot tran so tu / khong ket thuc bang cau tron ven / mo dau qua 2 luan diem -> thu lai co phan hoi
+    EASY_LIMIT = "easy_limit"
     SIDE_FLIP = "side_flip"  # Stance Reviewer bao lat phe (muc 2.11) -> retry TRUNG TINH
     REVIEWER_ERROR = "reviewer_error"  # output reviewer khong parse duoc
     # Reviewer khong tra duoc verdict sau MAX_CALLS lan -> bai noi KHONG duoc chap nhan, retry trung tinh (muc 2.14)
@@ -133,6 +135,8 @@ class TurnContext:
     # Ganh nang chung minh cua PHE AI (session.burden_pro / burden_con theo ai_side), CHI khi TURN_BURDEN_ENABLED.
     # None = khong dua. Chi turn_full_v4 dung (muc 2.17).
     ai_burden: str | None = None
+    # Tran cung so tu cua bai noi (CHI do kho DE — match_format.max_words). None = khong tran (hanh vi cu).
+    max_words: int | None = None
 
 
 @dataclass

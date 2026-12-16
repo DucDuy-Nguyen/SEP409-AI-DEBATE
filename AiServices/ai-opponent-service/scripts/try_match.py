@@ -101,6 +101,7 @@ async def rate_limit_wait_total(db: AsyncSession, session_id) -> tuple[int, int]
 async def run_match(
     db: AsyncSession, settings: Settings, fixture: dict, learner_side: DebateSide, difficulty: OpponentDifficulty,
     external_id: str, client_factory, reviewer_factory, out=print, use_burden: bool = True,
+    generator_version: str | None = None,
 ) -> dict:
     """
     Chay ca tran. KHONG nem loi: tra {"ok", "transcript", "failed_turn", "error", "rate_limit_wait_ms",
@@ -147,7 +148,7 @@ async def run_match(
         try:
             outcome, _ = await turn_service.generate_turn(
                 db, external_id, CreateTurnRequest(turn_index=t, new_learner_speeches=pending), client_factory, settings,
-                reviewer_factory,
+                reviewer_factory, generator_version=generator_version,
             )
         except Exception as e:  # noqa: BLE001 — in loi, dung gon
             result["failed_turn"], result["error"] = t, f"{type(e).__name__}: {e}"
@@ -181,7 +182,7 @@ async def run_match(
                     "tokens_out": c.tokens_out, "reasoning_tokens": c.reasoning_tokens, "finish_reason": c.finish_reason}
                    for c in calls if not c.success]
         final = next((c for c in reversed(calls) if c.success and c.purpose == LLMCallPurpose.TURN), None)
-        target = mf.target_words(spec.round_type, settings)
+        target = mf.target_words(spec.round_type, settings, difficulty)
         out(_header(t, "AI", ai_side, f" · mode={outcome.mode.value} · {turn.word_count} tu (muc tieu {target})"
                     f" · {turn.latency_ms} ms · cho 429 {(turn.rate_limit_wait_ms or 0) / 1000:.1f}s · tokens {turn.tokens_in}/{turn.tokens_out}"
                     + (f" (suy luan {final.reasoning_tokens})" if final is not None and final.reasoning_tokens else "")))
@@ -242,6 +243,8 @@ def build_parser() -> argparse.ArgumentParser:
                         help="Ghi de TURN_REASONING_EFFORT cho cac luot noi (Groq gpt-oss; mac dinh: khong gui)")
     parser.add_argument("--fixtures-dir", type=Path, default=FIXTURES_DIR)
     parser.add_argument("--out-dir", type=Path, default=OUT_DIR)
+    parser.add_argument("--stream", action="store_true",
+                        help="Dung bo sinh cua endpoint stream (TURN_STREAM_GENERATOR_VERSION) nhu FE / production")
     return parser
 
 
@@ -263,7 +266,8 @@ async def main() -> int:
     learner_side = DebateSide(args.learner_side)
     ai_side = DebateSide.CON if learner_side == DebateSide.PRO else DebateSide.PRO
     settings = apply_overrides(get_settings(), args)
-    generator, effort = settings.turn_generator_version, settings.turn_reasoning_effort
+    generator = settings.turn_stream_generator_version if args.stream else settings.turn_generator_version
+    effort = settings.turn_stream_reasoning_effort if args.stream else settings.turn_reasoning_effort
     external_id = f"try-match-{args.motion_id}-{learner_side.value}-{datetime.now():%Y%m%d-%H%M%S}"
 
     def client_factory():
@@ -288,7 +292,8 @@ async def main() -> int:
     try:
         async with async_sessionmaker(get_engine(), expire_on_commit=False)() as db:
             result = await run_match(db, settings, fixture, learner_side, OpponentDifficulty(args.difficulty),
-                                     external_id, client_factory, reviewer_factory, use_burden=not args.no_burden)
+                                     external_id, client_factory, reviewer_factory, use_burden=not args.no_burden,
+                                     generator_version=generator if args.stream else None)
     finally:
         await dispose_engine()  # dong ket noi TRUOC khi event loop dong (tranh loi "Event loop is closed" luc thoat)
 

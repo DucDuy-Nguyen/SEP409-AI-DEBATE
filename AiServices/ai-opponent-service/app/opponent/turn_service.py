@@ -304,7 +304,8 @@ async def generate_turn(
     context = TurnContext(
         motion=session.motion, ai_side=session.ai_side, learner_side=session.learner_side,
         difficulty=session.difficulty, turn_index=req.turn_index, round_type=round_type,
-        target_words=mf.target_words(round_type, settings),
+        target_words=mf.target_words(round_type, settings, session.difficulty),
+        max_words=mf.max_words(round_type, settings, session.difficulty),
         history=[
             SpeechItem(s.turn_index, s.round_type, s.speaker, s.text)
             for t, s in sorted(stored.items()) if t < req.turn_index
