@@ -444,7 +444,8 @@ namespace SystemService.Tests.Payment
         {
             var ctrl = new CompetitionsController(
                 CreateCompetitionService(ctx, notifier),
-                new CompetitionDebateBridgeService(ctx, new DebateRepository(ctx), new CompetitionTeamRepository(ctx)));
+                new CompetitionDebateBridgeService(ctx, new DebateRepository(ctx), new CompetitionTeamRepository(ctx)),
+                null!);
             SetUser(ctrl, userId, "Member");
             return ctrl;
         }

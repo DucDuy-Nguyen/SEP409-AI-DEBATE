@@ -1163,7 +1163,7 @@ namespace SystemService.Tests.Payment
 
         private static CompetitionsController CreateCompetitionsController(CompetitionService service, int userId)
         {
-            return new CompetitionsController(service, null!)
+            return new CompetitionsController(service, null!, null!)
             {
                 ControllerContext = new ControllerContext
                 {

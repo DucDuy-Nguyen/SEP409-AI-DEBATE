@@ -134,6 +134,7 @@ builder.Services.AddSingleton(builder.Configuration.GetSection(SystemService.BLL
     .Get<SystemService.BLL.Services.Competition.Review.CompetitionReviewOptions>() ?? new SystemService.BLL.Services.Competition.Review.CompetitionReviewOptions());
 builder.Services.AddScoped<ICompetitionReviewService, SystemService.BLL.Services.Competition.Implementations.CompetitionReviewService>();
 builder.Services.AddScoped<ICompetitionImageService, SystemService.BLL.Services.Competition.Implementations.CompetitionImageService>();
+builder.Services.AddScoped<ICompetitionDraftService, SystemService.BLL.Services.Competition.Implementations.CompetitionDraftService>();
 builder.Services.AddScoped<ICompetitionCriteriaWeightService, SystemService.BLL.Services.Competition.Implementations.CompetitionCriteriaWeightService>();
 builder.Services.AddScoped<ICertificateService, SystemService.BLL.Services.Competition.Implementations.CertificateService>();
 builder.Services.AddRateLimiter(options =>

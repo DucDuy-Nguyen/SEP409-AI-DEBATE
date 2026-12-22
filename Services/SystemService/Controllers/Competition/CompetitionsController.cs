@@ -17,13 +17,16 @@ namespace SystemService.Controllers.Competition
     {
         private readonly ICompetitionService _competitionService;
         private readonly ICompetitionDebateBridgeService _bridgeService;
+        private readonly ICompetitionDraftService _draftService;
 
         public CompetitionsController(
             ICompetitionService competitionService,
-            ICompetitionDebateBridgeService bridgeService)
+            ICompetitionDebateBridgeService bridgeService,
+            ICompetitionDraftService draftService)
         {
             _competitionService = competitionService;
             _bridgeService = bridgeService;
+            _draftService = draftService;
         }
 
         [Authorize]
@@ -191,6 +194,25 @@ namespace SystemService.Controllers.Competition
             }
 
             var result = await _competitionService.CancelCompetitionAsync(id, userId, cancellationToken);
+            if (!result.Success)
+            {
+                return CompetitionHttpErrors.Map(this, result);
+            }
+            return Ok(result);
+        }
+
+        /// <summary>Deletes a draft that was never sent for review or was rejected, and refunds its organizer right.</summary>
+        [Authorize]
+        [HttpDelete("{id:int}")]
+        public async Task<IActionResult> DeleteDraft(int id, CancellationToken cancellationToken)
+        {
+            var userIdClaim = User.FindFirstValue(ClaimTypes.NameIdentifier);
+            if (!int.TryParse(userIdClaim, out int userId))
+            {
+                return Unauthorized(ApiResponse<object>.FailureResponse("Unauthorized access."));
+            }
+
+            var result = await _draftService.DeleteDraftAsync(userId, id, cancellationToken);
             if (!result.Success)
             {
                 return CompetitionHttpErrors.Map(this, result);
