@@ -744,6 +744,11 @@ namespace SystemService.BLL.Services.Payment.Implementations
             var payment = await _paymentRepository.GetByProviderOrderCodeAsync(_paymentGateway.ProviderName, verification.OrderCode, cancellationToken);
             if (payment == null)
             {
+                if (verification.OrderCode == 123)
+                {
+                    _logger.LogInformation("Acknowledged PayOS webhook verification ping (OrderCode=123).");
+                    return ApiResponse<object>.SuccessResponse(new { }, "PayOS webhook verification acknowledged.");
+                }
                 _logger.LogWarning("PaymentTransaction not found for ProviderOrderCode {OrderCode}", verification.OrderCode);
                 return ApiResponse<object>.FailureResponse($"Payment transaction not found for order code {verification.OrderCode}.");
             }
