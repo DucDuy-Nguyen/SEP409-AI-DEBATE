@@ -89,6 +89,9 @@ class TurnFailure:
     # Do kho DE: vuot tran so tu / khong ket thuc bang cau tron ven / mo dau qua 2 luan diem -> thu lai co phan hoi
     EASY_LIMIT = "easy_limit"
     SIDE_FLIP = "side_flip"  # Stance Reviewer bao lat phe (muc 2.11) -> retry TRUNG TINH
+    # MOI version (2026-12-23): speech_text co chu Han / Kana / Hangul (model chuyen ngon ngu giua bai) -> sinh lai TRUNG
+    # TINH trong so lan thu hien co; het lan thu -> that bai nhu loi cung khac. Khong cat cau.
+    FOREIGN_SCRIPT = "foreign_script"
     REVIEWER_ERROR = "reviewer_error"  # output reviewer khong parse duoc
     # Reviewer khong tra duoc verdict sau MAX_CALLS lan -> bai noi KHONG duoc chap nhan, retry trung tinh (muc 2.14)
     REVIEWER_UNAVAILABLE = "reviewer_unavailable"
