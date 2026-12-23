@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
+using SystemService.BLL.Common.Payment;
 using SystemService.BLL.Common.Responses;
 using SystemService.BLL.DTOs.Competition.Review;
 using SystemService.BLL.Services.Competition.Interfaces;
@@ -12,6 +13,7 @@ using SystemService.BLL.Services.Competition.Review;
 using SystemService.BLL.Services.Debate.Interfaces;
 using SystemService.BLL.Services.Notifications;
 using SystemService.BLL.Services.Notifications.Interfaces;
+using SystemService.BLL.Services.Payment.Interfaces;
 using SystemService.DAL.Context;
 using SystemService.DAL.Entities.Competition;
 using CompetitionEntity = SystemService.DAL.Entities.Competition.Competition;
@@ -46,6 +48,7 @@ namespace SystemService.BLL.Services.Competition.Implementations
         private readonly SystemService.BLL.Services.Terms.ITermsService? _terms;
         private readonly ICompetitionRealtimeNotifier? _notifier;
         private readonly ICertificateService? _certificates;
+        private readonly IEntitlementService? _entitlements;
 
         public CompetitionReviewService(
             SystemDbContext db,
@@ -54,8 +57,10 @@ namespace SystemService.BLL.Services.Competition.Implementations
             CompetitionReviewOptions? options = null,
             SystemService.BLL.Services.Terms.ITermsService? terms = null,
             ICompetitionRealtimeNotifier? notifier = null,
-            ICertificateService? certificates = null)
+            ICertificateService? certificates = null,
+            IEntitlementService? entitlements = null)
         {
+            _entitlements = entitlements;
             _terms = terms;
             _db = db;
             _storage = storage;
@@ -186,6 +191,11 @@ namespace SystemService.BLL.Services.Competition.Implementations
             if (missing.Count > 0)
                 return Conflict<CompetitionReviewResponse>(
                     $"Còn thiếu giấy tờ: {string.Join(", ", missing.Select(CompetitionDocumentTypes.LabelOf))}.");
+
+            // The right is charged on approval: make sure there is still one to charge before the admins spend time on it
+            var rightProblem = await OrganizerRightProblemAsync(competition, ct);
+            if (rightProblem != null)
+                return Conflict<CompetitionReviewResponse>(rightProblem + " Hãy mua thêm gói Organizer rồi gửi duyệt lại.");
 
             var now = DateTime.UtcNow;
             competition.ApprovalStatus = CompetitionApprovalStatuses.Pending;
@@ -358,12 +368,36 @@ namespace SystemService.BLL.Services.Competition.Implementations
             if (!approve && string.IsNullOrEmpty(note)) return Bad<CompetitionReviewResponse>("Hãy nhập lý do từ chối để ban tổ chức biết cần sửa gì.");
             if (note?.Length > MaxNoteLength) return Bad<CompetitionReviewResponse>($"Ghi chú tối đa {MaxNoteLength} ký tự.");
 
-            var competition = await _db.Competitions.FirstOrDefaultAsync(c => c.CompetitionId == competitionId, ct);
+            // Approving charges the organizer right (none is charged when the competition is created): the charge and the
+            // approval are saved together. The row stays locked until the commit, so two admins approving at once (or a
+            // double click) cannot charge twice: the second one waits, then sees it is no longer pending.
+            // On the InMemory test database there is no transaction; the steps then simply run in order.
+            await using var tx = approve && _db.Database.IsRelational() ? await _db.Database.BeginTransactionAsync(ct) : null;
+            var competition = approve && _db.Database.IsSqlServer()
+                ? await _db.Competitions
+                    .FromSqlInterpolated($"SELECT * FROM Competitions WITH (UPDLOCK, ROWLOCK) WHERE CompetitionId = {competitionId}")
+                    .FirstOrDefaultAsync(ct)
+                : await _db.Competitions.FirstOrDefaultAsync(c => c.CompetitionId == competitionId, ct);
             if (competition == null) return NotFound<CompetitionReviewResponse>();
             if (competition.ApprovalStatus != CompetitionApprovalStatuses.Pending)
                 return Conflict<CompetitionReviewResponse>("Giải không ở trạng thái chờ duyệt (có thể đã được xử lý hoặc ban tổ chức đã rút lại).");
             if (ClosedStatuses.Contains(competition.Status))
                 return Conflict<CompetitionReviewResponse>("Giải đã kết thúc hoặc đã hủy.");
+
+            if (approve && _entitlements != null)
+            {
+                if (!TryResolveScale(competition, out var scale))
+                    return Conflict<CompetitionReviewResponse>("Quy mô giải không hợp lệ nên chưa thể duyệt.");
+                // Idempotent: a competition charged when it was created (before this rule) is not charged again.
+                // It also sends the realtime "rights changed" event to the organizer.
+                var charge = await _entitlements.ConsumeOrganizerRightAsync(competition.CreatedBy, scale, competitionId, ct);
+                if (!charge.Success)
+                {
+                    if (tx != null) await tx.RollbackAsync(ct);
+                    return Conflict<CompetitionReviewResponse>(
+                        $"Ban tổ chức không còn quyền tổ chức giải quy mô {scale} nên chưa thể duyệt. Hãy báo họ mua thêm gói Organizer, hoặc từ chối giải.");
+                }
+            }
 
             var now = DateTime.UtcNow;
             competition.ApprovalStatus = approve ? CompetitionApprovalStatuses.Approved : CompetitionApprovalStatuses.Rejected;
@@ -372,6 +406,7 @@ namespace SystemService.BLL.Services.Competition.Implementations
             competition.ReviewNote = string.IsNullOrEmpty(note) ? null : note;
             competition.UpdatedAt = now;
             await _db.SaveChangesAsync(ct);
+            if (tx != null) await tx.CommitAsync(ct);
 
             if (_notifications != null)
                 await _notifications.NotifyAsync(competition.CreatedBy, approve
@@ -386,6 +421,30 @@ namespace SystemService.BLL.Services.Competition.Implementations
 
             return ApiResponse<CompetitionReviewResponse>.SuccessResponse(await BuildReviewAsync(competition, ct),
                 approve ? "Đã duyệt giải." : "Đã từ chối giải.");
+        }
+
+        private static bool TryResolveScale(CompetitionEntity competition, out string scale)
+            => CreditRuleCodes.TryResolveCompetitionScale(
+                competition.CompetitionType, competition.MaxParticipants, null, out scale, out _, out _, out _, out _);
+
+        /// <summary>Null when the organizer still owns a right for the competition's scale (or rights are not checked).</summary>
+        private async Task<string?> OrganizerRightProblemAsync(CompetitionEntity competition, CancellationToken ct)
+        {
+            if (_entitlements == null) return null;
+            // Already charged (created before rights were charged on approval): nothing more is needed
+            if (await _db.PackageUsageTransactions.AnyAsync(u =>
+                    u.UsageType == PackageConstants.UsageTypeCreateCompetition
+                    && u.ReferenceType == PackageConstants.ReferenceTypeCompetition
+                    && u.ReferenceId == competition.CompetitionId
+                    && u.Status == PackageConstants.UsageStatusConsumed, ct))
+                return null;
+            if (!TryResolveScale(competition, out var scale)) return "Quy mô giải không hợp lệ.";
+
+            var owned = await _entitlements.GetMyOrganizerEntitlementsAsync(competition.CreatedBy, ct);
+            var eligible = PackageConstants.GetEligibleOrganizerScalesInPriorityOrder(scale);
+            bool hasRight = owned.Success && owned.Data != null && owned.Data.Entitlements.Any(e =>
+                e.RemainingUses > 0 && e.CompetitionScale != null && eligible.Contains(e.CompetitionScale));
+            return hasRight ? null : $"Bạn không còn quyền tổ chức giải quy mô {scale}.";
         }
 
         // ================================================================ champion certificates

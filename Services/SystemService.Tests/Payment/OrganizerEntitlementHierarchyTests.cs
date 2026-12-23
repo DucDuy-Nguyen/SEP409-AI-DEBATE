@@ -8,6 +8,8 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
 using SystemService.BLL.Common.Payment;
 using SystemService.BLL.DTOs.Competition.Management;
+using SystemService.BLL.DTOs.Competition.Review;
+using SystemService.DAL.Entities.Competition;
 using SystemService.BLL.DTOs.Debate;
 using SystemService.BLL.Services.Competition.Implementations;
 using SystemService.BLL.Services.Debate.Implementations;
@@ -193,9 +195,11 @@ namespace SystemService.Tests.Payment
             var res = await svc.CreateAsync(Organizer1Id, BuildCompetitionRequest("Small Cup", 8));
 
             Assert.True(res.Success);
-            Assert.Equal("SMALL", res.Data!.Scale);
-            Assert.Equal("SMALL", res.Data.ConsumedEntitlementType);
-            Assert.Equal(1, res.Data.ConsumedUses);
+            // Nothing is charged until an admin approves the competition
+            Assert.Null(CompetitionApprovalForTests.ChargedScale(ctx, res.Data!.CompetitionId));
+            await CompetitionApprovalForTests.ApproveAsync(ctx, res.Data.CompetitionId);
+            Assert.Equal("SMALL", res.Data.Scale);
+            Assert.Equal("SMALL", CompetitionApprovalForTests.ChargedScale(ctx, res.Data.CompetitionId));
             Assert.Equal(0, (await ctx.UserPackageEntitlements.FindAsync(ent.EntitlementId))!.RemainingUses);
         }
 
@@ -238,8 +242,11 @@ namespace SystemService.Tests.Payment
             var res = await svc.CreateAsync(Organizer1Id, BuildCompetitionRequest("Small Cup via Medium", 8));
 
             Assert.True(res.Success);
-            Assert.Equal("SMALL", res.Data!.Scale);
-            Assert.Equal("MEDIUM", res.Data.ConsumedEntitlementType);
+            // Nothing is charged until an admin approves the competition
+            Assert.Null(CompetitionApprovalForTests.ChargedScale(ctx, res.Data!.CompetitionId));
+            await CompetitionApprovalForTests.ApproveAsync(ctx, res.Data.CompetitionId);
+            Assert.Equal("SMALL", res.Data.Scale);
+            Assert.Equal("MEDIUM", CompetitionApprovalForTests.ChargedScale(ctx, res.Data.CompetitionId));
             Assert.Equal(0, (await ctx.UserPackageEntitlements.FindAsync(ent.EntitlementId))!.RemainingUses);
         }
 
@@ -253,8 +260,11 @@ namespace SystemService.Tests.Payment
             var res = await svc.CreateAsync(Organizer1Id, BuildCompetitionRequest("Medium Cup", 16));
 
             Assert.True(res.Success);
-            Assert.Equal("MEDIUM", res.Data!.Scale);
-            Assert.Equal("MEDIUM", res.Data.ConsumedEntitlementType);
+            // Nothing is charged until an admin approves the competition
+            Assert.Null(CompetitionApprovalForTests.ChargedScale(ctx, res.Data!.CompetitionId));
+            await CompetitionApprovalForTests.ApproveAsync(ctx, res.Data.CompetitionId);
+            Assert.Equal("MEDIUM", res.Data.Scale);
+            Assert.Equal("MEDIUM", CompetitionApprovalForTests.ChargedScale(ctx, res.Data.CompetitionId));
             Assert.Equal(0, (await ctx.UserPackageEntitlements.FindAsync(ent.EntitlementId))!.RemainingUses);
         }
 
@@ -282,8 +292,11 @@ namespace SystemService.Tests.Payment
             var res = await svc.CreateAsync(Organizer1Id, BuildCompetitionRequest("Small Cup via Large", 8));
 
             Assert.True(res.Success);
-            Assert.Equal("SMALL", res.Data!.Scale);
-            Assert.Equal("LARGE", res.Data.ConsumedEntitlementType);
+            // Nothing is charged until an admin approves the competition
+            Assert.Null(CompetitionApprovalForTests.ChargedScale(ctx, res.Data!.CompetitionId));
+            await CompetitionApprovalForTests.ApproveAsync(ctx, res.Data.CompetitionId);
+            Assert.Equal("SMALL", res.Data.Scale);
+            Assert.Equal("LARGE", CompetitionApprovalForTests.ChargedScale(ctx, res.Data.CompetitionId));
             Assert.Equal(0, (await ctx.UserPackageEntitlements.FindAsync(ent.EntitlementId))!.RemainingUses);
         }
 
@@ -297,10 +310,11 @@ namespace SystemService.Tests.Payment
             var res = await svc.CreateAsync(Organizer1Id, BuildCompetitionRequest("Medium Cup via Large", 16));
 
             Assert.True(res.Success);
-            Assert.Equal("MEDIUM", res.Data!.Scale);
-            Assert.Equal("LARGE", res.Data.ConsumedEntitlementType);
-            Assert.Equal(1, res.Data.ConsumedUses);
-            Assert.Equal(0, res.Data.RemainingUses);
+            // Nothing is charged until an admin approves the competition
+            Assert.Null(CompetitionApprovalForTests.ChargedScale(ctx, res.Data!.CompetitionId));
+            await CompetitionApprovalForTests.ApproveAsync(ctx, res.Data.CompetitionId);
+            Assert.Equal("MEDIUM", res.Data.Scale);
+            Assert.Equal("LARGE", CompetitionApprovalForTests.ChargedScale(ctx, res.Data.CompetitionId));
 
             var compInDb = await ctx.Competitions.FindAsync(res.Data.CompetitionId);
             Assert.NotNull(compInDb);
@@ -318,8 +332,11 @@ namespace SystemService.Tests.Payment
             var res = await svc.CreateAsync(Organizer1Id, BuildCompetitionRequest("Large Cup", 32));
 
             Assert.True(res.Success);
-            Assert.Equal("LARGE", res.Data!.Scale);
-            Assert.Equal("LARGE", res.Data.ConsumedEntitlementType);
+            // Nothing is charged until an admin approves the competition
+            Assert.Null(CompetitionApprovalForTests.ChargedScale(ctx, res.Data!.CompetitionId));
+            await CompetitionApprovalForTests.ApproveAsync(ctx, res.Data.CompetitionId);
+            Assert.Equal("LARGE", res.Data.Scale);
+            Assert.Equal("LARGE", CompetitionApprovalForTests.ChargedScale(ctx, res.Data.CompetitionId));
             Assert.Equal(0, (await ctx.UserPackageEntitlements.FindAsync(ent.EntitlementId))!.RemainingUses);
         }
 
@@ -335,7 +352,10 @@ namespace SystemService.Tests.Payment
             var res = await svc.CreateAsync(Organizer1Id, BuildCompetitionRequest("Small Cup", 8));
 
             Assert.True(res.Success);
-            Assert.Equal("SMALL", res.Data!.ConsumedEntitlementType);
+            // Nothing is charged until an admin approves the competition
+            Assert.Null(CompetitionApprovalForTests.ChargedScale(ctx, res.Data!.CompetitionId));
+            await CompetitionApprovalForTests.ApproveAsync(ctx, res.Data.CompetitionId);
+            Assert.Equal("SMALL", CompetitionApprovalForTests.ChargedScale(ctx, res.Data.CompetitionId));
             Assert.Equal(0, (await ctx.UserPackageEntitlements.FindAsync(small.EntitlementId))!.RemainingUses);
             Assert.Equal(1, (await ctx.UserPackageEntitlements.FindAsync(medium.EntitlementId))!.RemainingUses);
             Assert.Equal(1, (await ctx.UserPackageEntitlements.FindAsync(large.EntitlementId))!.RemainingUses);
@@ -352,7 +372,10 @@ namespace SystemService.Tests.Payment
             var res = await svc.CreateAsync(Organizer1Id, BuildCompetitionRequest("Medium Cup", 16));
 
             Assert.True(res.Success);
-            Assert.Equal("MEDIUM", res.Data!.ConsumedEntitlementType);
+            // Nothing is charged until an admin approves the competition
+            Assert.Null(CompetitionApprovalForTests.ChargedScale(ctx, res.Data!.CompetitionId));
+            await CompetitionApprovalForTests.ApproveAsync(ctx, res.Data.CompetitionId);
+            Assert.Equal("MEDIUM", CompetitionApprovalForTests.ChargedScale(ctx, res.Data.CompetitionId));
             Assert.Equal(0, (await ctx.UserPackageEntitlements.FindAsync(medium.EntitlementId))!.RemainingUses);
             Assert.Equal(1, (await ctx.UserPackageEntitlements.FindAsync(large.EntitlementId))!.RemainingUses);
         }
@@ -418,9 +441,12 @@ namespace SystemService.Tests.Payment
             var res = await svc.CreateAsync(Organizer1Id, BuildCompetitionRequest("Medium Cup History", 16));
 
             Assert.True(res.Success);
+            // Nothing is charged until an admin approves the competition
+            Assert.Null(CompetitionApprovalForTests.ChargedScale(ctx, res.Data!.CompetitionId));
+            await CompetitionApprovalForTests.ApproveAsync(ctx, res.Data.CompetitionId, spyNotifier);
             var usage = await ctx.PackageUsageTransactions.SingleAsync();
             Assert.Equal(ent.EntitlementId, usage.EntitlementId);
-            Assert.Equal(res.Data!.CompetitionId, usage.ReferenceId);
+            Assert.Equal(res.Data.CompetitionId, usage.ReferenceId);
             Assert.Equal(PackageConstants.UsageTypeCreateCompetition, usage.UsageType);
             Assert.Equal(PackageConstants.UsageStatusConsumed, usage.Status);
 
@@ -436,6 +462,113 @@ namespace SystemService.Tests.Payment
                 e.EntitlementType == PackageConstants.EntitlementTypeOrganizerRight &&
                 e.UsesChanged == -1 &&
                 e.CompetitionScale == "LARGE");
+        }
+
+        [Fact]
+        public async Task BE23_CreatingAndRejecting_ChargeNothing_ApprovingCharges()
+        {
+            using var ctx = CreateContext();
+            var ent = SeedOrganizerEntitlement(ctx, Organizer1Id, "LARGE");
+            var created = await CreateCompetitionService(ctx).CreateAsync(Organizer1Id, BuildCompetitionRequest("Cup", 8));
+            Assert.True(created.Success, created.Message);
+            int id = created.Data!.CompetitionId;
+            Assert.Equal(0, created.Data.ConsumedUses);
+            Assert.Equal(1, (await ctx.UserPackageEntitlements.FindAsync(ent.EntitlementId))!.RemainingUses);
+
+            var review = CompetitionApprovalForTests.Review(ctx);
+            Assert.True((await review.SubmitAsync(Organizer1Id, id, new SubmitCompetitionReviewRequest())).Success);
+            Assert.True((await review.RejectAsync(CompetitionApprovalForTests.AdminId, id, new CompetitionReviewDecisionRequest { Note = "Thiếu kế hoạch" })).Success);
+            Assert.Equal(1, (await ctx.UserPackageEntitlements.FindAsync(ent.EntitlementId))!.RemainingUses);
+            Assert.Empty(ctx.PackageUsageTransactions);
+
+            Assert.True((await review.SubmitAsync(Organizer1Id, id, new SubmitCompetitionReviewRequest())).Success);
+            Assert.True((await review.ApproveAsync(CompetitionApprovalForTests.AdminId, id, new CompetitionReviewDecisionRequest())).Success);
+            Assert.Equal(0, (await ctx.UserPackageEntitlements.FindAsync(ent.EntitlementId))!.RemainingUses);
+            Assert.Equal("LARGE", CompetitionApprovalForTests.ChargedScale(ctx, id));
+
+            // A second approval (double click, another admin) is refused and charges nothing more
+            Assert.False((await review.ApproveAsync(CompetitionApprovalForTests.AdminId, id, new CompetitionReviewDecisionRequest())).Success);
+            Assert.Single(ctx.PackageUsageTransactions);
+        }
+
+        [Fact]
+        public async Task BE24_TwoDraftsOneRight_TheSecondApprovalIsRefused_AndStaysPending()
+        {
+            using var ctx = CreateContext();
+            SeedOrganizerEntitlement(ctx, Organizer1Id, "SMALL");
+            var svc = CreateCompetitionService(ctx);
+            int first = (await svc.CreateAsync(Organizer1Id, BuildCompetitionRequest("Cup A", 8))).Data!.CompetitionId;
+            int second = (await svc.CreateAsync(Organizer1Id, BuildCompetitionRequest("Cup B", 8))).Data!.CompetitionId;
+
+            await CompetitionApprovalForTests.ApproveAsync(ctx, first);
+            var refused = await CompetitionApprovalForTests.TryApproveAsync(ctx, second);
+
+            Assert.False(refused.Success);
+            Assert.Contains("không còn quyền", refused.Message);
+            Assert.Equal(CompetitionApprovalStatuses.Pending, ctx.Competitions.AsNoTracking().Single(c => c.CompetitionId == second).ApprovalStatus);
+            Assert.Null(CompetitionApprovalForTests.ChargedScale(ctx, second));
+        }
+
+        [Fact]
+        public async Task BE27_OneRight_BothDraftsSubmitted_OnlyTheFirstApprovalCharges_RightsNeverGoNegative()
+        {
+            using var ctx = CreateContext();
+            var ent = SeedOrganizerEntitlement(ctx, Organizer1Id, "SMALL");
+            var svc = CreateCompetitionService(ctx);
+            int first = (await svc.CreateAsync(Organizer1Id, BuildCompetitionRequest("Cup A", 8))).Data!.CompetitionId;
+            int second = (await svc.CreateAsync(Organizer1Id, BuildCompetitionRequest("Cup B", 8))).Data!.CompetitionId;
+
+            // Both are submitted while the one right is still unspent: submitting checks, it does not charge
+            var review = CompetitionApprovalForTests.Review(ctx);
+            Assert.True((await review.SubmitAsync(Organizer1Id, first, new SubmitCompetitionReviewRequest())).Success);
+            Assert.True((await review.SubmitAsync(Organizer1Id, second, new SubmitCompetitionReviewRequest())).Success);
+            Assert.Equal(1, (await ctx.UserPackageEntitlements.FindAsync(ent.EntitlementId))!.RemainingUses);
+
+            Assert.True((await review.ApproveAsync(CompetitionApprovalForTests.AdminId, first, new CompetitionReviewDecisionRequest())).Success);
+            var refused = await review.ApproveAsync(CompetitionApprovalForTests.AdminId, second, new CompetitionReviewDecisionRequest());
+
+            Assert.False(refused.Success);
+            Assert.Contains("không còn quyền tổ chức giải quy mô SMALL", refused.Message);
+            Assert.Contains("mua thêm gói Organizer", refused.Message);
+            Assert.Equal(CompetitionApprovalStatuses.Approved, ctx.Competitions.AsNoTracking().Single(c => c.CompetitionId == first).ApprovalStatus);
+            Assert.Equal(CompetitionApprovalStatuses.Pending, ctx.Competitions.AsNoTracking().Single(c => c.CompetitionId == second).ApprovalStatus);
+            Assert.Equal(0, ctx.UserPackageEntitlements.AsNoTracking().Single(e => e.EntitlementId == ent.EntitlementId).RemainingUses);
+            Assert.All(ctx.UserPackageEntitlements.AsNoTracking(), e => Assert.True(e.RemainingUses >= 0));
+            Assert.Single(ctx.PackageUsageTransactions);
+            Assert.Equal("SMALL", CompetitionApprovalForTests.ChargedScale(ctx, first));
+            Assert.Null(CompetitionApprovalForTests.ChargedScale(ctx, second));
+        }
+
+        [Fact]
+        public async Task BE25_SubmittingWithoutARightLeft_IsRefused()
+        {
+            using var ctx = CreateContext();
+            var ent = SeedOrganizerEntitlement(ctx, Organizer1Id, "SMALL");
+            int id = (await CreateCompetitionService(ctx).CreateAsync(Organizer1Id, BuildCompetitionRequest("Cup", 8))).Data!.CompetitionId;
+            ent.RemainingUses = 0; // spent on another competition meanwhile
+            await ctx.SaveChangesAsync();
+
+            var res = await CompetitionApprovalForTests.Review(ctx).SubmitAsync(Organizer1Id, id, new SubmitCompetitionReviewRequest());
+
+            Assert.False(res.Success);
+            Assert.Contains("không còn quyền", res.Message);
+            Assert.Equal(CompetitionApprovalStatuses.NotSubmitted, ctx.Competitions.AsNoTracking().Single(c => c.CompetitionId == id).ApprovalStatus);
+        }
+
+        [Fact]
+        public async Task BE26_ACompetitionChargedWhenCreated_IsNotChargedAgainOnApproval()
+        {
+            using var ctx = CreateContext();
+            var ent = SeedOrganizerEntitlement(ctx, Organizer1Id, "LARGE", remainingUses: 1, grantedUses: 2);
+            int id = (await CreateCompetitionService(ctx).CreateAsync(Organizer1Id, BuildCompetitionRequest("Old cup", 8))).Data!.CompetitionId;
+            // As the old rule left it: charged at creation
+            Assert.True((await CreateEntitlementService(ctx).ConsumeOrganizerRightAsync(Organizer1Id, "SMALL", id)).Success);
+            Assert.Equal(0, (await ctx.UserPackageEntitlements.FindAsync(ent.EntitlementId))!.RemainingUses);
+
+            await CompetitionApprovalForTests.ApproveAsync(ctx, id);
+
+            Assert.Equal(0, (await ctx.UserPackageEntitlements.FindAsync(ent.EntitlementId))!.RemainingUses);
+            Assert.Single(ctx.PackageUsageTransactions);
         }
 
         [Fact]

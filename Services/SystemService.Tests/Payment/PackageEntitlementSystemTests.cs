@@ -306,6 +306,7 @@ namespace SystemService.Tests.Payment
                 StartDate = DateTime.UtcNow.AddDays(3)
             });
             Assert.True(createSmallComp.Success);
+            await CompetitionApprovalForTests.ApproveAsync(ctx, createSmallComp.Data!.CompetitionId); // charged on approval
 
             var remaining = await entitlementService.GetMyOrganizerEntitlementsAsync(LecturerId);
             Assert.Equal(0, remaining.Data!.RemainingByScale["SMALL"]);
@@ -322,6 +323,7 @@ namespace SystemService.Tests.Payment
                 StartDate = DateTime.UtcNow.AddDays(6)
             });
             Assert.True(createMedComp.Success);
+            await CompetitionApprovalForTests.ApproveAsync(ctx, createMedComp.Data!.CompetitionId);
 
             remaining = await entitlementService.GetMyOrganizerEntitlementsAsync(LecturerId);
             Assert.Equal(0, remaining.Data!.TotalRemainingRights);
