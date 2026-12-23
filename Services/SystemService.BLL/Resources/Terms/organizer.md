@@ -15,7 +15,7 @@ ADPP cho phép ban tổ chức tự mở giải tranh biện. Mọi giải phả
 
 ## 2. Tạo giải và xét duyệt
 
-- Mỗi giải mới tạo dùng một lượt từ gói Organizer của bạn. Lượt không chuyển được sang tài khoản khác.
+- Mỗi giải được quản trị viên duyệt dùng một lượt từ gói Organizer của bạn. Giải chưa được duyệt hoặc bị từ chối không bị trừ lượt. Lượt không chuyển được sang tài khoản khác.
 - Giải mới tạo chưa công khai. Bạn tải lên các giấy tờ liên quan (PDF, Word hoặc ảnh) rồi gửi giải để quản trị viên duyệt.
 - Thời gian duyệt dự kiến là **3 ngày làm việc**, không tính thứ 7, chủ nhật và ngày lễ. Hệ thống hiển thị hạn duyệt dự kiến ngay khi bạn gửi.
 - Trong lúc chờ duyệt, thông tin giải và giấy tờ bị khóa. Muốn sửa, bạn rút lại yêu cầu duyệt rồi gửi lại.
