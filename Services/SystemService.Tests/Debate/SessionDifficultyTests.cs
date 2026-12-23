@@ -94,6 +94,57 @@ namespace SystemService.Tests.Debate
             Assert.Equal("Medium", created.Difficulty);
         }
 
+        // ---- GET /debate/my-history: SessionDifficulty (chosen for the AI session) next to Difficulty (the topic's) ----
+
+        [Fact]
+        public async Task History_AiEasyOnAHardTopic_ReportsSessionDifficultyEasy_AndTopicDifficultyHard()
+        {
+            var created = ApiResponseAssert.Succeeds(await CreateAsync(SeedTopic("Hard"), "Easy"));
+
+            var item = await HistoryItemAsync(UserA, created.SessionId);
+
+            Assert.Equal(DebateType.AiPractice, item.DebateType);
+            Assert.Equal("Easy", item.SessionDifficulty);
+            Assert.Equal("Hard", item.Difficulty);
+        }
+
+        [Fact]
+        public async Task History_OldAiSessionWithoutStoredDifficulty_ReportsNull_NotTheTopics()
+        {
+            var created = ApiResponseAssert.Succeeds(await CreateAsync(SeedTopic("Hard"), null));
+            Assert.Null(_harness.LoadSession(created.SessionId).Difficulty);
+
+            var item = await HistoryItemAsync(UserA, created.SessionId);
+
+            Assert.Equal(DebateType.AiPractice, item.DebateType);
+            Assert.Null(item.SessionDifficulty);
+            Assert.Equal("Hard", item.Difficulty);
+        }
+
+        [Fact]
+        public async Task History_P2pMatch_ReportsNullSessionDifficulty_EvenWhenTheRowHasOne()
+        {
+            int sessionId = await _harness.StartP2pSessionAsync(DebateSide.PRO);
+            using (var context = _harness.CreateContext())
+            {
+                context.DebateSessions.Single(s => s.DebateSessionId == sessionId).Difficulty = "Hard";
+                context.SaveChanges();
+            }
+
+            var mine = await HistoryItemAsync(UserA, sessionId);
+            var theirs = await HistoryItemAsync(UserB, sessionId);
+
+            Assert.Equal(DebateType.P2pMatch, mine.DebateType);
+            Assert.Null(mine.SessionDifficulty);
+            Assert.Null(theirs.SessionDifficulty);
+        }
+
+        private async Task<DebateHistoryItemDto> HistoryItemAsync(int userId, int sessionId)
+        {
+            var history = ApiResponseAssert.Succeeds(await _harness.NewService().GetUserHistoryAsync(userId));
+            return history.Single(h => h.SessionId == sessionId);
+        }
+
         private Task<SystemService.BLL.Common.Responses.ApiResponse<DebateSessionResponse>> CreateAsync(int? topicId, string? difficulty, bool isAi = true)
         {
             return _harness.NewService().CreateAiPracticeSessionAsync(UserA, new CreateAiPracticeSessionRequest

@@ -48,6 +48,11 @@ namespace SystemService.BLL.DTOs.Debate
         public DateTime? StartedAt { get; set; }
         public DateTime? EndedAt { get; set; }
         public string? Difficulty { get; set; }
+        /// <summary>
+        /// Difficulty chosen for this AI practice session (DebateSession.Difficulty). Null for every other session type
+        /// and for AI sessions created before it was stored; never filled from the topic (that is <see cref="Difficulty"/>).
+        /// </summary>
+        public string? SessionDifficulty { get; set; }
         public bool IsPreparing { get; set; }
         public bool HasEvaluation { get; set; }
         public int ArgumentCount { get; set; }

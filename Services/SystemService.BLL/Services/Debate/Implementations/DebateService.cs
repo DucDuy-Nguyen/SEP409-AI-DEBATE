@@ -2523,6 +2523,7 @@ namespace SystemService.BLL.Services.Debate.Implementations
                     .ToList();
 
                 var opponentUserCode = opponents.Count == 1 ? opponents[0].UserCode : null;
+                var debateType = InferDebateType(s);
 
                 var latestJudgement = s.AIJudgements?
                     .OrderByDescending(j => j.CreatedAt)
@@ -2546,7 +2547,7 @@ namespace SystemService.BLL.Services.Debate.Implementations
                     Topic = topicHidden ? string.Empty : s.Topic?.Description ?? s.Topic?.Title ?? string.Empty,
                     FormatId = s.FormatId,
                     FormatName = s.Format?.FormatName,
-                    DebateType = InferDebateType(s),
+                    DebateType = debateType,
                     Status = s.Status,
                     UserSide = mySide,
                     MaxParticipants = maxParticipants,
@@ -2570,6 +2571,7 @@ namespace SystemService.BLL.Services.Debate.Implementations
                     StartedAt = s.StartTime,
                     EndedAt = s.EndTime,
                     Difficulty = topicHidden ? null : s.Topic?.Difficulty,
+                    SessionDifficulty = debateType == DebateType.AiPractice ? s.Difficulty : null,
                     IsPreparing = s.Status == SessionStatus.InProgress && DebatePreparation.IsPreparing(s, now),
                     HasEvaluation = latestJudgement != null,
                     ArgumentCount = argCount
