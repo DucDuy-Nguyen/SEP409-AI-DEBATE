@@ -835,6 +835,22 @@ def validate_turn_data(
     return out
 
 
+# Chu Han (CJK + mo rong A, B, tuong thich, bo thu, Bopomofo), Kana (Hiragana, Katakana, mo rong, nua do rong), Hangul
+# (am tiet, jamo, jamo tuong thich, nua do rong). Chi CHU, khong tinh dau cau CJK. Chu Viet co dau (Latin mo rong) khong
+# nam trong cac khoang nay.
+_FOREIGN_SCRIPT = re.compile(
+    "[\u4e00-\u9fff\u3400-\u4dbf\uf900-\ufaff\U00020000-\U0002ebef\u2e80-\u2fdf\u3100-\u312f\u31a0-\u31bf"
+    "\u3040-\u30ff\u31f0-\u31ff\uff66-\uff9f"
+    "\uac00-\ud7af\u1100-\u11ff\u3130-\u318f\ua960-\ua97f\ud7b0-\ud7ff\uffa0-\uffdc]"
+)
+FOREIGN_SCRIPT_SAMPLE = 40  # so ky tu ngoai lai ghi vao speech_checks
+
+
+def foreign_script_chars(text: str | None) -> list[str]:
+    """Cac ky tu Han / Kana / Hangul trong bai noi (rong = sach)."""
+    return _FOREIGN_SCRIPT.findall(text or "")
+
+
 # Phien 241 (deploy 2026-12-16): lan thu 3 dung phe nhung co "Lịch sử đã chứng minh" -> banned_phrase o lan CUOI -> ca
 # luot loi. Lan cuoi: bo (cac) cau chua bang chung HIGH roi di tiep cac kiem tra con lai (reviewer...) thay vi bo luot.
 BANNED_SENTENCES_DROPPED = "banned_sentences_dropped"
@@ -1280,6 +1296,19 @@ class FullTurnGenerator:
             _log_speech(call, out.speech_text, self.version, out.ai_points)
             if banned_dropped:  # sau _log_speech (ham nay ghi de speech_checks)
                 call.speech_checks = {**(call.speech_checks or {}), BANNED_SENTENCES_DROPPED: banned_dropped}
+            foreign = foreign_script_chars(out.speech_text)
+            if foreign:
+                # MOI version: bai chuyen sang chu Han / Kana / Hangul -> sinh lai TRUNG TINH (prompt goc, khong phan hoi),
+                # dung chung so lan thu; lan cuoi -> that bai nhu loi cung khac (khong cat cau).
+                call.success, call.failure_kind = False, TurnFailure.FOREIGN_SCRIPT
+                call.error = f"{TurnFailure.FOREIGN_SCRIPT}: {len(foreign)} ky tu Han / Kana / Hangul trong speech_text"
+                call.speech_checks = {**(call.speech_checks or {}), TurnFailure.FOREIGN_SCRIPT: {
+                    "count": len(foreign), "sample": "".join(foreign[:FOREIGN_SCRIPT_SAMPLE])}}
+                logger.warning("Luot %d lan thu %d: %s", context.turn_index, attempt_no, call.error)
+                if last:
+                    return self._give_up(result, candidates, context, call.error, TurnFailure.FOREIGN_SCRIPT)
+                feedback = None
+                continue
             if log_attempt:  # TRUOC moi kiem tra co the loai lan thu nay
                 call.speech_checks = {**(call.speech_checks or {}), "content_attempt": attempt_no,
                                       **attempt_checks(out.model_dump(), context.difficulty)}
