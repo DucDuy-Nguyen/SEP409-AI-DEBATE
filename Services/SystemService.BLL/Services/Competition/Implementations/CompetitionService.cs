@@ -191,7 +191,7 @@ namespace SystemService.BLL.Services.Competition.Implementations
                         return ApiResponse<CompetitionResponse>.SuccessResponse(dupResp, "Competition already created.");
                     }
 
-                    // Pre-check Organizer entitlement before creating Competition row (prevents partial state on non-relational InMemory DB)
+                    // Creating needs an eligible Organizer right (it is charged on approval, see below)
                     if (_entitlementService != null)
                     {
                         var entitlementsResp = await _entitlementService.GetMyOrganizerEntitlementsAsync(createdByUserId, cancellationToken);
@@ -239,46 +239,12 @@ namespace SystemService.BLL.Services.Competition.Implementations
                     // The creator is not put on the judge panel: organizers organize and monitor, judges are invited
                     // judge accounts (JudgeAccountService)
 
-                    EntitlementConsumptionResult? consumption = null;
-                    if (_entitlementService != null)
-                    {
-                        var consumeResult = await _entitlementService.ConsumeOrganizerRightAsync(
-                            createdByUserId, scale, competition.CompetitionId, cancellationToken);
-
-                        if (!consumeResult.Success)
-                        {
-                            await transaction.RollbackAsync(cancellationToken);
-                            if (!_dbContext.Database.IsRelational())
-                            {
-                                _dbContext.Competitions.Remove(competition);
-                                await _dbContext.SaveChangesAsync(cancellationToken);
-                            }
-                            return ApiResponse<CompetitionResponse>.InsufficientOrganizerEntitlementResponse(scale);
-                        }
-                        consumption = consumeResult.Data;
-                    }
-
+                    // The organizer right is charged when an admin approves the competition (CompetitionReviewService),
+                    // not here: a draft that is never approved costs nothing. Owning an eligible right is still required.
                     await transaction.CommitAsync(cancellationToken);
 
-                    if (consumption != null && !consumption.AlreadyConsumed && _creditNotifier != null)
-                    {
-                        _ = _creditNotifier.NotifyEntitlementUpdatedAsync(
-                            createdByUserId,
-                            PackageConstants.EntitlementTypeOrganizerRight,
-                            -1,
-                            null,
-                            consumption.ConsumedScale ?? scale,
-                            "CREATE_COMPETITION",
-                            CancellationToken.None);
-                    }
-
                     var response = MapToResponse(competition, scale, 0, null);
-                    if (consumption != null)
-                    {
-                        response.ConsumedEntitlementType = consumption.ConsumedScale;
-                        response.ConsumedUses = consumption.AlreadyConsumed ? 0 : 1;
-                        response.RemainingUses = consumption.TotalRemainingUsesForType;
-                    }
+                    response.ConsumedUses = 0;
                     return ApiResponse<CompetitionResponse>.SuccessResponse(response, "Competition created successfully.");
                 }
                 catch

@@ -201,7 +201,10 @@ namespace SystemService.Controllers.Competition
             return Ok(result);
         }
 
-        /// <summary>Deletes a draft that was never sent for review or was rejected, and refunds its organizer right.</summary>
+        /// <summary>
+        /// Deletes a draft that was never sent for review or was rejected. Rights are charged on approval, so it costs
+        /// nothing; a right charged on an older draft, when it was created, is refunded.
+        /// </summary>
         [Authorize]
         [HttpDelete("{id:int}")]
         public async Task<IActionResult> DeleteDraft(int id, CancellationToken cancellationToken)

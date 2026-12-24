@@ -334,6 +334,8 @@ namespace SystemService.Tests.Payment
                 var created = Assert.IsType<ApiResponse<CompetitionResponse>>(ok.Value);
                 Assert.True(created.Success);
                 compId = created.Data!.CompetitionId;
+                // The right is charged when an admin approves the competition
+                await CompetitionApprovalForTests.ApproveAsync(ctx, compId, notifier);
 
                 var meCtrl = CreateMeController(ctx, memberId);
                 var orgEnts = (ApiResponse<OrganizerEntitlementsSummaryResponse>)((OkObjectResult)await meCtrl.GetMyOrganizerEntitlements(CancellationToken.None)).Value!;

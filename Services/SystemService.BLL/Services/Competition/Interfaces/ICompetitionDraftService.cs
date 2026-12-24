@@ -9,7 +9,8 @@ namespace SystemService.BLL.Services.Competition.Interfaces
     {
         /// <summary>
         /// Deletes a draft the organizer never got approved: Status "Draft" and ApprovalStatus NotSubmitted or Rejected.
-        /// Its judges, topics, criteria weights, documents and image go with it, and the organizer right spent on it is refunded.
+        /// Its judges, topics, criteria weights, documents and image go with it. No organizer right is spent
+        /// on a draft (rights are charged on approval); one charged on an older draft, when it was created, is refunded.
         /// </summary>
         Task<ApiResponse<DeleteDraftCompetitionResponse>> DeleteDraftAsync(int userId, int competitionId, CancellationToken ct = default);
     }
